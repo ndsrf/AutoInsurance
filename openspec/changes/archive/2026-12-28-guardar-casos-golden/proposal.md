@@ -43,9 +43,11 @@ Son deltas sobre funcionalidades que ya existen. No hay sección nueva en el map
 No se ha hecho la entrevista de `grill-with-docs`. Javier pidió el botón, la anonimización y la suma de los dos orígenes el
 2026-12-28. No ha confirmado expresamente:
 
-1. Que un caso que la versión activa ya falla bloquee las versiones siguientes, y las tarifas del ramo, hasta que se corrija o se retire.
-2. Que baste una persona para guardar o retirar un caso.
-3. Que se conserven edad, profesión, antecedentes, capital y año de las fechas, que las reglas necesitan.
+1. Que baste una persona para guardar o retirar un caso.
+2. Que se conserven edad, profesión, antecedentes, capital y año de las fechas, que las reglas necesitan.
+
+Sí ha confirmado que un caso que la versión activa ya falla bloquee las versiones siguientes, y las tarifas del ramo, hasta
+que se corrija o se retire.
 
 ## Impact
 

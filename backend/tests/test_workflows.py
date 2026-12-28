@@ -14,8 +14,11 @@ from aip.contracts import (
     DocumentRef,
     PayoutInput,
     PremiumInput,
+    ReadFormat,
+    Reading,
     ReviewRequest,
 )
+from aip.llm.client import from_structured
 from aip.reference import BENEFICIARIES
 from aip.samples import SCENARIOS
 from aip.security.crypto import KeyDestroyed
@@ -319,3 +322,50 @@ async def test_history_is_encrypted_and_shredding_makes_it_unreadable(harness):
     harness.world.keys.shred(inp.case_id)
     with pytest.raises(KeyDestroyed):
         await h.result(follow_runs=False)
+
+
+def read_as(kind: str, data: dict, fmt: ReadFormat):
+    ex = from_structured(kind, data)
+    ex.reading = Reading(format=fmt)
+    return ex
+
+
+READ_CASES = [
+    ("PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_auto", ANA, "PENDING_SIGNATURE"),
+    ("LifeUnderwritingWorkflow", "LIFE", "SOL", "life_auto", ANA, "PENDING_SIGNATURE"),
+    ("EndorsementWorkflow", "ENDORSEMENT", "SUP", "endorsement_auto", ANA, "PENDING_SIGNATURE"),
+    ("ClaimsProcessingWorkflow", "CLAIM", "CLM", "claim_normal", LAURA, "PAYMENT_PENDING"),
+    ("PremiumReconciliationWorkflow", "PREMIUM", "PRI", "premium_confirmed", DAVID, "PREMIUM_PAID"),
+]
+
+
+@pytest.mark.parametrize(("name", "kind", "prefix", "sample", "who", "final"), READ_CASES)
+async def test_only_a_known_format_goes_on_without_a_person(harness, name, kind, prefix, sample, who, final):
+    async def start(fmt: ReadFormat):
+        harness.world.patches.clear()
+        harness.world.read = read_as(kind, scenario(sample), fmt)
+        inp = case_input(kind, prefix, {})
+        inp.structured = None
+        inp.document = DocumentRef(uri="s3://x/y", sha256="0", filename="a.pdf")
+        if kind == "PREMIUM":
+            inp = PremiumInput(**inp.model_dump())
+        return await harness.start(name, inp, inp.case_id)
+
+    assert (await result(await start(ReadFormat.STANDARD))).status == final
+    assert "ESCALATED_TO_HUMAN" not in harness.world.events()
+    for fmt, reason in [(ReadFormat.OTHER, "no estándar"), (ReadFormat.SCANNED, "escaneado")]:
+        h = await start(fmt)
+        await reviewing(harness, h)
+        assert reason in harness.world.reasons()[0]
+        await harness.update(h, who, "submit_decision", APPROVE)
+        assert (await result(h)).status == final
+
+
+async def test_a_doubtful_reading_never_rejects_by_itself(harness):
+    harness.world.read = read_as("PROPERTY", scenario("property_reject"), ReadFormat.CHANGED)
+    inp = case_input("PROPERTY", "SOL", {})
+    inp.structured = None
+    inp.document = DocumentRef(uri="s3://x/y", sha256="0", filename="a.pdf")
+    h = await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    await reviewing(harness, h)
+    assert "ha cambiado" in harness.world.reasons()[0]

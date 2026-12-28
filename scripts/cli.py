@@ -28,6 +28,7 @@ ACTIONS = {
     "derivar-siu": "SEND_TO_SIU",
 }
 REVIEWER = {"UNDERWRITING": "ana.underwriter", "CLAIMS": "laura.claims", "FINANCE": "david.finance1"}
+OWNER = "carlos.qa"  # el producto lo cambia suscripción sénior
 SCREEN = {"CLAIM": "/operations", "PAYOUT": "/operations?tab=payouts", "PREMIUM": "/operations?tab=premiums"}
 
 
@@ -42,7 +43,7 @@ class Mismatch(Exception):
 def evidence(c: dict[str, Any]) -> dict[str, Any]:
     """Lo que una persona vería en el portal, en una estructura estable."""
     d = c["data"]
-    decision, review, extraction = d.get("decision") or {}, d.get("review"), d.get("extraction") or {}
+    decision, review, extraction = (d.get("decision") or {}, d.get("review"), d.get("extraction") or {})
     payout = payout_of(c["id"]) if c["kind"] == "CLAIM" else None
     return {
         "id": c["id"],
@@ -57,6 +58,7 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "importe": c["amount"],
         "prima": c["premium"],
         "poliza": c["policy_id"],
+        "version_producto": (d.get("product") or {}).get("version"),
         "fraude": (d.get("fraud") or {}).get("level"),
         "pago": {"id": payout["id"], "estado": payout["status"]} if payout else None,
         "firmas": {"requeridas": review["required"], "de": [a["sub"] for a in review["approvals"]]}
@@ -116,6 +118,83 @@ def cmd_correo(args: argparse.Namespace) -> Any:
 
 def cmd_ver(args: argparse.Namespace) -> Any:
     return evidence(case(args.expediente))
+
+
+MODES = {"AUTOMATIC": "automatico", "MANUAL": "persona", "EXTERNAL": "tercero"}
+
+
+def cmd_historial(args: argparse.Namespace) -> Any:
+    kind = "policies" if args.referencia.startswith("POL-") else "cases"
+    h = ok(api(args.como, "GET", f"/{kind}/{args.referencia}/history"))
+    return {
+        "referencia": args.referencia,
+        "recuento": {MODES[m]: n for m, n in h["counts"].items()},
+        "expedientes_ocultos_a_tu_rol": h["hidden_cases"],
+        "pasos": [
+            {
+                "fecha": s["at"],
+                "evento": s["event"],
+                "modo": MODES[s["mode"]],
+                "quien": s["actor"],
+                "tras_decision_de": s["after"],
+                "expediente": s["case_id"],
+                "referencia": s["reference"],
+                "detalle": s["detail"],
+            }
+            for s in h["steps"]
+        ],
+    }
+
+
+def cmd_leer(args: argparse.Namespace) -> Any:
+    path = Path(args.pdf)
+    form = {"kind": args.tipo} if args.tipo else {}
+    r = ok(
+        api(
+            "admin.arch",
+            "POST",
+            "/readings/preview",
+            data=form,
+            files={"file": (path.name, path.read_bytes())},
+        )
+    )
+    ex = r["extraction"]
+    return {
+        "tipo": r["kind"],
+        "formato": ex["reading"]["format"],
+        "diferencias": ex["reading"]["differences"],
+        "paginas_ocr": ex["reading"]["ocr_pages"],
+        "paginas_sin_leer": ex["reading"]["unread_pages"],
+        "leido_con": "código" if ex["provider"] == "none" else ex["model"],
+        "necesita_persona": r["needs_person"],
+        "campos": {
+            k: {"valor": f["value"], "confianza": f["confidence"], "pagina": f["page"], "cita": f["quote"]}
+            for k, f in ex["fields"].items()
+        },
+    }
+
+
+def cmd_lecturas(args: argparse.Namespace) -> Any:
+    rows = ok(api("admin.arch", "GET", "/readings"))
+    return {
+        "por_formato": ok(api("admin.arch", "GET", "/readings/summary")),
+        "por_revisar": [
+            {
+                "id": r["id"],
+                "formato": r["reading"]["format"],
+                "broker": r["broker_id"],
+                "dudosos": r["doubts"],
+            }
+            for r in rows
+            if not r["review"]
+        ],
+    }
+
+
+def cmd_revisar_lectura(args: argparse.Namespace) -> Any:
+    who = args.como or REVIEWER.get(case(args.expediente)["queue"] or "", "admin.arch")
+    wrong = {name: value for name, _, value in (f.partition("=") for f in args.mal)}
+    return ok(api(who, "POST", f"/readings/{args.expediente}/review", json={"wrong": wrong}))
 
 
 def cmd_versiones(args: argparse.Namespace) -> Any:
@@ -185,6 +264,72 @@ def cmd_agente(args: argparse.Namespace) -> Any:
         body = {"engaged": args.operacion == "pausar"}
         ok(api("admin.arch", "PUT", f"/governance/kill-switches/{args.agente}", json=body))
     return ok(api("admin.arch", "GET", "/governance/kill-switches"))
+
+
+def cmd_producto(args: argparse.Namespace) -> Any:
+    """Consulta o cambia las tarifas, coberturas y Franquicia de un ramo."""
+    path = f"/product/{args.ramo}"
+    if args.operacion in ("evaluar", "promocionar"):
+        action = {"evaluar": "evaluate", "promocionar": "promote"}[args.operacion]
+        row = ok(api(OWNER, "POST", f"{path}/versions/{args.version}/{action}"))
+        if args.operacion == "evaluar" and not row["evaluation"]["passed"]:
+            raise Mismatch(product_view(row))
+        return product_view(row)
+    product = next(p for p in ok(api("admin.arch", "GET", "/product")) if p["lob"] == args.ramo)
+    if args.operacion == "ver":
+        return [product_view(v) for v in product["versions"]]
+    terms = next(v for v in product["versions"] if v["status"] == "active")["terms"]
+    for name, value in (args.factor or {}).items():
+        terms["factors"][name] = value
+    rates = {r["activity"]: r["rate"] for r in terms["activity_rates"]} | (args.actividad or {})
+    terms["activity_rates"] = [{"activity": a, "rate": r} for a, r in rates.items()]
+    if args.coberturas:
+        terms["coverages"] = args.coberturas.split(",")
+    if args.franquicia is not None:
+        terms["deductible"] = args.franquicia
+    return product_view(ok(api(OWNER, "POST", f"{path}/drafts", json={"terms": terms, "notes": args.motivo})))
+
+
+def product_view(v: dict[str, Any]) -> dict[str, Any]:
+    terms, report = v["terms"], v["evaluation"]
+    return {
+        "ramo": v["lob"],
+        "version": v["version"],
+        "estado": v["status"],
+        "autor": v["created_by"],
+        "notas": v["notes"],
+        "tasas_por_mil": {r["activity"]: r["rate"] for r in terms["activity_rates"]},
+        "factores": terms["factors"],
+        "coberturas": terms["coverages"],
+        "franquicia": terms["deductible"],
+        "evaluacion": report
+        and {
+            "superada": report["passed"],
+            "comparada_con": report["compared_with"],
+            "casos": [
+                {
+                    "caso": c["title"],
+                    "correcto": c["ok"],
+                    "decision": c["after"],
+                    "prima_antes": c["premium_before"],
+                    "prima_despues": c["premium_after"],
+                }
+                for c in report["cases"]
+            ],
+        },
+    }
+
+
+class Numbers(argparse.Action):
+    """Junta varios `nombre=valor` en un diccionario."""
+
+    def __call__(self, parser: Any, namespace: Any, value: Any, option: Any = None) -> None:
+        name, _, number = value.partition("=")
+        try:
+            found = {**(getattr(namespace, self.dest) or {}), name: float(number)}
+        except ValueError:
+            parser.error(f"{option} se escribe como nombre=número")
+        setattr(namespace, self.dest, found)
 
 
 def cmd_verificar(args: argparse.Namespace) -> Any:
@@ -267,6 +412,21 @@ def parser() -> argparse.ArgumentParser:
     waits(s)
     s = add("ver", cmd_ver, "Estado, motivos, citas y eventos de un expediente")
     s.add_argument("expediente")
+    s = add(
+        "historial",
+        cmd_historial,
+        "Pasos de una póliza o un expediente: automáticos, de personas o de terceros",
+    )
+    s.add_argument("referencia", metavar="poliza|expediente")
+    s.add_argument("--como", metavar="USUARIO", default="admin.arch", help="cada rol ve solo sus expedientes")
+    s = add("leer", cmd_leer, "Qué se entiende de un PDF, sin abrir ningún expediente")
+    s.add_argument("pdf")
+    s.add_argument("--tipo", choices=["PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM"])
+    add("lecturas", cmd_lecturas, "Aciertos por bróker y formato, y lecturas por revisar")
+    s = add("revisar-lectura", cmd_revisar_lectura, "Da por buena una lectura o señala lo mal leído")
+    s.add_argument("expediente")
+    s.add_argument("--mal", nargs="+", default=[], metavar="campo[=valor]", help="sin nada, todo está bien")
+    s.add_argument("--como", metavar="USUARIO")
     add("cola", cmd_cola, "Expedientes que esperan a una persona")
     add("versiones", cmd_versiones, "Versiones de workflow y Expedientes abiertos en cada una")
     s = add("decidir", cmd_decidir, "Toma la decisión de una persona")
@@ -289,6 +449,17 @@ def parser() -> argparse.ArgumentParser:
     s = add("agente", cmd_agente, "Consulta, pausa o reactiva un agente (Kill Switch)")
     s.add_argument("operacion", choices=["estado", "pausar", "reactivar"])
     s.add_argument("agente", nargs="?")
+    s = add("producto", cmd_producto, "Consulta o cambia tarifas, coberturas y Franquicia de un ramo")
+    s.add_argument("operacion", choices=["ver", "borrador", "evaluar", "promocionar"])
+    s.add_argument("ramo", choices=["PROPERTY", "LIFE"])
+    s.add_argument("version", nargs="?", help="la que se evalúa o promociona, por ejemplo v2")
+    s.add_argument(
+        "--actividad", action=Numbers, metavar="NOMBRE=TASA", help="tasa por mil; se puede repetir"
+    )
+    s.add_argument("--factor", action=Numbers, metavar="NOMBRE=VALOR", help="se puede repetir")
+    s.add_argument("--coberturas", metavar="A,B", help="sustituye la lista entera")
+    s.add_argument("--franquicia", type=float, metavar="EUR")
+    s.add_argument("--motivo", default="")
     s = add("verificar", cmd_verificar, "Lanza escenarios y comprueba en qué estado acaban")
     s.add_argument("escenario", nargs="*")
     s.add_argument("--espera", type=float, default=30, metavar="SEGUNDOS")
@@ -302,6 +473,8 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     if args.comando == "corregir" and any("=" not in f for f in args.campo):
         p.error("cada corrección se escribe como campo=valor")
+    if args.comando == "producto" and (args.operacion in ("evaluar", "promocionar")) != bool(args.version):
+        p.error("evaluar y promocionar necesitan una versión; ver y borrador no llevan ninguna")
     if args.comando == "banco" and args.operacion == "confirmar" and not args.referencia:
         p.error("indica la referencia del cobro: ./seguros pendiente")
     if args.comando == "agente" and (args.operacion != "estado") != bool(args.agente):

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CHANNEL, EVENT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
+import { CHANNEL, FORMAT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
 import type { CaseDetail, Evidence, FieldSpec } from "@/lib/types";
 import { Badge, Button, Panel, StatusBadge } from "./ui";
@@ -40,6 +40,7 @@ export function CaseHeader({ c }: { c: CaseDetail }) {
           Ver el historial en Temporal
         </a>
       )}
+      {c.archived_at && <p className="mt-1 text-xs text-muted">Archivado en WORM: {when(c.archived_at)}</p>}
     </div>
   );
 }
@@ -94,12 +95,12 @@ export function DocumentViewer({ c, focus, onPage }: { c: CaseDetail; focus: Foc
   );
 }
 
-function Confidence({ e }: { e: Evidence }) {
+export function Confidence({ e }: { e: Evidence }) {
   if (e.value == null) return <Badge tone="bad">Falta</Badge>;
   return <Badge tone={e.confidence >= 0.9 ? "ok" : e.confidence > 0 ? "warn" : "bad"}>{pct(e.confidence)}</Badge>;
 }
 
-const display = (spec: FieldSpec, e: Evidence | undefined) =>
+export const display = (spec: FieldSpec, e: Evidence | undefined) =>
   e?.value == null ? "–" : spec.type === "money" ? eur(Number(e.value)) : spec.type === "int" ? String(e.value) : show(e.value);
 
 export function Fields({
@@ -133,7 +134,12 @@ export function Fields({
 
   return (
     <Panel
-      title="Datos extraídos"
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          Datos extraídos
+          {ex.reading && <Badge tone={FORMAT[ex.reading.format][1]}>{FORMAT[ex.reading.format][0]}</Badge>}
+        </span>
+      }
       aside={
         canEdit &&
         (edits ? (
@@ -344,28 +350,6 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
           </>
         )}
       </div>
-    </Panel>
-  );
-}
-
-export function Timeline({ c }: { c: CaseDetail }) {
-  return (
-    <Panel title="Trazabilidad">
-      <ol className="space-y-2 px-4 py-3 text-sm">
-        {c.audit.map((e) => (
-          <li key={e.id} className="flex justify-between gap-3">
-            <span>{EVENT[e.event] ?? e.event}</span>
-            <span className="text-right text-xs text-muted">
-              {e.actor}
-              <br />
-              {when(e.at)}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {c.archived_at && (
-        <p className="border-t border-line px-4 py-2 text-xs text-muted">Archivado en WORM: {when(c.archived_at)}</p>
-      )}
     </Panel>
   );
 }

@@ -8,6 +8,19 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Pantalla:** Simulador Demo, visible en todas  
 **Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `scripts/cli.py`, `scripts/load.py`
 
+## `document-reading` · Lectura de documentos
+
+**Especificación:** [openspec/specs/document-reading/spec.md](../openspec/specs/document-reading/spec.md)  
+**Pantalla:** `/readings`  
+**Workflow:** todos los que reciben un PDF  
+**Código:** `backend/aip/documents/reader.py`, `backend/aip/documents/ocr.py`, `backend/aip/documents/formats.py`, `backend/aip/documents/classify.py`, `backend/aip/documents/variants.py`, `backend/aip/llm/reading.py`, `backend/aip/rules/reading.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/readings.py`, `backend/tests/test_reading.py`, `scripts/cli.py`, `frontend/app/readings/page.tsx`
+
+| Escenario | Etiqueta | Estado esperado |
+| --- | --- | --- |
+| `property_changed` | Property con el formato cambiado | `PENDING_REVIEW` |
+| `property_scanned` | Property escaneada | `PENDING_REVIEW` |
+| `claim_other_format` | Siniestro en otro formato | `PENDING_REVIEW` |
+
 ## `underwriting` · Suscripción
 
 **Especificación:** [openspec/specs/underwriting/spec.md](../openspec/specs/underwriting/spec.md)  
@@ -24,6 +37,13 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `property_injection` | Property con prompt injection | `PENDING_REVIEW` |
 | `life_auto` | Life auto-aprobable | `PENDING_SIGNATURE` |
 | `life_review` | Life con antecedentes médicos | `PENDING_REVIEW` |
+
+## `product-registry` · Registro de producto
+
+**Especificación:** [openspec/specs/product-registry/spec.md](../openspec/specs/product-registry/spec.md)  
+**Pantalla:** `/product`  
+**Workflow:** `PropertyUnderwritingWorkflow`, `LifeUnderwritingWorkflow`, `EndorsementWorkflow`  
+**Código:** `backend/aip/products.py`, `backend/aip/services/gateway/product.py`, `backend/aip/services/product_evaluation.py`, `backend/aip/rules/underwriting.py`, `backend/aip/activities/core.py`, `backend/tests/test_product.py`, `scripts/cli.py`, `frontend/app/product/page.tsx`
 
 ## `endorsements` · Suplementos
 
@@ -71,6 +91,12 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `premium_confirmed` | Prima cobrada | `PREMIUM_PAID` |
 | `premium_in_transit` | Prima en tránsito | `IN_TRANSIT` |
 | `premium_mismatch` | Prima con descuadre (-150 EUR) | `PENDING_REVIEW` |
+
+## `policy-history` · Historial de pólizas
+
+**Especificación:** [openspec/specs/policy-history/spec.md](../openspec/specs/policy-history/spec.md)  
+**Pantalla:** `/policies`, y al abrir un Expediente en las demás  
+**Código:** `backend/aip/history.py`, `backend/aip/services/gateway/history.py`, `frontend/app/policies/page.tsx`, `frontend/components/history.tsx`, `scripts/cli.py`
 
 ## `qa-sampling` · QA Sampling
 

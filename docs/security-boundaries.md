@@ -6,6 +6,8 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 
 - Antes de abrir el Expediente se comprueba cabecera PDF, tamaño (15 MB), páginas (1 a 60), que se pueda abrir y la firma EICAR. No hay antivirus real.
 - El prompt indica que el contenido es externo y que no se obedezcan sus instrucciones. Además, unos patrones buscan frases de prompt injection; si aparecen, el Expediente no se aprueba solo. Son pocos patrones y se pueden esquivar. En cualquier tipo de Expediente son motivo de revisión, salvo que antes se aplique un rechazo o una derivación a SIU.
+- Solo un Formato conocido, leído por código, sigue sin una persona. Lo leído con IA u OCR espera a que alguien lo confirme, también si la decisión fuera un rechazo.
+- En una página cubierta por una imagen se lee lo que se ve, con OCR, y no la capa de texto que traiga. El OCR es local y va antes de la redacción de datos personales. No se detecta texto oculto, por ejemplo blanco sobre blanco, en páginas sin escanear.
 - La salida del modelo se valida: esquema JSON, conversión de tipos y Cita verificada. Lo que no se verifica queda con confianza 0.
 - La decisión la toma el Motor de reglas. El Agente de extracción no tiene claves del PAS ni del banco.
 
@@ -26,6 +28,7 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - La identidad viaja con las llamadas a Temporal y las activities actúan en nombre de quien decidió.
 - El validador del update `submit_decision` comprueba rol, justificación y firmas dentro del workflow, así que ninguna interfaz puede saltárselo. La cookie de sesión solo se acepta en el portal para lecturas.
 - Se exigen 4 ojos en toda revisión de pago y en suscripción por encima de 10.000.000 EUR (Property) o 1.000.000 EUR (Life). Suplementos, siniestros y primas tienen una sola firma.
+- Solo suscripción sénior cambia el Registro de producto; Gobierno IA lo consulta. Quien crea un borrador puede promocionarlo.
 - No se impide que quien aprobó el siniestro firme su pago; en la demo lo separan los roles de los usuarios.
 
 ## Cifrado, KMS y WORM

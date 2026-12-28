@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ... import config
 from ...contracts import Channel, Kind
 from ...db import Case, Endorsement, IncomingTransfer, Policy
-from ...documents.generator import GENERATORS, sample_pdf
+from ...documents.variants import render, sample_pdf
 from ...llm.schemas import SPECS
 from ...reference import BLOCKED_BROKER, BROKERS
 from ...samples import SAMPLE_FILES, SCENARIOS
@@ -126,7 +126,7 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
             structured=validate_structured(kind, clean),
             force_qa=body.force_qa,
         )
-    pdf = GENERATORS[kind]({**data, "broker": name})
+    pdf = render(SCENARIOS[body.scenario].layout, kind, {**data, "broker": name})
     filename = f"{body.scenario}_{secrets.token_hex(3)}.pdf"
     if body.channel == "SFTP":
         folder = Path(config.SFTP_DIR) / broker_id

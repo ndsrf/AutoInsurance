@@ -16,8 +16,8 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from aip import config, registry
-from aip.contracts import AgentConfig, CaseInput, CasePatch, Extraction, Identity, PayoutInput
+from aip import config, products, registry
+from aip.contracts import AgentConfig, CaseInput, CasePatch, Extraction, Identity, PayoutInput, ProductConfig
 from aip.llm.client import from_structured
 from aip.reference import BENEFICIARIES, SEED_POLICIES
 from aip.rules.finance import valid_iban
@@ -60,6 +60,9 @@ class World:
         self.killed: set[str] = set()
         self.kill_on_transfer = False
         self.thresholds: dict[str, dict[str, float]] = {}
+        self.products = {(p.lob, p.version): p for p in products.INITIAL.values()}
+        self.active = dict.fromkeys(products.INITIAL, products.INITIAL_VERSION)
+        self.policies: dict[str, dict[str, Any]] = {}
         self.fraud = {"score": 0.04, "level": "GREEN", "alerts": []}
         self.cap_available = True
         self.lose_responses = 0
@@ -70,6 +73,7 @@ class World:
         self.calls: Counter[str] = Counter()
         self.actors: dict[str, str] = {}
         self.llm_error: str | None = None
+        self.read: Extraction | None = None  # lo que devuelve la lectura; sin él, falla
 
     def events(self) -> list[str]:
         return [p.event for p in self.patches]
@@ -78,6 +82,10 @@ class World:
         """Motivos de la última decisión proyectada."""
         found = [p.data["decision"]["reasons"] for p in self.patches if "decision" in p.data]
         return found[-1] if found else []
+
+    def activate(self, product: ProductConfig) -> None:
+        self.products[product.lob, product.version] = product
+        self.active[product.lob] = product.version
 
     def activities(self) -> list[Any]:
         w = self
@@ -105,6 +113,10 @@ class World:
             )
 
         @activity.defn
+        async def load_product(lob: str, version: str | None = None) -> ProductConfig:
+            return w.products[lob, version or w.active[lob]]
+
+        @activity.defn
         async def is_kill_switch_engaged(agent_id: str) -> bool:
             return agent_id in w.killed
 
@@ -127,6 +139,8 @@ class World:
 
         @activity.defn
         async def extract_document(kind: Any, doc: Any, cfg: AgentConfig) -> Extraction:
+            if w.read:
+                return w.read
             raise ApplicationError("fallo", type=w.llm_error or "Otro", non_retryable=True)
 
         @activity.defn
@@ -152,6 +166,8 @@ class World:
 
         @activity.defn
         async def pas_get_policy(policy_id: str) -> dict[str, Any] | None:
+            if policy_id in w.policies:
+                return w.policies[policy_id]
             return policy(policy_id) if any(p["id"] == policy_id for p in SEED_POLICIES) else None
 
         @activity.defn

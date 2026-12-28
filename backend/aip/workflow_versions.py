@@ -17,6 +17,12 @@ class Version:
 VERSIONS = (
     Version(1, None, "Comportamiento anterior a las versiones"),
     Version(2, "workflow-v2", "Search attribute WorkflowVersion y versión anotada en el Expediente"),
+    Version(
+        3,
+        "workflow-v3",
+        "Tarifas, coberturas y Franquicia del Registro de producto; pide los datos que faltan",
+    ),
+    Version(4, "workflow-v4", "Una persona confirma lo leído de un PDF que no lleva un formato conocido"),
 )
 CURRENT = VERSIONS[-1].number
 

@@ -1,6 +1,4 @@
-"""Activity del agente de extracción (tq-llm-agents). No tiene credenciales de PAS ni de banco."""
-
-import asyncio
+"""Activity que lee los documentos (tq-llm-agents). No tiene credenciales de PAS ni de banco."""
 
 from sqlalchemy import func, select
 from temporalio import activity
@@ -8,8 +6,7 @@ from temporalio.exceptions import ApplicationError
 
 from ..contracts import AgentConfig, DocumentRef, Extraction, Kind
 from ..db import LlmCall, Session
-from ..documents.reader import pages_text
-from ..llm.client import extract
+from ..llm.reading import read_document
 from ..security.crypto import KeyDestroyed
 from ..storage import IntegrityError, load_document
 from .core import kill_switch_engaged
@@ -44,8 +41,9 @@ async def extract_document(kind: Kind, doc: DocumentRef, cfg: AgentConfig) -> Ex
         raise ApplicationError(
             f"Documento no legible: {e}", type="DocumentIntegrity", non_retryable=True
         ) from e
-    pages = await asyncio.to_thread(pages_text, data)
-    result, latency = await extract(cfg, kind, pages, reserve)
+    result, latency = await read_document(cfg, kind, data, reserve)
+    if result.provider == "none":
+        return result
     async with Session() as s:
         s.add(
             LlmCall(

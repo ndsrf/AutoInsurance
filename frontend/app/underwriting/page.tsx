@@ -8,9 +8,9 @@ import {
   Fields,
   Reasons,
   Row,
-  Timeline,
   useFocus,
 } from "@/components/case";
+import { CaseHistory } from "@/components/history";
 import { Empty, ErrorNote, PageTitle, Panel, RoleGate, StatusBadge, Tabs } from "@/components/ui";
 import { KIND, eur, eur0, show, timeLeft } from "@/lib/format";
 import { useApi } from "@/lib/session";
@@ -153,14 +153,16 @@ function Detail({ id }: { id: string }) {
                 </div>
               ))}
               <p className="font-medium">
-                Prima: {eur(c.data.premium_before)} más {eur(c.data.premium_delta)}
+                {c.data.premium_delta == null
+                  ? "Variación de prima sin calcular"
+                  : `Prima: ${eur(c.data.premium_before)} más ${eur(c.data.premium_delta)}`}
               </p>
             </div>
           </Panel>
         )}
         <DecisionForm c={c} reload={reload} />
         <Fields c={c} focus={focus} onFocus={setFocus} reload={reload} />
-        {en && (
+        {en && Object.keys(en).length > 0 && (
           <Panel title="Comprobaciones internas">
             <dl className="py-2">
               {geo && !geo.found && <Row label="Geolocalización">Dirección no reconocida</Row>}
@@ -189,6 +191,18 @@ function Detail({ id }: { id: string }) {
             </dl>
           </Panel>
         )}
+        {rating === null && (
+          <Panel title="Prima calculada por reglas">
+            {c.data.product && (
+              <dl className="pt-2">
+                <Row label="Tarifa">{c.data.product.version}</Row>
+              </dl>
+            )}
+            <p className="px-4 py-3 text-sm text-warn">
+              Sin calcular: falta un dato que la tarifa necesita. Complétalo en «Corregir datos».
+            </p>
+          </Panel>
+        )}
         {rating && (
           <Panel
             title="Prima calculada por reglas"
@@ -200,11 +214,12 @@ function Detail({ id }: { id: string }) {
                   × {s.factor.toLocaleString("es-ES", { maximumFractionDigits: 4 })}
                 </Row>
               ))}
+              {c.data.product && <Row label="Tarifa">{c.data.product.version}</Row>}
               <Row label="Perfil de riesgo">{rating.risk_profile}</Row>
             </dl>
           </Panel>
         )}
-        <Timeline c={c} />
+        <CaseHistory id={c.id} policy={c.policy_id} />
       </div>
     </div>
   );

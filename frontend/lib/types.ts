@@ -91,10 +91,19 @@ export interface FieldSpec {
   critical: boolean;
 }
 
+export interface Reading {
+  format: "STANDARD" | "CHANGED" | "OTHER" | "SCANNED";
+  name: string | null;
+  differences: string[];
+  ocr_pages: number[];
+  unread_pages: number[];
+}
+
 export interface CaseData {
   shredded?: boolean;
   extraction?: {
     fields: Record<string, Evidence>;
+    reading?: Reading | null;
     summary: string;
     provider: string;
     model: string;
@@ -102,12 +111,14 @@ export interface CaseData {
     injection_flags: string[];
   };
   enrichment?: Record<string, Record<string, unknown>>;
-  rating?: { premium: number; risk_profile: string; breakdown: { label: string; factor: number }[] };
+  product?: { lob: string; version: string } | null;
+  /** Nulo si falta un dato de la tarifa. */
+  rating?: { premium: number; risk_profile: string; breakdown: { label: string; factor: number }[] } | null;
   decision?: { route: string; reasons: string[] };
   review?: Review;
   diff?: { field: string; before: unknown; after: unknown }[];
   premium_before?: number;
-  premium_delta?: number;
+  premium_delta?: number | null;
   fraud?: Fraud;
   coverage?: { coverage: string | null; covered: boolean | null; deductible: number; claimed: number; payable: number };
   policy?: { id: string; status: string; signed_at?: string | null; effective_from?: string; effective_to?: string };
@@ -118,18 +129,47 @@ export interface CaseData {
   info_requested?: string;
 }
 
-export interface AuditEvent {
-  id: number;
-  actor: string;
+export type Mode = "AUTOMATIC" | "MANUAL" | "EXTERNAL";
+
+export interface Step {
+  at: string | null;
   event: string;
-  details: Record<string, unknown>;
-  at: string;
+  mode: Mode;
+  actor: string | null;
+  after: string | null;
+  detail: string;
+  case_id: string | null;
+  kind: Kind | null;
+  reference: string | null;
+}
+
+export interface History {
+  steps: Step[];
+  counts: Record<Mode, number>;
+  hidden_cases: number;
+}
+
+export interface Policy {
+  id: string;
+  lob: string;
+  broker_id: string;
+  holder_name: string;
+  status: string;
+  premium: number;
+  deductible: number;
+  effective_from: string;
+  effective_to: string;
+  signed_at: string | null;
+}
+
+export interface PolicyHistory extends History {
+  policy: Policy;
+  cases: CaseRow[];
 }
 
 export interface CaseDetail extends Omit<CaseRow, "review" | "fraud" | "payout" | "reconciliation" | "reasons"> {
   data: CaseData;
   field_specs: FieldSpec[];
-  audit: AuditEvent[];
   llm_calls: { provider: string; model: string; tokens_in: number; tokens_out: number; prompt_version: string }[];
   notifications: { subject: string; body: string; channel: string; at: string }[];
 }

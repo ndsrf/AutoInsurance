@@ -69,7 +69,21 @@ export const ROUTE: Record<string, string> = {
   SIU: "SIU",
 };
 
+export const FORMAT: Record<string, [string, Tone]> = {
+  STANDARD: ["Conocido, sin IA", "ok"],
+  CHANGED: ["Ha cambiado", "warn"],
+  OTHER: ["No estándar", "warn"],
+  SCANNED: ["Escaneado", "info"],
+};
+
 export const EVENT: Record<string, string> = {
+  CASE_RECEIVED: "Documento recibido del bróker",
+  PAYOUT_ORDERED: "Orden de pago creada desde el siniestro",
+  BROKER_NOTIFIED: "Aviso enviado al bróker",
+  POLICY_IMPORTED: "Alta en la cartera inicial",
+  SIGNED: "Firma externa recibida",
+  SIGNATURE_REJECTED: "Firma externa rechazada",
+  PREMIUM_PAID: "Prima cobrada",
   CONFIG_PINNED: "Versión de configuración fijada",
   DATA_EXTRACTED: "Datos extraídos",
   RISK_ASSESSED: "Riesgo evaluado",
@@ -101,6 +115,7 @@ export const EVENT: Record<string, string> = {
   BANK_CHECKED: "Banco consultado",
   PREMIUM_POSTED_TO_PAS: "Cobro registrado en el PAS",
   RECONCILIATION_REJECTED: "Conciliación rechazada",
+  READING_REVIEWED: "Lectura revisada",
   QA_AGREE: "QA: conforme",
   QA_DISAGREE: "QA: discrepancia",
   KILL_SWITCH: "Kill Switch",
@@ -108,6 +123,9 @@ export const EVENT: Record<string, string> = {
   CONFIG_EVALUATED: "Borrador evaluado",
   CONFIG_ACTIVE: "Versión promocionada",
   CONFIG_SHADOW: "Versión en modo Shadow",
+  PRODUCT_DRAFT: "Borrador de producto creado",
+  PRODUCT_EVALUATED: "Borrador de producto evaluado",
+  PRODUCT_ACTIVE: "Versión de producto promocionada",
   CRYPTO_SHREDDING: "Borrado RGPD ejecutado",
 };
 

@@ -12,7 +12,13 @@
 | Histórico real | El bootstrap siembra 60 Expedientes ficticios (`HIS-2026-*`) y revisiones QA para que los indicadores no empiecen a cero. Sus cifras no significan nada y no tienen historial en Temporal. |
 | Un usuario de base de datos por servicio | Todos los servicios, y Temporal, usan el mismo usuario de PostgreSQL. La separación de privilegios se limita a las claves de API y a qué contenedor las recibe. |
 | Borrar el contrato emitido | El Crypto-shredding deja ilegibles el historial, los documentos y el archivo WORM, y limpia título y datos en el portal. El PAS conserva las pólizas; tampoco se borran los registros del banco, los avisos al bróker ni el registro de auditoría. |
+| Leer bien cualquier PDF en modo simulado | El lector simulado entiende los formatos de `backend/aip/documents/variants.py`. Con otros deja datos sin encontrar y el Expediente espera a una persona. |
+| Leer letra manuscrita | El OCR es Tesseract en español, para texto impreso. Lee hasta 12 páginas por documento; las demás se marcan como no leídas. |
+| Guardar los envíos cuyo tipo no se reconoce | Se rechazan con 422 y un aviso. Por la API de documentos se puede indicar el tipo. |
+| Aprender formatos solo | Un formato nuevo se añade a mano a `backend/aip/documents/formats.py`. Las revisiones no cambian la Lectura. |
 | Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). El Golden Dataset prueba el recorrido PDF, extracción y reglas, no la calidad de un modelo. |
 | Aplicar la lista de herramientas de cada agente | `tool_allowlist` se guarda con la versión, pero ningún componente la comprueba. |
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
+| Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
+| 4 ojos para cambiar una tarifa | Basta una persona de suscripción sénior, y queda en el registro de auditoría. |
 | Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

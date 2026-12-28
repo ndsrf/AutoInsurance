@@ -1,0 +1,205 @@
+"""Historial: qué le pasó a una póliza o a un Expediente, y quién hizo cada paso.
+
+Funciones puras sobre lo que ya guardan la auditoría, los avisos y el PAS. El actor de la
+auditoría no basta para saber si un paso fue manual: la identidad viaja con el workflow, así
+que un paso automático lleva el nombre de quien envió el documento o de quien decidió antes.
+Lo que cuenta es el tipo de evento.
+"""
+
+from collections import Counter
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any
+
+from .db import AuditEvent, Case, Notification
+from .money import euros
+
+
+class Mode(StrEnum):
+    AUTOMATIC = "AUTOMATIC"
+    MANUAL = "MANUAL"
+    EXTERNAL = "EXTERNAL"  # bróker, firmante o banco
+
+
+MANUAL = frozenset(
+    {
+        "HUMAN_APPROVE", "HUMAN_REJECT", "HUMAN_SEND_TO_SIU", "INFO_REQUESTED", "FIELDS_CORRECTED",
+        "QA_AGREE", "QA_DISAGREE", "READING_REVIEWED",
+    }
+)  # fmt: skip
+AUTOMATIC = frozenset(
+    {
+        "CONFIG_PINNED", "DATA_EXTRACTED", "RISK_ASSESSED", "ENDORSEMENT_ASSESSED", "CLAIM_ASSESSED",
+        "ESCALATED_TO_HUMAN", "SLA_BREACHED", "CASE_REFRESHED", "REVIEW_COMPLETED", "POLICY_SENT_TO_PAS",
+        "ENDORSEMENT_SENT_TO_PAS", "APPLICATION_REJECTED", "ENDORSEMENT_REJECTED", "CLAIM_APPROVED",
+        "CLAIM_REJECTED", "REFERRED_TO_SIU", "PAYOUT_VALIDATED", "PAYOUT_BLOCKED", "PAYOUT_REJECTED",
+        "TRANSFER_SETTLED", "PAYOUT_COMPLETED", "PREMIUM_LOCATED", "FUNDS_IN_TRANSIT", "BANK_CHECKED",
+        "PREMIUM_POSTED_TO_PAS", "RECONCILIATION_REJECTED",
+    }
+)  # fmt: skip
+
+ROUTES = {
+    "AUTO_APPROVE": "aprobar sin intervención",
+    "AUTO_REJECT": "rechazar sin intervención",
+    "HUMAN_REVIEW": "revisión humana",
+    "SIU": "derivar a SIU",
+}
+FRAUD = {"GREEN": "verde", "AMBER": "ámbar", "RED": "rojo"}
+BANK = {"CONFIRMED": "cobro confirmado", "IN_TRANSIT": "en tránsito", "NOT_FOUND": "sin localizar"}
+
+
+def describe(details: dict[str, Any]) -> str:
+    """Los detalles de la auditoría en una frase. Lo que no se reconoce se omite."""
+    d = details
+    parts = [*d.get("reasons", []), *d.get("blockers", []), *d.get("warnings", [])]
+    parts += [d[k] for k in ("reason", "justification", "text", "comment") if d.get(k)]
+    if d.get("agent"):
+        parts.append(f"{d['agent']} {d['version']}")
+    if d.get("route"):
+        parts.append(f"Resultado: {ROUTES.get(d['route'], d['route'])}")
+    if d.get("correct_route"):
+        parts.append(f"Decisión correcta: {ROUTES.get(d['correct_route'], d['correct_route'])}")
+    if d.get("premium") is not None:
+        parts.append(f"Prima: {euros(d['premium'])}")
+    if d.get("premium_delta") is not None:
+        parts.append(f"Variación de prima: {euros(d['premium_delta'], signed=True)}")
+    if d.get("amount") is not None:
+        parts.append(f"Importe: {euros(d['amount'])}")
+    if d.get("fraud") in FRAUD:
+        parts.append(f"Semáforo de fraude: {FRAUD[d['fraud']]}")
+    if d.get("bank") in BANK:
+        parts.append(f"Banco: {BANK[d['bank']]}")
+    if d.get("fields"):
+        parts.append(f"Campos: {', '.join(d['fields'])}")
+    if "wrong" in d:
+        parts.append(f"Mal leídos: {', '.join(d['wrong'])}" if d["wrong"] else "Todo bien leído")
+    parts += [d[k] for k in ("policy_id", "endorsement_id", "reference", "transfer_id") if d.get(k)]
+    if d.get("replayed"):
+        parts.append("El banco reconoció el reintento y no volvió a pagar")
+    return ". ".join(str(p).rstrip(".") for p in parts)
+
+
+def _step(
+    at: datetime | None,
+    event: str,
+    mode: Mode,
+    *,
+    case: Case | None = None,
+    actor: str | None = None,
+    detail: str = "",
+    reference: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "at": at,
+        "event": event,
+        "mode": mode,
+        "actor": actor,
+        "after": None,
+        "detail": detail,
+        "case_id": case.id if case else None,
+        "kind": case.kind if case else None,
+        "reference": reference,
+    }
+
+
+def _case_steps(case: Case, events: list[AuditEvent], notices: list[Notification]) -> list[dict[str, Any]]:
+    data = case.data or {}
+    # Tras un Crypto-shredding no se muestran textos libres, que pueden llevar datos personales.
+    readable = not data.get("shredded")
+    if case.kind == "PAYOUT":
+        first = _step(case.created_at, "PAYOUT_ORDERED", Mode.AUTOMATIC, case=case)
+    else:
+        first = _step(
+            case.created_at,
+            "CASE_RECEIVED",
+            Mode.EXTERNAL,
+            case=case,
+            actor=case.broker_id,
+            detail=case.channel,
+        )
+    later = [
+        _step(
+            e.at,
+            e.event,
+            Mode.MANUAL if e.event in MANUAL else Mode.AUTOMATIC,
+            case=case,
+            actor=e.actor if e.event in MANUAL else None,
+            detail=describe(e.details or {}) if readable else "",
+        )
+        for e in sorted(events, key=lambda e: e.id)
+        # El pago anota su final también en el siniestro: es el mismo hecho.
+        if e.workflow_id in (None, case.id)
+    ]
+    later += [
+        _step(n.at, "BROKER_NOTIFIED", Mode.AUTOMATIC, case=case, detail=n.subject)
+        for n in notices
+        # La petición de información ya figura como paso de la persona que la hizo.
+        if ":notify:info-" not in n.idempotency_key
+    ]
+    later.sort(key=lambda s: s["at"])
+    decider = after = None
+    for step in later:
+        if step["event"].startswith("HUMAN_"):
+            decider = step["actor"]
+        elif step["event"] == "REVIEW_COMPLETED":
+            after = decider
+        if step["mode"] == Mode.AUTOMATIC:
+            step["after"] = after
+    return [first, *later]
+
+
+def _pas_steps(row: dict[str, Any], posted: bool, case: Case | None) -> list[dict[str, Any]]:
+    """Lo que solo sabe el PAS: alta de la cartera inicial, firma externa y cobros sin Expediente."""
+
+    def step(at: str | None, event: str, mode: Mode = Mode.EXTERNAL) -> dict[str, Any]:
+        when = datetime.fromisoformat(at) if at else None
+        return _step(when, event, mode, case=case, reference=row["id"])
+
+    out = []
+    if not row["source_case"]:
+        out.append(step(row["created_at"], "POLICY_IMPORTED", Mode.AUTOMATIC))
+    if row["signed_at"]:
+        out.append(step(row["signed_at"], "SIGNED"))
+    if row["status"] == "REJECTED":
+        out.append(step(None, "SIGNATURE_REJECTED"))  # el PAS no guarda cuándo
+    if row["premium_paid_at"] and not posted:
+        out.append(step(row["premium_paid_at"], "PREMIUM_PAID"))
+    return out
+
+
+def timeline(
+    cases: Iterable[Case],
+    events: Iterable[AuditEvent],
+    notices: Iterable[Notification],
+    *,
+    visible: Iterable[str],
+    pas: Iterable[dict[str, Any]] = (),
+) -> dict[str, Any]:
+    """Pasos en orden, de los Expedientes cuyo tipo puede ver el rol. Cuenta los que oculta."""
+    kinds = set(visible)
+    by_id = {c.id: c for c in cases if not c.seeded}
+    events, notices = list(events), list(notices)
+    posted = {(e.details or {}).get("reference") for e in events if e.event == "PREMIUM_POSTED_TO_PAS"}
+    steps: list[dict[str, Any]] = []
+    for case in by_id.values():
+        if case.kind in kinds:
+            steps += _case_steps(
+                case,
+                [e for e in events if e.case_id == case.id],
+                [n for n in notices if n.case_id == case.id],
+            )
+    for row in pas:
+        source = by_id.get(row["source_case"] or "")
+        if row["id"].startswith("END-") and source and source.kind not in kinds:
+            continue
+        steps += _pas_steps(row, row["id"] in posted, source if source and source.kind in kinds else None)
+    # Sin fecha, al final: solo ocurre con una firma rechazada, que cierra la póliza.
+    last = datetime.max.replace(tzinfo=UTC)
+    steps.sort(key=lambda s: s["at"] or last)
+    counts = Counter(s["mode"] for s in steps)
+    return {
+        "steps": [s | {"at": s["at"].isoformat() if s["at"] else None} for s in steps],
+        "counts": {m.value: counts[m] for m in Mode},
+        "hidden_cases": sum(c.kind not in kinds for c in by_id.values()),
+    }

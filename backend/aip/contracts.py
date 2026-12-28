@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class Kind(StrEnum):
@@ -89,8 +89,26 @@ class Evidence(BaseModel):
     note: str | None = None
 
 
+class ReadFormat(StrEnum):
+    STANDARD = "STANDARD"  # el conocido: lo lee el código
+    CHANGED = "CHANGED"  # lleva el título conocido, pero no encaja
+    OTHER = "OTHER"
+    SCANNED = "SCANNED"  # alguna página ha necesitado OCR
+
+
+class Reading(BaseModel):
+    """Cómo se ha entendido el PDF, antes de decidir nada con sus datos."""
+
+    format: ReadFormat
+    name: str | None = None  # formato conocido que se ha reconocido
+    differences: list[str] = []  # en qué no encaja con él
+    ocr_pages: list[int] = []
+    unread_pages: list[int] = []
+
+
 class Extraction(BaseModel):
     fields: dict[str, Evidence] = {}
+    reading: Reading | None = None
     summary: str = ""
     injection_flags: list[str] = []
     redacted: dict[str, int] = {}
@@ -120,6 +138,33 @@ class AgentConfig(BaseModel):
     thresholds: dict[str, float] = {}
     shadow_version: str | None = None
     shadow_thresholds: dict[str, float] | None = None
+
+
+class ActivityRate(BaseModel):
+    """Tasa por mil de las actividades que contienen este texto. Gana la primera que coincide."""
+
+    activity: str
+    rate: float
+
+    @field_validator("activity")
+    @classmethod
+    def _plain(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class ProductTerms(BaseModel):
+    activity_rates: list[ActivityRate] = []
+    factors: dict[str, float]
+    coverages: list[str]
+    deductible: float
+
+
+class ProductConfig(BaseModel):
+    """Versión de producto que se fija al iniciar cada expediente de suscripción."""
+
+    lob: str
+    version: str
+    terms: ProductTerms
 
 
 class Decision(BaseModel):

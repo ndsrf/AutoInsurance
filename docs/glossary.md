@@ -9,12 +9,15 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Expediente | `core.cases`, `backend/aip/db.py` | Unidad de trabajo de la plataforma: una solicitud, Suplemento, siniestro, pago o cobro, con su identificador y su workflow. |
 | Motor de reglas | `backend/aip/rules/` | Funciones deterministas que calculan primas y coberturas y deciden la ruta de un Expediente. |
 | Agente de extracción | `backend/aip/activities/llm.py` | Componente que propone los datos de un documento con su cita. No decide ni tiene credenciales del PAS o del banco. |
+| Lectura | `backend/aip/llm/reading.py` | Paso de un PDF a datos con su página y su cita, antes de decidir nada con ellos. |
+| Formato conocido | `backend/aip/documents/formats.py` | Maquetación de PDF que el código sabe leer entera sin IA. Si un documento no encaja del todo, no lo es. |
+| Revisión de lectura | `core.reading_reviews` | Lo que una persona dice de una Lectura: correcta, o qué campos están mal. No aprueba el Expediente. |
 | Cita verificada | `backend/aip/llm/client.py` | Texto que aparece literalmente en la página indicada y, para cifras, fechas y NIF, contiene el valor propuesto. |
 | Cola humana | `Queue` en `backend/aip/contracts.py` | Expedientes en `PENDING_REVIEW` que esperan la decisión de una persona (suscripción, siniestros o finanzas). |
 | 4 ojos | `backend/aip/rules/finance.py` | Dos firmas de aprobación de personas distintas. |
 | Kill Switch | `core.kill_switches` | Interruptor por agente que detiene sus acciones automáticas. |
 | Póliza sin firmar | `pas.policies`, sin `signed_at` | Póliza emitida que todavía no ha pasado la firma externa. No admite siniestros ni Suplementos. |
-| Franquicia | `deductible` en el PAS | Parte del importe de un siniestro que no se paga. 150 EUR en las pólizas de Property emitidas por la plataforma. |
+| Franquicia | `deductible` en el PAS | Parte del importe de un siniestro que no se paga. La fija la Versión de producto: 150 EUR en la `v1` de Property. |
 | Semáforo de fraude | `backend/aip/services/fraud.py` | Nivel GREEN, AMBER o RED que devuelve el motor de fraude simulado. |
 | SIU | Estado `SIU` | Unidad de investigación de fraude a la que se deriva un siniestro. |
 | Tope diario | `core.daily_payouts` | Suma máxima de pagos automáticos por día natural de Madrid (50.000 EUR). |
@@ -27,7 +30,10 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | WORM | Bucket `audit-worm` | Almacenamiento de escritura única con Object Lock en modo COMPLIANCE. |
 | Suplemento | `pas.endorsements` | Modificación de una póliza vigente, pendiente de firma hasta que se aplica. |
 | Conciliación de primas | `PremiumReconciliationWorkflow` | Cotejo de una transferencia recibida con la prima pendiente en el PAS. |
+| Historial | `backend/aip/history.py` | Pasos de una póliza o de un Expediente en orden, cada uno automático, de una persona o de un tercero (bróker, firmante o banco). |
 | Versión de workflow | `backend/aip/workflow_versions.py` | Número entero del comportamiento con el que arrancó un Expediente; lo conserva hasta que se cierra. No es la versión de un agente. |
+| Registro de producto | `core.product_versions`, `backend/aip/products.py` | Versiones de las tasas, factores, coberturas y Franquicia de Property y de Life. |
+| Versión de producto | `product_version` en el PAS | Versión del Registro de producto con la que se calculó una póliza. No es la versión de un agente ni la de workflow. |
 
 ## Sinónimos prohibidos
 

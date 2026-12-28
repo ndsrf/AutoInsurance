@@ -138,6 +138,22 @@ class AgentVersion(Base):
     approved_at: Mapped[datetime | None]
 
 
+class ProductVersion(Base):
+    __tablename__ = "product_versions"
+    __table_args__ = {"schema": "core"}
+    lob: Mapped[str] = mapped_column(primary_key=True)
+    version: Mapped[str] = mapped_column(primary_key=True)
+    number: Mapped[int]
+    status: Mapped[str]  # draft | active | retired
+    terms: Mapped[dict[str, Any]]
+    notes: Mapped[str] = mapped_column(default="")
+    created_by: Mapped[str]
+    created_at: Mapped[datetime] = created()
+    evaluation: Mapped[dict[str, Any] | None]
+    approved_by: Mapped[str | None]
+    approved_at: Mapped[datetime | None]
+
+
 class KillSwitch(Base):
     __tablename__ = "kill_switches"
     __table_args__ = {"schema": "core"}
@@ -173,6 +189,18 @@ class QaReview(Base):
     category: Mapped[str | None]
     correct_route: Mapped[str | None]
     comment: Mapped[str] = mapped_column(default="")
+    reviewer: Mapped[str]
+    at: Mapped[datetime] = created()
+
+
+class ReadingReview(Base):
+    """Lo que una persona dice de la lectura de un PDF. Guarda qué campos fallan, no sus valores."""
+
+    __tablename__ = "reading_reviews"
+    __table_args__ = {"schema": "core"}
+    case_id: Mapped[str] = mapped_column(ForeignKey("core.cases.id"), primary_key=True)
+    wrong: Mapped[list[str]]
+    fields: Mapped[int]  # campos revisados
     reviewer: Mapped[str]
     at: Mapped[datetime] = created()
 
@@ -244,6 +272,7 @@ class Policy(Base):
     signed_at: Mapped[datetime | None]
     premium_paid_at: Mapped[datetime | None]
     source_case: Mapped[str | None]
+    product_version: Mapped[str | None]  # nula en las anteriores al Registro de producto
     created_at: Mapped[datetime] = created()
 
 

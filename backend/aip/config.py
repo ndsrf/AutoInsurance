@@ -47,6 +47,8 @@ WORM_RETENTION_DAYS = int(env("WORM_RETENTION_DAYS", "365"))
 
 # Credenciales internas: cada contenedor recibe solo las que necesita.
 KMS_TOKEN = env("KMS_TOKEN")
+# Colector OTLP/HTTP. Vacío: sin trazas.
+OTEL_ENDPOINT = env("OTEL_EXPORTER_OTLP_ENDPOINT")
 PAS_API_KEY = env("PAS_API_KEY")
 BANK_API_KEY = env("BANK_API_KEY")
 INGEST_TOKEN = env("INGEST_TOKEN")

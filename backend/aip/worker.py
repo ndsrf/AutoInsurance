@@ -11,7 +11,7 @@ import sys
 from temporalio.worker import Worker
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
-from . import config
+from . import config, telemetry
 from .activities import core, finance, internal, llm, pas
 from .temporal import connect
 from .workflows.claims import ClaimsProcessingWorkflow
@@ -55,6 +55,7 @@ def plan(pool: str) -> list[tuple[str, str, list, list]]:
 
 
 async def main(pool: str) -> None:
+    telemetry.setup(f"worker-{pool}")
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

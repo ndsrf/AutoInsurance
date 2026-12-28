@@ -79,3 +79,20 @@ async def test_a_flawed_model_does_not_pass_the_golden_dataset(monkeypatch):
 
     monkeypatch.setitem(client.PROVIDERS, "mock", flawed)
     assert not (await run_evals())["passed"]
+
+
+async def test_every_model_call_leaves_a_redacted_trace_even_when_it_fails(monkeypatch):
+    async def down(*_):
+        raise client.ProviderError("caído")
+
+    monkeypatch.setitem(client.PROVIDERS, "down", down)
+    monkeypatch.setattr(client, "_chain", lambda _: [("down", "x"), ("mock", "")])
+    attempts: list[client.Attempt] = []
+
+    async def record(a: client.Attempt) -> None:
+        attempts.append(a)
+
+    await client.extract(CFG, "CLAIM", pages("claim_normal"), trace=record)
+    assert [(a.provider, a.error) for a in attempts] == [("down", "caído"), ("mock", None)]
+    assert attempts[1].response["fields"]
+    assert not [a for a in attempts if "B29000011" in a.user]

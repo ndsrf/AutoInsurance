@@ -21,6 +21,8 @@ x-env: &env
   FRAUD_URL: http://fraud:8005
   BANK_URL: http://bank:8006
   GATEWAY_URL: http://gateway:8000
+  # Trazas. Para apagarlas: OTEL_EXPORTER_OTLP_ENDPOINT= en el entorno.
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
   MINIO_ENDPOINT: minio:9000
   MINIO_ACCESS_KEY: aipadmin
   MINIO_SECRET_KEY: aipadmin-dev-only
@@ -83,6 +85,12 @@ services:
       TEMPORAL_CODEC_INCLUDE_CREDENTIALS: "true"
     ports: ["127.0.0.1:8233:8080"]
     depends_on: { temporal: { condition: service_healthy } }
+    restart: unless-stopped
+
+  # Recibe las trazas OpenTelemetry y las enseña en http://localhost:16686. En memoria.
+  jaeger:
+    image: jaegertracing/jaeger:2.14.1
+    ports: ["127.0.0.1:16686:16686", "127.0.0.1:4318:4318"]
     restart: unless-stopped
 
   minio:

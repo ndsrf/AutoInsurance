@@ -8,11 +8,16 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import telemetry
 from ..db import IdempotencyConflict, Session
 
 
 def make_app(title: str, description: str) -> FastAPI:
     app = FastAPI(title=title, description=description, version="1.0")
+    if telemetry.setup(title):
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+        FastAPIInstrumentor.instrument_app(app, excluded_urls="health")
 
     @app.get("/health", tags=["Sistema"])
     async def health() -> dict[str, str]:

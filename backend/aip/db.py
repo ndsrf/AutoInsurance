@@ -187,6 +187,9 @@ class LlmCall(Base):
     tokens_in: Mapped[int]
     tokens_out: Mapped[int]
     latency_ms: Mapped[int]
+    error: Mapped[str | None]
+    trace_uri: Mapped[str | None]
+    trace_sha256: Mapped[str | None]
     at: Mapped[datetime] = created()
 
 

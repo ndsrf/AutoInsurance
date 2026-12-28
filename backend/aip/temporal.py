@@ -11,6 +11,7 @@ import temporalio.converter
 import temporalio.worker
 import temporalio.workflow
 from temporalio.common import SearchAttributeKey
+from temporalio.contrib.opentelemetry import TracingInterceptor
 from temporalio.contrib.pydantic import pydantic_data_converter
 
 from . import config
@@ -128,6 +129,6 @@ async def connect(namespace: str) -> temporalio.client.Client:
             config.TEMPORAL_ADDRESS,
             namespace=namespace,
             data_converter=data_converter(),
-            interceptors=[IdentityPropagator()],
+            interceptors=[IdentityPropagator(), *([TracingInterceptor()] if config.OTEL_ENDPOINT else [])],
         )
     return _clients[namespace]

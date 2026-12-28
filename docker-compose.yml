@@ -238,7 +238,7 @@ services:
     command: pytest -q
 
   spec:
-    image: node:22-alpine
+    image: node:26-alpine
     profiles: [tools]
     environment: { OPENSPEC_TELEMETRY: "0" }
     volumes: [".:/repo:ro"]

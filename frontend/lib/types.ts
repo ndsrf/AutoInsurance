@@ -1,0 +1,134 @@
+export type Kind = "PROPERTY" | "LIFE" | "ENDORSEMENT" | "CLAIM" | "PAYOUT" | "PREMIUM";
+
+export interface User {
+  username: string;
+  name: string;
+  title: string;
+  roles: string[];
+}
+
+export interface Approval {
+  sub: string;
+  name: string;
+  action: string;
+  justification: string;
+  at: string;
+}
+
+export interface Review {
+  required: number;
+  approvals: Approval[];
+  blocker: string | null;
+}
+
+export interface Fraud {
+  score: number;
+  level: "GREEN" | "AMBER" | "RED";
+  alerts: string[];
+}
+
+export interface Payout {
+  claim_id: string;
+  beneficiary: string;
+  iban: string;
+  claim_approved_by: string;
+  idempotency_key: string;
+}
+
+export interface Reconciliation {
+  declared: number | null;
+  expected: number | null;
+  received: number | null;
+  difference: number | null;
+  bank_status: string;
+}
+
+export interface CaseRow {
+  id: string;
+  kind: Kind;
+  namespace: string;
+  channel: string;
+  broker_id: string;
+  customer_ref: string | null;
+  title: string;
+  status: string;
+  queue: string | null;
+  route: string | null;
+  policy_id: string | null;
+  amount: number | null;
+  premium: number | null;
+  config_version: string | null;
+  qa_sampled: boolean;
+  document: { filename: string; sha256: string; pages: number } | null;
+  sla_due_at: string | null;
+  sla_breached: boolean;
+  created_at: string;
+  closed_at: string | null;
+  archived_at: string | null;
+  seeded: boolean;
+  reasons: string[];
+  review: Review | null;
+  fraud: Fraud | null;
+  payout: Payout | null;
+  reconciliation: Reconciliation | null;
+  pas_status: string | null;
+}
+
+export interface Evidence {
+  value: string | number | boolean | null;
+  confidence: number;
+  page: number | null;
+  quote: string | null;
+  verified: boolean;
+  note: string | null;
+}
+
+export interface FieldSpec {
+  name: string;
+  label: string;
+  type: string;
+  critical: boolean;
+}
+
+export interface CaseData {
+  shredded?: boolean;
+  extraction?: {
+    fields: Record<string, Evidence>;
+    summary: string;
+    provider: string;
+    model: string;
+    redacted: Record<string, number>;
+    injection_flags: string[];
+  };
+  enrichment?: Record<string, Record<string, unknown>>;
+  rating?: { premium: number; risk_profile: string; breakdown: { label: string; factor: number }[] };
+  decision?: { route: string; reasons: string[] };
+  review?: Review;
+  diff?: { field: string; before: unknown; after: unknown }[];
+  premium_before?: number;
+  premium_delta?: number;
+  fraud?: Fraud;
+  coverage?: { coverage: string | null; covered: boolean | null; deductible: number; claimed: number; payable: number };
+  policy?: { id: string; status: string; signed_at?: string | null; effective_from?: string; effective_to?: string };
+  shadow?: { version: string; route: string; agrees: boolean };
+  payout?: Payout;
+  transfer?: { id: string; status: string; at: string; replayed: boolean };
+  reconciliation?: Reconciliation;
+  info_requested?: string;
+}
+
+export interface AuditEvent {
+  id: number;
+  actor: string;
+  event: string;
+  details: Record<string, unknown>;
+  at: string;
+}
+
+export interface CaseDetail extends Omit<CaseRow, "review" | "fraud" | "payout" | "reconciliation" | "reasons"> {
+  data: CaseData;
+  field_specs: FieldSpec[];
+  audit: AuditEvent[];
+  llm_calls: { provider: string; model: string; tokens_in: number; tokens_out: number; prompt_version: string }[];
+  notifications: { subject: string; body: string; channel: string; at: string }[];
+}

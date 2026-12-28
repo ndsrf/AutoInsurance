@@ -6,7 +6,7 @@ PATTERNS = [
     ("IBAN", re.compile(r"\bES\d{2}(?:\s?\d{4}){5}\b")),
     ("EMAIL", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")),
     ("NIF", re.compile(r"\b(?:\d{8}[A-Z]|[XYZ]\d{7}[A-Z]|[A-HJNP-SUVW]\d{7}[0-9A-J])\b")),
-    ("TELEFONO", re.compile(r"(?<![\d.,-])(?:\+34\s?)?[6789]\d{2}\s?\d{3}\s?\d{3}(?![\d.,-])")),
+    ("TELEFONO", re.compile(r"(?<!\d)(?<!\d[.,-])(?:\+34\s?)?[6789]\d{2}\s?\d{3}\s?\d{3}(?![.,-]?\d)")),
 ]
 
 INJECTION = [

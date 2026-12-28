@@ -1,0 +1,286 @@
+"""Entorno de tests: Temporal real de desarrollo, sistemas externos en memoria."""
+
+import os
+import shutil
+import uuid
+from collections import Counter
+from datetime import date, timedelta
+from typing import Any
+
+import pytest_asyncio
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
+from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import Worker
+
+from aip import config, registry
+from aip.contracts import AgentConfig, CaseInput, CasePatch, Extraction, Identity, PayoutInput
+from aip.llm.client import from_structured
+from aip.reference import BENEFICIARIES, SEED_POLICIES
+from aip.rules.finance import valid_iban
+from aip.security.crypto import LocalKeys
+from aip.security.identity import SYSTEM, current_identity
+from aip.services import evaluation
+from aip.temporal import SEARCH_ATTRIBUTES, IdentityPropagator, data_converter
+from aip.worker import RUNNER, WORKFLOWS
+
+ANA = Identity(sub="ana.underwriter", name="Ana", roles=["underwriter"])
+CARLOS = Identity(sub="carlos.qa", name="Carlos", roles=["underwriter", "senior_underwriter"])
+LAURA = Identity(sub="laura.claims", name="Laura", roles=["claims_handler"])
+DAVID = Identity(sub="david.finance1", name="David", roles=["finance"])
+ELENA = Identity(sub="elena.finance2", name="Elena", roles=["finance"])
+
+
+def policy(pid: str = "POL-2026-1001") -> dict[str, Any]:
+    p = next(p for p in SEED_POLICIES if p["id"] == pid)
+    start, end = (date.today() + timedelta(days=d) for d in p["days"])
+    return {
+        **p,
+        "status": "SIGNED" if p["signed"] else "PENDING_SIGNATURE",
+        "signed_at": start.isoformat() if p["signed"] else None,
+        "effective_from": start.isoformat(),
+        "effective_to": end.isoformat(),
+        "in_force": p["signed"] and date.today() <= end,
+    }
+
+
+class World:
+    """Sustituye a PostgreSQL, PAS, fraude y banco. Las activities conservan su nombre."""
+
+    def __init__(self) -> None:
+        self.keys = LocalKeys()
+        self.patches: list[CasePatch] = []
+        self.killed: set[str] = set()
+        self.kill_on_transfer = False
+        self.thresholds: dict[str, dict[str, float]] = {}
+        self.fraud = {"score": 0.04, "level": "GREEN", "alerts": []}
+        self.cap_available = True
+        self.lose_responses = 0
+        self.transfers: dict[str, dict[str, Any]] = {}
+        self.pas: dict[str, dict[str, Any]] = {}
+        self.payouts: list[PayoutInput] = []
+        self.incoming = [{"status": "CONFIRMED", "amount": 3200.0}]
+        self.calls: Counter[str] = Counter()
+        self.actors: dict[str, str] = {}
+        self.llm_error: str | None = None
+
+    def events(self) -> list[str]:
+        return [p.event for p in self.patches]
+
+    def reasons(self) -> list[str]:
+        """Motivos de la última decisión proyectada."""
+        found = [p.data["decision"]["reasons"] for p in self.patches if "decision" in p.data]
+        return found[-1] if found else []
+
+    def activities(self) -> list[Any]:
+        w = self
+
+        def seen(name: str) -> None:
+            w.calls[name] += 1
+            w.actors[name] = current_identity.get().sub
+
+        @activity.defn
+        async def load_agent_config(agent_id: str) -> AgentConfig:
+            base = next(a for a in registry.AGENTS if a["agent_id"] == agent_id)
+            return AgentConfig(
+                agent_id=agent_id,
+                version="v1",
+                prompt_version="p-1",
+                provider="mock",
+                model="mock",
+                prompt_template="",
+                thresholds={
+                    **base["thresholds"],
+                    "qa_sampling_rate": 0,
+                    "poll_seconds": 0.2,
+                    **w.thresholds.get(agent_id, {}),
+                },
+            )
+
+        @activity.defn
+        async def is_kill_switch_engaged(agent_id: str) -> bool:
+            return agent_id in w.killed
+
+        @activity.defn
+        async def bind_customer(case_id: str, name: str, nif: str) -> str:
+            return "CUS-TEST"
+
+        @activity.defn
+        async def project_case(patch: CasePatch) -> None:
+            w.patches.append(patch)
+
+        @activity.defn
+        async def notify_broker(case_id: str, step: str, subject: str, body: str) -> None:
+            seen(f"notify:{step}")
+
+        @activity.defn
+        async def start_payout(order: PayoutInput) -> str:
+            w.payouts.append(order)
+            return f"payout-{order.claim_id}"
+
+        @activity.defn
+        async def extract_document(kind: Any, doc: Any, cfg: AgentConfig) -> Extraction:
+            raise ApplicationError("fallo", type=w.llm_error or "Otro", non_retryable=True)
+
+        @activity.defn
+        async def fetch_geo(address: str) -> dict[str, Any]:
+            return evaluation.geo(address)
+
+        @activity.defn
+        async def fetch_building(address: str) -> dict[str, Any]:
+            return evaluation.building(address)
+
+        @activity.defn
+        async def fetch_losses(nif: str) -> dict[str, Any]:
+            return evaluation.losses(nif)
+
+        @activity.defn
+        async def fetch_mortality(age: int, smoker: bool) -> dict[str, Any]:
+            return evaluation.mortality(age, smoker)
+
+        @activity.defn
+        async def score_fraud(check: dict[str, Any]) -> dict[str, Any]:
+            seen("score_fraud")
+            return w.fraud
+
+        @activity.defn
+        async def pas_get_policy(policy_id: str) -> dict[str, Any] | None:
+            return policy(policy_id) if any(p["id"] == policy_id for p in SEED_POLICIES) else None
+
+        @activity.defn
+        async def pas_get_receivable(reference: str) -> dict[str, Any] | None:
+            p = policy("POL-2026-1004")
+            if reference != p["id"]:
+                return None
+            return {
+                "reference": reference,
+                "expected": float(p["premium"]),
+                "paid": False,
+                "holder_name": p["holder_name"],
+                "holder_nif": p["holder_nif"],
+            }
+
+        @activity.defn
+        async def pas_create_policy(body: dict[str, Any]) -> dict[str, Any]:
+            seen("pas_create_policy")
+            w.pas["policy"] = body
+            return {"id": "POL-TEST-1", "status": "PENDING_SIGNATURE"}
+
+        @activity.defn
+        async def pas_create_endorsement(policy_id: str, body: dict[str, Any]) -> dict[str, Any]:
+            w.pas["endorsement"] = body
+            return {"id": "END-TEST-1", "status": "PENDING_SIGNATURE"}
+
+        @activity.defn
+        async def pas_register_premium(reference: str, body: dict[str, Any]) -> dict[str, Any]:
+            seen("pas_register_premium")
+            w.pas["premium"] = body
+            return {"status": "PREMIUM_PAID"}
+
+        @activity.defn
+        async def validate_payout(order: PayoutInput) -> dict[str, Any]:
+            return {
+                "claim_status": "PAYMENT_PENDING",
+                "iban_valid": valid_iban(order.iban),
+                "holder_match": (order.beneficiary, order.iban) in BENEFICIARIES,
+                "sanctioned": False,
+            }
+
+        @activity.defn
+        async def reserve_daily_cap(day: str, amount: float, cap: float) -> bool:
+            return w.cap_available
+
+        @activity.defn
+        async def release_daily_cap() -> None:
+            seen("release_daily_cap")
+
+        @activity.defn
+        async def execute_transfer(order: PayoutInput, automatic: bool, agent_id: str) -> dict[str, Any]:
+            seen("execute_transfer")
+            if automatic and w.kill_on_transfer:
+                raise ApplicationError("pausa", type="KillSwitchActive", non_retryable=True)
+            key = f"payout-{order.claim_id}-v1"
+            replay = key in w.transfers
+            w.transfers.setdefault(key, {"id": f"TRX-{len(w.transfers)}", "amount": order.amount})
+            if w.lose_responses:
+                w.lose_responses -= 1
+                raise TimeoutError("respuesta perdida")
+            return {**w.transfers[key], "status": "SETTLED", "at": "2026-01-01", "replayed": replay}
+
+        @activity.defn
+        async def post_erp_entry(account: str, reference: str, amount: float) -> dict[str, Any]:
+            seen("post_erp_entry")
+            return {}
+
+        @activity.defn
+        async def get_incoming_transfer(reference: str) -> dict[str, Any]:
+            seen("get_incoming_transfer")
+            return w.incoming.pop(0) if len(w.incoming) > 1 else w.incoming[0]
+
+        return [v for v in locals().values() if hasattr(v, "__temporal_activity_definition")]
+
+
+QUEUES = [
+    config.TQ_INGESTION,
+    config.TQ_LLM,
+    config.TQ_INTERNAL,
+    config.TQ_FRAUD,
+    config.TQ_PAS,
+    config.TQ_FINANCE,
+]
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def temporal():
+    cli = os.environ.get("TEMPORAL_CLI") or shutil.which("temporal")
+    env = await WorkflowEnvironment.start_local(
+        dev_server_existing_path=cli, search_attributes=SEARCH_ATTRIBUTES
+    )
+    async with env:
+        yield env
+
+
+class Harness:
+    def __init__(self, client: Any, world: World) -> None:
+        self.client = client
+        self.world = world
+
+    async def start(self, workflow: str, arg: Any, wid: str) -> Any:
+        current_identity.set(SYSTEM)
+        return await self.client.start_workflow(workflow, arg, id=wid, task_queue=config.TQ_WORKFLOWS)
+
+    async def update(self, handle: Any, who: Identity, name: str, arg: Any) -> Any:
+        current_identity.set(who)
+        return await handle.execute_update(name, arg)
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def harness(temporal):
+    world = World()
+    client_config = temporal.client.config()
+    client_config["data_converter"] = data_converter(world.keys)
+    client_config["interceptors"] = [IdentityPropagator()]
+    client = type(temporal.client)(**client_config)
+    workflows = list({w for ws in WORKFLOWS.values() for w in ws})
+    activities = world.activities()
+    workers = [
+        Worker(client, task_queue=config.TQ_WORKFLOWS, workflows=workflows, workflow_runner=RUNNER)
+    ] + [Worker(client, task_queue=q, activities=activities) for q in QUEUES]
+    tasks = [w.__aenter__() for w in workers]
+    for t in tasks:
+        await t
+    yield Harness(client, world)
+    for w in workers:
+        await w.__aexit__(None, None, None)
+
+
+def case_input(kind: str, prefix: str, data: dict[str, Any], **kw: Any) -> CaseInput:
+    assert from_structured(kind, data).fields
+    return CaseInput(
+        case_id=f"{prefix}-{uuid.uuid4().hex[:8]}",
+        kind=kind,
+        channel="API_JSON",
+        broker_id="BRK-ATLAS",
+        structured=data,
+        **kw,
+    )

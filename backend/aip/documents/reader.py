@@ -1,6 +1,7 @@
 """Lectura de PDFs: texto por página y render con la cita resaltada."""
 
 import io
+import re
 
 import pypdfium2 as pdfium
 from PIL import Image, ImageChops, ImageDraw
@@ -41,7 +42,12 @@ def squash(text: str) -> str:
 
 
 def contains_quote(page_text: str, quote: str) -> bool:
-    return bool(quote.strip()) and squash(quote) in squash(page_text)
+    """Coincidencia literal salvo espacios. Una cita que corta una cifra («1» de «1.200») no vale."""
+    chars = "".join(quote.split())
+    if not chars:
+        return False
+    body = r"\s*".join(re.escape(c) for c in chars)
+    return re.search(rf"(?<!\d)(?<!\d[.,]){body}(?![.,]?\d)", page_text, re.IGNORECASE) is not None
 
 
 def render_page(data: bytes, number: int, quote: str | None = None, scale: float = 1.6) -> bytes:

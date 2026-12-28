@@ -10,3 +10,4 @@ data/samples/*
 data/sftp/*
 !data/sftp/.gitkeep
 *.tsbuildinfo
+next-env.d.ts

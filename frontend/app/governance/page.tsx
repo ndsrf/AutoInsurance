@@ -1,0 +1,593 @@
+"use client";
+
+import { useState } from "react";
+import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, RoleGate, Table, Tabs } from "@/components/ui";
+import { EVENT, ROUTE, num, pct, show, when } from "@/lib/format";
+import { useAction, useApi, useSession } from "@/lib/session";
+
+interface Evaluation {
+  cases: number;
+  field_accuracy: number;
+  route_accuracy: number;
+  unsafe_approvals: string[];
+  passed: boolean;
+  results: {
+    id: string;
+    title: string;
+    expected: string;
+    got: string;
+    ok: boolean;
+    wrong_fields: Record<string, { expected: unknown; got: unknown }>;
+  }[];
+}
+
+interface Version {
+  version: string;
+  status: "draft" | "shadow" | "active" | "retired";
+  model: string;
+  prompt_version: string;
+  prompt_template: string;
+  thresholds: Record<string, number>;
+  notes: string;
+  created_by: string;
+  evaluation: Evaluation | null;
+}
+
+interface Agent {
+  agent_id: string;
+  label: string;
+  kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
+  versions: Version[];
+  usage: { calls: number; tokens: number; latency_ms: number; cost_usd: number };
+}
+
+interface Customer {
+  ref: string;
+  display_name: string;
+  shredded_at: string | null;
+  shredded_by: string | null;
+  cases: { id: string; namespace: string; open: boolean }[];
+}
+
+interface Proof {
+  case_id: string;
+  key_id: string;
+  cipher: string;
+  ciphertext: string;
+  plaintext: string | null;
+  readable: boolean;
+}
+
+interface AuditRow {
+  id: number;
+  case_id: string | null;
+  actor: string;
+  event: string;
+  details: Record<string, unknown>;
+  at: string;
+}
+
+interface WormObject {
+  name: string;
+  size: number;
+  mode: string | null;
+  retain_until: string | null;
+}
+
+const THRESHOLD: Record<string, string> = {
+  min_confidence: "Confianza mínima de extracción (0 a 1)",
+  max_sum_auto: "Suma máxima automática (EUR)",
+  max_premium_auto: "Prima máxima automática (EUR)",
+  max_losses: "Máximo de siniestros previos",
+  four_eyes_sum: "Suma desde la que firman dos personas (EUR)",
+  qa_sampling_rate: "Proporción de muestreo QA (0 a 1)",
+  sla_seconds: "Plazo de SLA (segundos)",
+  token_budget: "Presupuesto de tokens",
+  max_age: "Edad máxima (años)",
+  max_increase: "Incremento máximo (proporción)",
+  max_auto_amount: "Importe máximo automático de siniestro (EUR)",
+  max_auto_payout: "Pago máximo automático (EUR)",
+  daily_cap: "Tope diario de pagos automáticos (EUR)",
+  tolerance: "Tolerancia de descuadre (EUR)",
+  poll_seconds: "Intervalo de consulta al banco (segundos)",
+  max_wait_seconds: "Espera máxima de fondos (segundos)",
+};
+const VERSION_STATUS = {
+  draft: ["Borrador", "idle"],
+  shadow: ["Shadow", "info"],
+  active: ["Activa", "ok"],
+  retired: ["Retirada", "idle"],
+} as const;
+const usd = new Intl.NumberFormat("es-ES", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
+const longDate = (iso: string | null) =>
+  iso ? new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "–";
+const field = "mt-1 w-full rounded-md border border-line bg-surface px-2 py-1.5";
+
+type Tab = "agents" | "privacy" | "audit";
+
+export default function Page() {
+  return (
+    <RoleGate roles={["ai_governance"]}>
+      <Governance />
+    </RoleGate>
+  );
+}
+
+function Governance() {
+  const [tab, setTab] = useState<Tab>("agents");
+  return (
+    <div className="space-y-4">
+      <PageTitle title="Gobierno IA" />
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: "agents", label: "Agentes" },
+          { id: "privacy", label: "Privacidad" },
+          { id: "audit", label: "Auditoría" },
+        ]}
+      />
+      {tab === "agents" && <Agents />}
+      {tab === "privacy" && <Privacy />}
+      {tab === "audit" && <Audit />}
+    </div>
+  );
+}
+
+function useName() {
+  const { users } = useSession();
+  return (u: string | null) => users.find((x) => x.username === u)?.name ?? u ?? "–";
+}
+
+function Agents() {
+  const agents = useApi<Agent[]>("/governance/agents");
+  const runtime = useApi<{ mock_llm: boolean }>("/governance/runtime", 30000);
+  const mock = runtime.data?.mock_llm;
+
+  return (
+    <div className="space-y-4">
+      {runtime.error && <ErrorNote>{runtime.error}</ErrorNote>}
+      {mock !== undefined && (
+        <p className={`rounded-md px-4 py-2.5 text-sm ${mock ? "bg-warn-soft text-warn" : "bg-brand-soft text-brand"}`}>
+          {mock
+            ? "Está activo el motor determinista: no se llama a ningún proveedor de IA. El coste mostrado es lo que habría costado el modelo registrado."
+            : "Los agentes están usando un proveedor de IA real. El coste es una estimación según los tokens consumidos."}
+        </p>
+      )}
+      {agents.error && <ErrorNote>{agents.error}</ErrorNote>}
+      {!agents.data && !agents.error && <Empty>Cargando…</Empty>}
+      {agents.data?.length === 0 && <Empty>No hay agentes registrados.</Empty>}
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        {agents.data?.map((a) => (
+          <AgentPanel key={a.agent_id} agent={a} mock={mock} reload={agents.reload} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; reload: () => Promise<void> }) {
+  const { call } = useSession();
+  const { busy, run } = useAction();
+  const name = useName();
+  const [showVersions, setShowVersions] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const active = agent.versions.find((v) => v.status === "active");
+  const { engaged, changed_by, changed_at } = agent.kill_switch;
+  const u = agent.usage;
+
+  const toggle = () =>
+    run(async () => {
+      await call(`/governance/kill-switches/${agent.agent_id}`, "PUT", { engaged: !engaged });
+      await reload();
+      return engaged ? `Agente ${agent.label} reactivado` : `Agente ${agent.label} en pausa`;
+    });
+
+  return (
+    <Panel
+      title={agent.label}
+      aside={<span className="text-xs text-muted">{agent.agent_id}</span>}
+      className="min-w-0"
+    >
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 ${engaged ? "bg-bad-soft text-bad" : ""}`}
+      >
+        <div className="text-sm">
+          <p className={`text-lg font-semibold ${engaged ? "" : "text-ok"}`}>{engaged ? "En pausa" : "Activo"}</p>
+          <p className="text-xs">
+            {changed_by ? `Cambiado por ${name(changed_by)}, ${when(changed_at)}` : "Sin cambios desde el arranque"}
+          </p>
+        </div>
+        <Button variant={engaged ? "primary" : "danger"} disabled={busy} onClick={toggle}>
+          {engaged ? "Reactivar" : "Pausar"}
+        </Button>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line px-4 py-3 text-sm sm:grid-cols-3">
+        {[
+          ["Versión activa", active?.version ?? "–"],
+          ["Modelo", active?.model ?? "–"],
+          ["Versión del prompt", active?.prompt_version ?? "–"],
+          ["Llamadas", num(u.calls)],
+          ["Tokens", num(u.tokens)],
+          ["Latencia media", `${num(u.latency_ms)} ms`],
+          [mock ? "Coste equivalente" : "Coste estimado", usd.format(u.cost_usd)],
+        ].map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-muted">{label}</dt>
+            <dd className="font-medium break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex flex-wrap gap-2 border-t border-line px-4 py-2.5">
+        <Button aria-expanded={showVersions} onClick={() => setShowVersions(!showVersions)}>
+          {showVersions ? "Ocultar versiones" : `Ver versiones (${agent.versions.length})`}
+        </Button>
+        {active && (
+          <Button aria-expanded={drafting} onClick={() => setDrafting(!drafting)}>
+            {drafting ? "Descartar formulario" : "Nuevo borrador"}
+          </Button>
+        )}
+      </div>
+      {drafting && active && (
+        <DraftForm
+          agentId={agent.agent_id}
+          active={active}
+          onDone={async () => {
+            setDrafting(false);
+            setShowVersions(true);
+            await reload();
+          }}
+        />
+      )}
+      {showVersions && <Versions agent={agent} reload={reload} />}
+    </Panel>
+  );
+}
+
+function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void> }) {
+  const { call } = useSession();
+  const { busy, run } = useAction();
+  const name = useName();
+
+  const act = (v: Version, action: "evaluate" | "shadow" | "promote") =>
+    run(async () => {
+      const row = await call<Version>(`/governance/agents/${agent.agent_id}/versions/${v.version}/${action}`, "POST");
+      await reload();
+      if (action === "shadow") return `${v.version} en modo Shadow`;
+      if (action === "promote") return `${v.version} promocionada`;
+      return row.evaluation?.passed
+        ? `${v.version} ha superado la evaluación`
+        : `${v.version} no ha superado la evaluación`;
+    });
+
+  return (
+    <div className="border-t border-line">
+      <Table head={["Versión", "Estado", "Autor", "Evaluación", "Acciones"]}>
+        {agent.versions.map((v) => {
+          const [label, tone] = VERSION_STATUS[v.status] ?? [v.status, "idle"];
+          const e = v.evaluation;
+          const candidate = v.status === "draft" || v.status === "shadow";
+          return (
+            <tr key={v.version}>
+              <Cell>
+                <span className="font-semibold">{v.version}</span>
+                {v.notes && <span className="block min-w-24 text-xs text-muted">{v.notes}</span>}
+              </Cell>
+              <Cell>
+                <Badge tone={tone}>{label}</Badge>
+              </Cell>
+              <Cell className="whitespace-nowrap">{name(v.created_by)}</Cell>
+              <Cell className="min-w-56">
+                {!e ? (
+                  <span className="text-muted">Sin evaluar</span>
+                ) : (
+                  <>
+                    <Badge tone={e.passed ? "ok" : "bad"}>{e.passed ? "Superada" : "No superada"}</Badge>
+                    <span className="mt-1 block text-xs text-muted">
+                      Campos {pct(e.field_accuracy, 1)}, decisiones {pct(e.route_accuracy, 1)}, aprobaciones indebidas{" "}
+                      {e.unsafe_approvals.length}
+                    </span>
+                    {!e.passed && (
+                      <ul className="mt-2 space-y-1 text-xs">
+                        {e.results
+                          .filter((r) => !r.ok)
+                          .map((r) => (
+                            <li key={r.id} className="rounded bg-bad-soft px-2 py-1 text-bad">
+                              <span className="font-semibold">{r.title}</span>
+                              <span className="block">
+                                Se esperaba {ROUTE[r.expected] ?? r.expected}, se obtuvo {ROUTE[r.got] ?? r.got}
+                              </span>
+                              {Object.keys(r.wrong_fields).length > 0 && (
+                                <span className="block">Campos mal leídos: {Object.keys(r.wrong_fields).join(", ")}</span>
+                              )}
+                            </li>
+                          ))}
+                      </ul>
+                    )}
+                  </>
+                )}
+              </Cell>
+              <Cell>
+                {candidate && (
+                  <div className="flex flex-col items-start gap-1.5 whitespace-nowrap">
+                    <Button disabled={busy} onClick={() => act(v, "evaluate")}>
+                      Evaluar
+                    </Button>
+                    {v.status === "draft" && e?.passed && (
+                      <Button disabled={busy} onClick={() => act(v, "shadow")}>
+                        Pasar a Shadow
+                      </Button>
+                    )}
+                    {e?.passed && (
+                      <Button variant="primary" disabled={busy} onClick={() => act(v, "promote")}>
+                        Promocionar
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </Cell>
+            </tr>
+          );
+        })}
+      </Table>
+    </div>
+  );
+}
+
+/** El estado inicial se copia al abrir: el refresco periódico no pisa lo que se escribe. */
+function DraftForm({ agentId, active, onDone }: { agentId: string; active: Version; onDone: () => Promise<void> }) {
+  const { call } = useSession();
+  const { busy, run } = useAction();
+  const [thresholds, setThresholds] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(active.thresholds).map(([k, v]) => [k, String(v)])),
+  );
+  const [prompt, setPrompt] = useState(active.prompt_template);
+  const [notes, setNotes] = useState("");
+
+  const save = () =>
+    run(async () => {
+      const draft = await call<Version>(`/governance/agents/${agentId}/drafts`, "POST", {
+        thresholds: Object.fromEntries(Object.entries(thresholds).map(([k, v]) => [k, Number(v)])),
+        prompt_template: prompt,
+        notes,
+      });
+      await onDone();
+      return `Borrador ${draft.version} creado`;
+    });
+
+  return (
+    <form
+      className="space-y-3 border-t border-line p-4 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <div className="grid items-end gap-3 sm:grid-cols-2">
+        {Object.entries(thresholds).map(([key, value]) => (
+          <label key={key} className="block">
+            <span className="text-muted">{THRESHOLD[key] ?? key}</span>
+            <input
+              type="number"
+              step="any"
+              min={0}
+              required
+              value={value}
+              onChange={(e) => setThresholds((t) => ({ ...t, [key]: e.target.value }))}
+              className={field}
+            />
+          </label>
+        ))}
+      </div>
+      <label className="block">
+        <span className="text-muted">Prompt</span>
+        <textarea rows={7} required value={prompt} onChange={(e) => setPrompt(e.target.value)} className={field} />
+      </label>
+      <label className="block">
+        <span className="text-muted">Notas del cambio</span>
+        <input value={notes} onChange={(e) => setNotes(e.target.value)} className={field} />
+      </label>
+      <Button type="submit" variant="primary" disabled={busy || !prompt.trim()}>
+        Crear borrador
+      </Button>
+    </form>
+  );
+}
+
+function Privacy() {
+  const { call } = useSession();
+  const { busy, run } = useAction();
+  const name = useName();
+  const { data, error, reload } = useApi<Customer[]>("/governance/customers", 5000);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [proof, setProof] = useState<Proof | null>(null);
+
+  const view = (id: string) =>
+    run(async () => {
+      setProof(null);
+      setProof(await call<Proof>(`/governance/encryption/${id}`));
+    });
+
+  const shred = (c: Customer) =>
+    run(async () => {
+      setProof(null);
+      const r = await call<{ destroyed_keys: string[] }>(`/governance/customers/${c.ref}/shred`, "POST");
+      setConfirming(null);
+      await reload();
+      // Muestra la prueba con el primer expediente del cliente que tenga historial.
+      for (const k of c.cases) {
+        try {
+          setProof(await call<Proof>(`/governance/encryption/${k.id}`));
+          break;
+        } catch {
+          // Sin historial en Temporal: se prueba con el siguiente.
+        }
+      }
+      return `Datos borrados. Claves destruidas: ${r.destroyed_keys.length}`;
+    });
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">
+        Cada cliente tiene sus propias claves de cifrado. Al destruirlas (crypto-shredding), sus datos guardados dejan de
+        poder leerse para siempre, incluso en copias e historiales que no se pueden modificar.
+      </p>
+      {proof && (
+        <Panel title={`Cifrado de ${proof.case_id}`} aside={<Button onClick={() => setProof(null)}>Cerrar</Button>}>
+          <p className="border-b border-line px-4 py-2 text-xs break-all text-muted">
+            Clave {proof.key_id} · Algoritmo {proof.cipher}
+          </p>
+          <div className="grid gap-4 p-4 text-sm md:grid-cols-2">
+            <div className="min-w-0">
+              <h3 className="mb-1 font-semibold">Lo que guarda Temporal</h3>
+              <pre className="rounded-md bg-canvas p-3 text-xs break-all whitespace-pre-wrap">{proof.ciphertext}</pre>
+            </div>
+            <div className="min-w-0">
+              <h3 className="mb-1 font-semibold">Lo que se puede leer con la clave</h3>
+              {proof.readable ? (
+                <pre className="rounded-md bg-canvas p-3 text-xs break-all whitespace-pre-wrap">{proof.plaintext}</pre>
+              ) : (
+                <p role="status" className="rounded-md bg-bad-soft p-3 font-semibold text-bad">
+                  Ilegible: la clave se destruyó
+                </p>
+              )}
+            </div>
+          </div>
+        </Panel>
+      )}
+      <Panel title="Clientes">
+        {error && <ErrorNote>{error}</ErrorNote>}
+        {!data && !error && <Empty>Cargando…</Empty>}
+        {data?.length === 0 && <Empty>Todavía no hay clientes.</Empty>}
+        {!!data?.length && (
+          <Table head={["Cliente", "Referencia", "Expedientes", "Estado", "Acción"]}>
+            {data.map((c) => {
+              const open = c.cases.some((k) => k.open);
+              return (
+                <tr key={c.ref}>
+                  <Cell className="min-w-40 font-semibold">{c.display_name}</Cell>
+                  <Cell className="whitespace-nowrap">{c.ref}</Cell>
+                  <Cell>
+                    <ul className="space-y-1">
+                      {c.cases.map((k) => (
+                        <li key={k.id} className="flex items-center gap-3 whitespace-nowrap">
+                          {k.id}
+                          {k.open && <Badge tone="warn">Abierto</Badge>}
+                          <Button
+                            variant="quiet"
+                            disabled={busy}
+                            aria-label={`Ver cifrado de ${k.id}`}
+                            onClick={() => view(k.id)}
+                          >
+                            Ver cifrado
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </Cell>
+                  <Cell>
+                    {c.shredded_at ? (
+                      <>
+                        <Badge tone="bad">Borrado</Badge>
+                        <span className="mt-1 block text-xs text-muted">
+                          El {longDate(c.shredded_at)} por {name(c.shredded_by)}
+                        </span>
+                      </>
+                    ) : (
+                      <Badge tone="ok">Activo</Badge>
+                    )}
+                  </Cell>
+                  <Cell className="min-w-44">
+                    {c.shredded_at ? null : confirming === c.ref && !open ? (
+                      <div className="space-y-1.5">
+                        <p className="text-xs text-bad">Esta acción no se puede deshacer.</p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button variant="danger" disabled={busy} onClick={() => shred(c)}>
+                            Confirmar borrado
+                          </Button>
+                          <Button disabled={busy} onClick={() => setConfirming(null)}>
+                            Cancelar
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <Button disabled={busy || open} onClick={() => setConfirming(c.ref)}>
+                          Borrar datos
+                        </Button>
+                        {open && (
+                          <span className="mt-1 block text-xs text-muted">
+                            Tiene expedientes abiertos. Ciérralos antes de borrar.
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </Cell>
+                </tr>
+              );
+            })}
+          </Table>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+const compact = (details: Record<string, unknown>) =>
+  Object.entries(details)
+    .map(([k, v]) => `${k}: ${v !== null && typeof v === "object" ? JSON.stringify(v) : show(v)}`)
+    .join(" · ");
+
+function Audit() {
+  const audit = useApi<AuditRow[]>("/governance/audit", 5000);
+  const worm = useApi<WormObject[]>("/governance/worm", 10000);
+  const name = useName();
+
+  return (
+    <div className="space-y-4">
+      <Panel title="Registro de auditoría">
+        {audit.error && <ErrorNote>{audit.error}</ErrorNote>}
+        {!audit.data && !audit.error && <Empty>Cargando…</Empty>}
+        {audit.data?.length === 0 && <Empty>Todavía no hay eventos.</Empty>}
+        {!!audit.data?.length && (
+          <div className="max-h-[60vh] overflow-y-auto">
+            <Table head={["Fecha", "Actor", "Evento", "Expediente", "Detalles"]}>
+              {audit.data.map((e) => (
+                <tr key={e.id}>
+                  <Cell className="whitespace-nowrap">{when(e.at)}</Cell>
+                  <Cell className="whitespace-nowrap">{name(e.actor)}</Cell>
+                  <Cell className="min-w-40">{EVENT[e.event] ?? e.event}</Cell>
+                  <Cell className="whitespace-nowrap">{e.case_id ?? "–"}</Cell>
+                  <Cell className="min-w-64">
+                    <span className="line-clamp-3 text-xs break-all text-muted" title={compact(e.details)}>
+                      {compact(e.details) || "–"}
+                    </span>
+                  </Cell>
+                </tr>
+              ))}
+            </Table>
+          </div>
+        )}
+      </Panel>
+      <Panel title="Archivo inmutable (WORM)">
+        {worm.error && <ErrorNote>{worm.error}</ErrorNote>}
+        {!worm.data && !worm.error && <Empty>Cargando…</Empty>}
+        {worm.data?.length === 0 && <Empty>Todavía no hay expedientes archivados.</Empty>}
+        {!!worm.data?.length && (
+          <Table head={["Objeto", "Tamaño", "Modo de retención", "Retenido hasta"]}>
+            {worm.data.map((o) => (
+              <tr key={o.name}>
+                <Cell className="min-w-64 text-xs break-all">{o.name}</Cell>
+                <Cell className="whitespace-nowrap">
+                  {(o.size / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 })} KB
+                </Cell>
+                <Cell>{o.mode ?? "Sin retención"}</Cell>
+                <Cell className="whitespace-nowrap">{longDate(o.retain_until)}</Cell>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Panel>
+    </div>
+  );
+}

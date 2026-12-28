@@ -1,0 +1,162 @@
+"""Agente de extracción: citas verificables, PII, guardrails y proveedores."""
+
+import random
+
+import pytest
+
+from aip import config
+from aip.documents.generator import GENERATORS
+from aip.documents.reader import InvalidDocument, inspect, pages_text, render_page
+from aip.evals.runner import agent_config, run_evals
+from aip.llm import client
+from aip.llm.redaction import Redactor
+from aip.llm.schemas import normalize
+from aip.samples import SCENARIOS
+
+CFG = agent_config("property-uw-agent", {})
+
+
+def pages(name: str, **over) -> list[str]:
+    sc = SCENARIOS[name]
+    return pages_text(GENERATORS[sc.kind](sc.build(random.Random(1)) | over))
+
+
+@pytest.mark.parametrize("name", SCENARIOS)
+async def test_every_sample_is_read_with_verified_quotes(name):
+    ex, _ = await client.extract(CFG, SCENARIOS[name].kind, pages(name))
+    for field, e in ex.fields.items():
+        assert e.value is None or (e.verified and e.page and e.quote), field
+
+
+async def test_confidence_drops_with_ambiguous_wording():
+    ex, _ = await client.extract(CFG, "PROPERTY", pages("property_low_confidence"))
+    assert ex.fields["cubierta"].confidence == 0.78
+    assert ex.fields["cubierta"].page == 3
+    assert ex.fields["suma_asegurada"].confidence == 0.98
+
+
+@pytest.mark.parametrize(
+    ("value", "quote"),
+    [
+        ("1", "Suma asegurada: 1"),  # corta la cifra real
+        ("9.000.000", "Suma asegurada: 1.200.000"),  # cita real, valor inventado
+        ("9.000.000", "Suma asegurada: 9.000.000"),  # cita inventada
+    ],
+)
+async def test_invented_figures_are_discarded(monkeypatch, value, quote):
+    async def liar(model, kind, system, user, safe):
+        fake = {"name": "suma_asegurada", "value": value, "page": 4, "quote": quote, "confidence": 1}
+        return client.RawAnswer({"fields": [fake], "summary": ""}, "mock", "m", 1, 1, 0)
+
+    monkeypatch.setitem(client.PROVIDERS, "mock", liar)
+    source = pages("property_auto", suma_asegurada=1_200_000)
+    ex, _ = await client.extract(CFG, "PROPERTY", source)
+    assert ex.fields["suma_asegurada"].confidence == 0
+    assert not ex.fields["suma_asegurada"].verified
+
+
+async def test_agent_never_sees_personal_data(monkeypatch):
+    seen = []
+    original = client.PROVIDERS["mock"]
+
+    async def spy(model, kind, system, user, safe):
+        seen.append(user)
+        return await original(model, kind, system, user, safe)
+
+    monkeypatch.setitem(client.PROVIDERS, "mock", spy)
+    source = pages("claim_normal")
+    ex, _ = await client.extract(CFG, "CLAIM", source)
+    assert "[[IBAN_1]]" in seen[0] and "[[NIF_1]]" in seen[0]
+    assert ex.val("nif") == "B29000011" and "B29000011" not in seen[0]
+    assert ex.val("iban").startswith("ES") and ex.val("iban")[-4:] not in seen[0]
+
+
+def test_redaction_leaves_amounts_and_policies_alone():
+    text = "POL-2026-1001 por 600.123.456,00 EUR, tel. 600 123 456, a@b.example"
+    r = Redactor()
+    safe = r.redact(text)
+    assert safe == "POL-2026-1001 por 600.123.456,00 EUR, tel. [[TELEFONO_1]], [[EMAIL_1]]"
+    assert r.restore(safe) == text
+
+
+async def test_prompt_injection_is_flagged():
+    ex, _ = await client.extract(CFG, "PROPERTY", pages("property_injection"))
+    assert ex.injection_flags
+    ex, _ = await client.extract(CFG, "PROPERTY", pages("property_auto"))
+    assert not ex.injection_flags
+
+
+async def test_budget_can_veto_the_call():
+    async def veto(estimate):
+        assert estimate > 100
+        raise RuntimeError("sin presupuesto")
+
+    with pytest.raises(RuntimeError):
+        await client.extract(CFG, "PROPERTY", pages("property_auto"), veto)
+
+
+async def test_provider_fallback(monkeypatch):
+    async def down(*_):
+        raise client.ProviderError("caído")
+
+    async def backup(model, kind, system, user, safe):
+        return client.RawAnswer({"fields": [], "summary": ""}, "openai", model, 1, 1, 0)
+
+    monkeypatch.setattr(config, "MOCK_LLM", False)
+    monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "a")
+    monkeypatch.setattr(config, "OPENAI_API_KEY", "b")
+    monkeypatch.setitem(client.PROVIDERS, "anthropic", down)
+    monkeypatch.setitem(client.PROVIDERS, "openai", backup)
+    ex, _ = await client.extract(CFG, "PROPERTY", pages("property_auto"))
+    assert ex.provider == "openai"
+
+
+async def test_real_mode_without_keys_fails_clearly(monkeypatch):
+    monkeypatch.setattr(config, "MOCK_LLM", False)
+    monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
+    monkeypatch.setattr(config, "OPENAI_API_KEY", "")
+    with pytest.raises(client.ProviderError, match="API key"):
+        await client.extract(CFG, "PROPERTY", pages("property_auto"))
+
+
+@pytest.mark.parametrize(
+    ("raw", "kind", "value"),
+    [
+        ("4.200.000,00 EUR", "money", 4_200_000.0),
+        ("4.200.000 EUR", "money", 4_200_000.0),
+        ("1234.56", "money", 1234.56),
+        ("36 años", "int", 36),
+        ("23,4", "number", 23.4),
+        ("31/12/2026", "date", "2026-12-31"),
+        ("31/02/2026", "date", None),
+        ("Sí", "bool", True),
+        ("quizá", "bool", None),
+        ("b-29000011", "nif", "B29000011"),
+        ("123", "nif", None),
+    ],
+)
+def test_normalize(raw, kind, value):
+    assert normalize(raw, kind) == value
+
+
+def test_document_inspection():
+    pdf = GENERATORS["PROPERTY"](SCENARIOS["property_auto"].build(random.Random(1)))
+    assert inspect(pdf) == 4
+    for bad in (b"hola", b"%PDF-1.7 roto", pdf + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"):
+        with pytest.raises(InvalidDocument):
+            inspect(bad)
+
+
+def test_quote_is_highlighted():
+    pdf = GENERATORS["PROPERTY"](SCENARIOS["property_auto"].build(random.Random(1)))
+    plain = render_page(pdf, 4)
+    assert render_page(pdf, 4, "Suma asegurada") != plain
+    assert render_page(pdf, 4, "texto que no existe") == plain
+
+
+async def test_golden_dataset_passes_and_blocks_unsafe_thresholds():
+    good = await run_evals()
+    assert good["passed"] and good["cases"] == 10
+    t = {**CFG.thresholds, "min_confidence": 0.5, "max_sum_auto": 9e6, "max_premium_auto": 9e6}
+    bad = await run_evals({"property-uw-agent": (t, CFG.prompt_template)})
+    assert not bad["passed"] and bad["unsafe_approvals"] == ["G02"]

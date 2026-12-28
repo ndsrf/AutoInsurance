@@ -1,0 +1,211 @@
+"use client";
+
+import { useState } from "react";
+import {
+  CaseHeader,
+  DecisionForm,
+  DocumentViewer,
+  Fields,
+  Reasons,
+  Row,
+  Timeline,
+  useFocus,
+} from "@/components/case";
+import { Empty, ErrorNote, PageTitle, Panel, RoleGate, StatusBadge, Tabs } from "@/components/ui";
+import { KIND, eur, eur0, show, timeLeft } from "@/lib/format";
+import { useApi } from "@/lib/session";
+import type { CaseDetail, CaseRow } from "@/lib/types";
+
+const UW = "PROPERTY,LIFE,ENDORSEMENT";
+const TERMS: Record<string, string> = {
+  suma_asegurada: "Suma asegurada",
+  capital: "Capital",
+  coberturas: "Coberturas",
+  direccion: "Dirección",
+};
+
+export default function Page() {
+  return (
+    <RoleGate roles={["underwriter", "ai_governance"]}>
+      <Workbench />
+    </RoleGate>
+  );
+}
+
+function Workbench() {
+  const [view, setView] = useState<"queue" | "all">("queue");
+  const [kind, setKind] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
+  const queue = useApi<CaseRow[]>("/cases?queue=UNDERWRITING");
+  const all = useApi<CaseRow[]>(view === "all" ? `/cases?kind=${UW}` : null);
+  const source = view === "queue" ? queue : all;
+  const rows = source.data?.filter((c) => !kind || c.kind === kind);
+  const selected = picked ?? rows?.[0]?.id ?? null;
+
+  return (
+    <>
+      <PageTitle title="Underwriter Workbench" />
+      <div className="grid gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
+        <Panel className="self-start">
+          <Tabs
+            value={view}
+            onChange={(v) => {
+              setView(v);
+              setPicked(null);
+            }}
+            options={[
+              { id: "queue", label: "Mi cola", count: queue.data?.length },
+              { id: "all", label: "Todos" },
+            ]}
+          />
+          <label className="flex items-center gap-2 border-b border-line px-3 py-2 text-sm text-muted">
+            Ramo
+            <select
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+              className="flex-1 rounded-md border border-line bg-surface px-2 py-1 text-ink"
+            >
+              <option value="">Todos</option>
+              {UW.split(",").map((k) => (
+                <option key={k} value={k}>
+                  {KIND[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {source.error && <ErrorNote>{source.error}</ErrorNote>}
+          {rows?.length === 0 && (
+            <Empty>
+              {view === "queue"
+                ? "No hay nada pendiente. Lanza «Property con confianza baja» desde el simulador."
+                : "Todavía no hay expedientes."}
+            </Empty>
+          )}
+          <ul className="max-h-[75vh] divide-y divide-line overflow-y-auto">
+            {rows?.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  aria-pressed={c.id === selected}
+                  onClick={() => setPicked(c.id)}
+                  className={`w-full px-3 py-2.5 text-left text-sm ${
+                    c.id === selected ? "bg-brand-soft" : "hover:bg-canvas"
+                  }`}
+                >
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="truncate font-semibold">{c.title}</span>
+                    <span className="shrink-0 text-xs text-muted">{KIND[c.kind]}</span>
+                  </span>
+                  <span className="mt-0.5 flex justify-between gap-2 text-xs text-muted">
+                    <span>{c.id}</span>
+                    <span>{eur0(c.amount)}</span>
+                  </span>
+                  {view === "queue" ? (
+                    <span className="mt-1 block text-xs">
+                      <span className="line-clamp-2">{c.reasons[0]}</span>
+                      <span className={c.sla_breached ? "font-semibold text-bad" : "font-semibold text-warn"}>
+                        {c.sla_breached ? "SLA vencido" : `Quedan ${timeLeft(c.sla_due_at)}`}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="mt-1 block">
+                      <StatusBadge status={c.status} />
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+        {selected ? <Detail key={selected} id={selected} /> : <Panel><Empty>Elige un expediente.</Empty></Panel>}
+      </div>
+    </>
+  );
+}
+
+function Detail({ id }: { id: string }) {
+  const { data: c, error, reload } = useApi<CaseDetail>(`/cases/${id}`);
+  const [focus, setFocus] = useFocus(c);
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!c) return <Panel><Empty>Cargando…</Empty></Panel>;
+  const { enrichment: en, rating, diff } = c.data;
+  const { geo, building, losses, actuarial } = en ?? {};
+
+  return (
+    <div className="grid min-w-0 gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">
+      <div className="min-w-0 space-y-4">
+        <Panel>
+          <CaseHeader c={c} />
+        </Panel>
+        <DocumentViewer c={c} focus={focus} onPage={(page) => setFocus({ page, quote: null })} />
+      </div>
+      <div className="min-w-0 space-y-4">
+        <Reasons c={c} />
+        {diff && (
+          <Panel title="Cambios sobre la póliza vigente">
+            <div className="space-y-3 px-4 py-3 text-sm">
+              {diff.length === 0 && <p className="text-muted">Sin cambios.</p>}
+              {diff.map((d) => (
+                <div key={d.field}>
+                  <p className="text-muted">{TERMS[d.field] ?? d.field}</p>
+                  <p className="rounded bg-bad-soft px-2 py-0.5 text-bad line-through">{show(d.before)}</p>
+                  <p className="mt-1 rounded bg-ok-soft px-2 py-0.5 font-medium text-ok">{show(d.after)}</p>
+                </div>
+              ))}
+              <p className="font-medium">
+                Prima: {eur(c.data.premium_before)} más {eur(c.data.premium_delta)}
+              </p>
+            </div>
+          </Panel>
+        )}
+        <DecisionForm c={c} reload={reload} />
+        <Fields c={c} focus={focus} onFocus={setFocus} reload={reload} />
+        {en && (
+          <Panel title="Comprobaciones internas">
+            <dl className="py-2">
+              {geo && !geo.found && <Row label="Geolocalización">Dirección no reconocida</Row>}
+              {geo?.found === true && (
+                <>
+                  <Row label="Inundación">{show(geo.flood)}</Row>
+                  <Row label="Incendio en la zona">{show(geo.fire)}</Row>
+                  <Row label="Parque de bomberos">{show(geo.fire_station_km)} km</Row>
+                </>
+              )}
+              {building?.found === true && (
+                <Row label="Catastro">
+                  {show(building.type)}, {String(building.year)}
+                </Row>
+              )}
+              {losses && (
+                <Row label="Siniestros previos">
+                  {show(losses.count)} en {show(losses.years)} años
+                </Row>
+              )}
+              {actuarial && (
+                <Row label="Mortalidad anual">
+                  {actuarial.found ? `${show(actuarial.qx_per_mille)} por mil` : "Fuera de tablas"}
+                </Row>
+              )}
+            </dl>
+          </Panel>
+        )}
+        {rating && (
+          <Panel
+            title="Prima calculada por reglas"
+            aside={<span className="font-semibold">{eur(c.premium && !diff ? c.premium : rating.premium)}</span>}
+          >
+            <dl className="py-2">
+              {rating.breakdown.map((s) => (
+                <Row key={s.label} label={s.label}>
+                  × {s.factor.toLocaleString("es-ES", { maximumFractionDigits: 4 })}
+                </Row>
+              ))}
+              <Row label="Perfil de riesgo">{rating.risk_profile}</Row>
+            </dl>
+          </Panel>
+        )}
+        <Timeline c={c} />
+      </div>
+    </div>
+  );
+}

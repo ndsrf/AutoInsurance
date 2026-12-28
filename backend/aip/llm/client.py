@@ -6,6 +6,7 @@ queda con confianza 0.
 """
 
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -184,6 +185,16 @@ async def extract(
     raise last or ProviderError("Sin proveedor")
 
 
+FIGURE = re.compile(r"[A-Z]?\d[\d.,/-]*[A-Z]?")
+
+
+def _supported(value: Any, quote: str, kind: str) -> bool:
+    """Cifras, fechas y NIF tienen que leerse en la propia cita, no solo en la misma página."""
+    if kind not in ("money", "int", "number", "date", "nif"):
+        return True
+    return any(normalize(t.rstrip(".,/-"), kind) == value for t in FIGURE.findall(quote))
+
+
 def verify(
     kind: str, proposed: list[dict[str, Any]], pages: list[str], redactor: Redactor
 ) -> dict[str, Evidence]:
@@ -203,6 +214,8 @@ def verify(
             note = "La cita no aparece en la página indicada"
         elif value is None:
             note = f"El valor no es un {spec.type} válido"
+        elif not _supported(value, quote, spec.type):
+            note = "La cita no contiene ese valor"
         else:
             note = None
         conf = min(max(float(f.get("confidence") or 0), 0), 1) if note is None else 0.0

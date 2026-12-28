@@ -1,0 +1,117 @@
+const money = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" });
+const whole = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+
+export const eur = (v: number | null | undefined) => (v == null ? "–" : money.format(v));
+export const eur0 = (v: number | null | undefined) => (v == null ? "–" : whole.format(v));
+export const pct = (v: number, digits = 0) =>
+  new Intl.NumberFormat("es-ES", { style: "percent", maximumFractionDigits: digits }).format(v);
+export const num = (v: number) => new Intl.NumberFormat("es-ES").format(v);
+
+export const when = (iso: string | null) =>
+  iso
+    ? new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(
+        new Date(iso),
+      )
+    : "–";
+
+export function timeLeft(iso: string | null): string {
+  if (!iso) return "";
+  const min = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
+  if (min <= 0) return "SLA vencido";
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}
+
+export const KIND: Record<string, string> = {
+  PROPERTY: "Property",
+  LIFE: "Life",
+  ENDORSEMENT: "Suplemento",
+  CLAIM: "Siniestro",
+  PAYOUT: "Pago",
+  PREMIUM: "Prima",
+};
+
+export const CHANNEL: Record<string, string> = {
+  EMAIL: "Email",
+  SFTP: "SFTP",
+  API_DOC: "API (PDF)",
+  API_JSON: "API (JSON)",
+  INTERNAL: "Interno",
+};
+
+export type Tone = "ok" | "warn" | "bad" | "info" | "idle";
+
+export const STATUS: Record<string, [string, Tone]> = {
+  RECEIVED: ["Recibido", "idle"],
+  PROCESSING: ["En proceso", "info"],
+  PENDING_REVIEW: ["Pendiente de decisión", "warn"],
+  PENDING_SIGNATURE: ["Pendiente de firma", "ok"],
+  SIGNED: ["Firmada", "ok"],
+  REJECTED: ["Rechazado", "bad"],
+  SIU: ["Derivado a SIU", "bad"],
+  PAYMENT_PENDING: ["Pago en curso", "info"],
+  PAYMENT_BLOCKED: ["Pago bloqueado", "bad"],
+  PAID: ["Pagado", "ok"],
+  BLOCKED: ["Bloqueado", "bad"],
+  IN_TRANSIT: ["Esperando fondos", "warn"],
+  PREMIUM_PAID: ["Prima cobrada", "ok"],
+};
+
+export const ROUTE: Record<string, string> = {
+  AUTO_APPROVE: "Auto-aprobado",
+  AUTO_REJECT: "Auto-rechazado",
+  HUMAN_REVIEW: "Revisión humana",
+  SIU: "SIU",
+};
+
+export const EVENT: Record<string, string> = {
+  CONFIG_PINNED: "Versión de configuración fijada",
+  DATA_EXTRACTED: "Datos extraídos",
+  RISK_ASSESSED: "Riesgo evaluado",
+  ENDORSEMENT_ASSESSED: "Suplemento evaluado",
+  CLAIM_ASSESSED: "Siniestro evaluado",
+  ESCALATED_TO_HUMAN: "Escalado a una persona",
+  SLA_BREACHED: "SLA vencido",
+  HUMAN_APPROVE: "Firma registrada",
+  HUMAN_REJECT: "Rechazo registrado",
+  HUMAN_SEND_TO_SIU: "Derivación a SIU",
+  INFO_REQUESTED: "Información solicitada al bróker",
+  FIELDS_CORRECTED: "Datos corregidos y recalculados",
+  CASE_REFRESHED: "Datos actualizados",
+  REVIEW_COMPLETED: "Revisión terminada",
+  POLICY_SENT_TO_PAS: "Póliza volcada al PAS",
+  ENDORSEMENT_SENT_TO_PAS: "Suplemento volcado al PAS",
+  APPLICATION_REJECTED: "Solicitud rechazada",
+  ENDORSEMENT_REJECTED: "Suplemento rechazado",
+  CLAIM_APPROVED: "Siniestro aprobado",
+  CLAIM_REJECTED: "Siniestro rechazado",
+  REFERRED_TO_SIU: "Derivado a SIU",
+  PAYOUT_VALIDATED: "Controles de pago pasados",
+  PAYOUT_BLOCKED: "Pago bloqueado",
+  PAYOUT_REJECTED: "Pago rechazado",
+  TRANSFER_SETTLED: "Transferencia liquidada",
+  PAYOUT_COMPLETED: "Pago completado",
+  PREMIUM_LOCATED: "Prima localizada en el PAS",
+  FUNDS_IN_TRANSIT: "Esperando los fondos",
+  BANK_CHECKED: "Banco consultado",
+  PREMIUM_POSTED_TO_PAS: "Cobro registrado en el PAS",
+  RECONCILIATION_REJECTED: "Conciliación rechazada",
+  QA_AGREE: "QA: conforme",
+  QA_DISAGREE: "QA: discrepancia",
+  KILL_SWITCH: "Kill Switch",
+  CONFIG_DRAFT: "Borrador creado",
+  CONFIG_EVALUATED: "Borrador evaluado",
+  CONFIG_ACTIVE: "Versión promocionada",
+  CONFIG_SHADOW: "Versión en modo Shadow",
+  CRYPTO_SHREDDING: "Borrado RGPD ejecutado",
+};
+
+export function show(value: unknown): string {
+  if (value == null || value === "") return "–";
+  if (typeof value === "boolean") return value ? "Sí" : "No";
+  if (typeof value === "number") return num(value);
+  if (Array.isArray(value)) return value.join(", ");
+  return String(value);
+}
+
+export const temporalUrl = (namespace: string, id: string) =>
+  `http://localhost:8233/namespaces/${namespace}/workflows/${encodeURIComponent(id)}`;

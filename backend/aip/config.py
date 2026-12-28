@@ -23,6 +23,8 @@ def env(name: str, default: str = "") -> str:
 
 
 DATABASE_URL = env("DATABASE_URL", "postgresql+psycopg://aip:aip@localhost:5432/aip")
+# Conexiones que puede abrir cada proceso. La suma de todas las copias debe caber en max_connections.
+DB_POOL_SIZE = int(env("DB_POOL_SIZE", "10"))
 TEMPORAL_ADDRESS = env("TEMPORAL_ADDRESS", "localhost:7233")
 
 AUTH_URL = env("AUTH_URL", "http://localhost:8001")

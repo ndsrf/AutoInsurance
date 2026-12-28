@@ -1,5 +1,6 @@
 """Ingestion Gateway: cuatro canales, un único punto de control."""
 
+import asyncio
 import hmac
 import re
 from datetime import date
@@ -42,6 +43,10 @@ KEYWORDS = [
     (Kind.LIFE, r"seguro de vida"),
     (Kind.PROPERTY, r"multirriesgo|property"),
 ]
+
+# Un envío con clave retiene una conexión y necesita otra para abrir el expediente. Sin este
+# límite, muchos envíos a la vez agotan el pool y se esperan unos a otros.
+KEYED = asyncio.Semaphore(max(1, config.DB_POOL_SIZE // 2))
 
 broker_or_staff = require(Role.BROKER, *STAFF)
 
@@ -159,7 +164,7 @@ async def submit(
 
     if not key:
         return await execute()
-    async with Session() as s:
+    async with KEYED, Session() as s:
         body = {"broker": broker_id, "kind": kind, "text": text}
         result, replay = await idempotent(s, IngestKey, f"{broker_id}:{key}", body, execute)
     return result | {"replayed": replay}

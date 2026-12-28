@@ -6,7 +6,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/broker-intake/spec.md](../openspec/specs/broker-intake/spec.md)  
 **Pantalla:** Simulador Demo, visible en todas  
-**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `scripts/cli.py`
+**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `scripts/cli.py`, `scripts/load.py`
 
 ## `underwriting` · Suscripción
 

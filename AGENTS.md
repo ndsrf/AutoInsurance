@@ -19,6 +19,7 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 | Solo una parte | `make lint`, `make test`, `make eval`, `make spec`, `make portal` |
 | Comprobar que los controles fallan cuando deben | `make gates` |
 | Recorrer todos los flujos por API | `make demo` |
+| Medir con 100 Expedientes a la vez | `make load` |
 | Recorrer el guion en un navegador, con capturas | `make e2e` |
 | Grabar historiales tras añadir una versión de workflow | `make histories` |
 | Empezar de cero | `make reset` y `make up` |

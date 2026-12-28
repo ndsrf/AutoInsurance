@@ -105,7 +105,8 @@ docker compose up -d --scale worker-workflows=1 --scale worker-core=1   # reduci
 El comando deja en una copia los workers que no nombres, y `make up` los deja todos en una.
 
 **Qué ampliar.** Amplía un worker si se cumplen las dos cosas: su cola crece y su CPU está cerca del 100 % de un núcleo.
-`make load` envía 100 Expedientes y dice la cola máxima de cada Task Queue; `docker stats` enseña la CPU.
+`make load` envía 100 Expedientes y dice la cola máxima de cada Task Queue; tarda de uno a cuatro minutos.
+`docker stats` enseña la CPU.
 
 | Task Queue | Worker |
 | --- | --- |
@@ -128,9 +129,9 @@ se reparten los Expedientes. `make load` comprueba las tres cosas y sale con 1 s
 
 **Hasta dónde llega.** Medido con el lector simulado en una máquina de 4 núcleos:
 
-- **El techo lo ponen Temporal y PostgreSQL.** Salen entre 130 y 145 Expedientes por minuto con una, dos o tres copias
-  de `worker-workflows` y `worker-core`. Las copias vacían su cola, pero no suben el ritmo, porque cada worker usa
-  menos de medio núcleo. Para pasar de ahí hace falta una máquina mayor o llevar Temporal y PostgreSQL a otra.
+- **El techo lo ponen Temporal y PostgreSQL.** Salen entre 100 y 145 Expedientes por minuto, sin mejora clara
+  con dos o tres copias de `worker-workflows` y `worker-core`. Las copias reducen su cola, pero no suben el ritmo, porque
+  cada worker usa de media menos de medio núcleo. Para pasar de ahí hace falta una máquina mayor o llevar Temporal y PostgreSQL a otra.
 - **`worker-llm` rara vez necesita copias.** Casi todo su tiempo es espera, y cada copia atiende 100 lecturas a la vez por
   namespace. Con respuestas simuladas de 10 segundos, una copia y cuatro dieron el mismo ritmo. Con un modelo real
   mandarán los límites de tu proveedor.

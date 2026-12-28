@@ -160,7 +160,7 @@ async def extract(
     `reserve` recibe la estimación de tokens antes de cada llamada y puede vetarla.
     """
     redactor = Redactor()
-    safe = [redactor.redact(p) for p in pages]
+    safe = redactor.redact_pages(pages)
     system, user = build_prompt(cfg, kind, safe)
     last: ProviderError | None = None
     for provider, model in _chain(cfg):

@@ -7,7 +7,7 @@ de `documents/variants.py`; con otros deja datos sin encontrar.
 import re
 from typing import Any
 
-from .schemas import HEDGES, SPECS, FieldSpec
+from .schemas import HEDGES, SPECS, FieldSpec, normalize
 
 # Otras formas de llamar a cada dato. Un modelo real no necesita esta lista.
 ALIASES = {
@@ -50,10 +50,22 @@ def _names(spec: FieldSpec) -> str:
     return "|".join(re.escape(a) for a in (spec.label, *ALIASES.get(spec.name, ())))
 
 
+def _continues(spec: FieldSpec, rest: str, others: str) -> bool:
+    """Si lo que hay bajo una casilla vacía es su valor, y no ya otra cosa."""
+    below = next((line for line in rest.splitlines() if line.strip()), "")
+    if not below or re.match(rf"\s*(?:{others}|\d+\. )", below):
+        return False
+    return spec.type == "text" or normalize(below, spec.type) is not None
+
+
 def _find(spec: FieldSpec, pages: list[str], others: str) -> dict[str, Any]:
+    # El pie de cada página repite el título.
+    title = re.escape(next(iter(pages[0].strip().splitlines()), "") or "\0")
     for number, page in enumerate(pages, 1):
-        m = re.search(rf"(?m)^\s*{re.escape(spec.label)}:\s*(.+?)\s*$", page)
-        if m:
+        m = re.search(rf"(?m)^[ \t]*{re.escape(spec.label)}:[ \t]*(\S.*?)?[ \t]*$", page)
+        if m and m.group(1) is None and not _continues(spec, page[m.end() :], rf"{others}|{title}"):
+            return _field(spec, "", 0, "", 0.0)
+        if m and m.group(1):
             conf = 0.98 if spec.type in ("money", "date", "nif", "iban") else 0.96
             if HEDGES.search(m.group(1)):
                 conf -= 0.18

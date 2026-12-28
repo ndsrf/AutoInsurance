@@ -12,6 +12,7 @@ with workflow.unsafe.imports_passed_through():
     from ..activities import core as core_acts
     from ..activities import internal, pas
     from ..contracts import Action, CaseInput, CaseResult, Decision, Rating, ReviewRequest, Route
+    from ..llm.schemas import SPECS
     from ..money import euros
     from ..products import INITIAL, INITIAL_VERSION
     from ..rules import underwriting as rules
@@ -32,6 +33,9 @@ class UnderwritingWorkflow(CaseWorkflow):
 
     def sum_insured(self) -> float:
         return float(self.ex.val("capital" if self.kind == "LIFE" else "suma_asegurada") or 0)
+
+    def signatures(self) -> int:
+        return 2 if self.sum_insured() > self.t["four_eyes_sum"] else 1
 
     async def assess(self) -> None:
         risk = rules.risk_values(self.ex)
@@ -85,8 +89,7 @@ class UnderwritingWorkflow(CaseWorkflow):
             self.to_human("Kill Switch activado: revisión manual obligatoria")
 
         if self.decision.route == Route.HUMAN_REVIEW:
-            four_eyes = self.sum_insured() > self.t["four_eyes_sum"]
-            outcome = await self.await_human(required=2 if four_eyes else 1)
+            outcome = await self.await_human(required=self.signatures(), ask=await self.askable())
             if outcome.action == Action.APPROVE:
                 return await self._issue(automatic=False)
             return await self._reject([outcome.justification], automatic=False)
@@ -218,6 +221,10 @@ class EndorsementWorkflow(CaseWorkflow):
         if self.missing:
             return f"Completa antes estos datos, que la póliza no guarda: {', '.join(self.missing)}"
         return None if self.changes else "No hay ningún cambio que aplicar"
+
+    def needed(self) -> list[str]:
+        extra = [s.name for s in SPECS["ENDORSEMENT"] if s.label in self.missing]
+        return [*super().needed(), *extra]
 
     async def assess(self) -> None:
         number = self.ex.val("poliza")

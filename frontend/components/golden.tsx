@@ -76,7 +76,8 @@ export function SaveGoldenCase({ c }: { c: CaseDetail }) {
   const start = () => {
     const read = c.data.extraction?.fields ?? {};
     const text = (v: unknown) => (typeof v === "number" ? String(v).replace(".", ",") : v == null ? "" : show(v));
-    setFields(Object.fromEntries(specs.map((s) => [s.name, text(read[s.name]?.value)])));
+    // Lo que contestó el bróker no está en la solicitud, que es lo que se guarda.
+    setFields(Object.fromEntries(specs.map((s) => [s.name, read[s.name]?.source ? "" : text(read[s.name]?.value)])));
     setTitle("");
     setRoute("");
     setHide([]);

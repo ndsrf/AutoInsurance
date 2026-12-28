@@ -145,6 +145,10 @@ async def _build(case_id: str, body: Proposal, s: Db, ident: Identity) -> dict[s
     warnings = []
     if unread := [str(i) for i, p in enumerate(read_as, 1) if p.unread]:
         warnings.append(f"Páginas sin leer, que el caso no lleva: {', '.join(unread)}")
+    if (case.data or {}).get("replies"):
+        warnings.append(
+            "El caso lleva solo la solicitud, sin lo que contestó el bróker: decide con lo que dice ese texto"
+        )
     if not (read | correct).get("tomador"):
         warnings.append("No consta el tomador: comprueba que su nombre no sigue en el texto")
     if not (read | correct).get("nif"):

@@ -46,12 +46,15 @@ def test_every_workflow_event_is_classified():
     source = "".join(p.read_text() for p in (Path(history.__file__).parent / "workflows").glob("*.py"))
     states = {
         "PENDING_REVIEW", "PENDING_SIGNATURE", "PAYMENT_PENDING", "PAYMENT_BLOCKED", "IN_TRANSIT",
-        "PREMIUM_PAID", "NOT_FOUND",
+        "PREMIUM_PAID", "NOT_FOUND", "WAITING_BROKER",
     }  # fmt: skip
     found = set(re.findall(r'"([A-Z]+(?:_[A-Z]+)+)"', source)) - states
     assert len(found) > 20
-    assert found <= history.MANUAL | history.AUTOMATIC, "Clasifica el evento nuevo en aip/history.py"
+    assert found <= history.MANUAL | history.AUTOMATIC | history.EXTERNAL, (
+        "Clasifica el evento nuevo en aip/history.py"
+    )
     assert not history.MANUAL & history.AUTOMATIC
+    assert not history.EXTERNAL & (history.MANUAL | history.AUTOMATIC)
 
 
 def test_automatic_case_has_no_person():

@@ -28,6 +28,7 @@ MANUAL = frozenset(
         "QA_AGREE", "QA_DISAGREE", "READING_REVIEWED", "GOLDEN_CASE_SAVED",
     }
 )  # fmt: skip
+EXTERNAL = frozenset({"BROKER_REPLIED"})
 AUTOMATIC = frozenset(
     {
         "CONFIG_PINNED", "DATA_EXTRACTED", "RISK_ASSESSED", "ENDORSEMENT_ASSESSED", "CLAIM_ASSESSED",
@@ -35,7 +36,8 @@ AUTOMATIC = frozenset(
         "ENDORSEMENT_SENT_TO_PAS", "APPLICATION_REJECTED", "ENDORSEMENT_REJECTED", "CLAIM_APPROVED",
         "CLAIM_REJECTED", "REFERRED_TO_SIU", "PAYOUT_VALIDATED", "PAYOUT_BLOCKED", "PAYOUT_REJECTED",
         "TRANSFER_SETTLED", "PAYOUT_COMPLETED", "PREMIUM_LOCATED", "FUNDS_IN_TRANSIT", "BANK_CHECKED",
-        "PREMIUM_POSTED_TO_PAS", "RECONCILIATION_REJECTED",
+        "PREMIUM_POSTED_TO_PAS", "RECONCILIATION_REJECTED", "INFO_REQUESTED_AUTOMATICALLY",
+        "BROKER_DEADLINE_PASSED",
     }
 )  # fmt: skip
 
@@ -103,6 +105,12 @@ def _step(
     }
 
 
+def _mode(event: str) -> Mode:
+    if event in EXTERNAL:
+        return Mode.EXTERNAL
+    return Mode.MANUAL if event in MANUAL else Mode.AUTOMATIC
+
+
 def _case_steps(case: Case, events: list[AuditEvent], notices: list[Notification]) -> list[dict[str, Any]]:
     data = case.data or {}
     # Tras un Crypto-shredding no se muestran textos libres, que pueden llevar datos personales.
@@ -122,9 +130,9 @@ def _case_steps(case: Case, events: list[AuditEvent], notices: list[Notification
         _step(
             e.at,
             e.event,
-            Mode.MANUAL if e.event in MANUAL else Mode.AUTOMATIC,
+            _mode(e.event),
             case=case,
-            actor=e.actor if e.event in MANUAL else None,
+            actor=case.broker_id if e.event in EXTERNAL else e.actor if e.event in MANUAL else None,
             detail=describe(e.details or {}) if readable else "",
         )
         for e in sorted(events, key=lambda e: e.id)
@@ -134,7 +142,7 @@ def _case_steps(case: Case, events: list[AuditEvent], notices: list[Notification
     later += [
         _step(n.at, "BROKER_NOTIFIED", Mode.AUTOMATIC, case=case, detail=n.subject)
         for n in notices
-        # La petición de información ya figura como paso de la persona que la hizo.
+        # La petición de información ya figura como un paso propio.
         if ":notify:info-" not in n.idempotency_key
     ]
     later.sort(key=lambda s: s["at"])

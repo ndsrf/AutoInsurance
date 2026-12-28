@@ -8,8 +8,8 @@ versión nueva de uno, se añade a `FORMATS`; el anterior se conserva mientras s
 import re
 from dataclasses import dataclass, field
 
-from ..contracts import Evidence
-from ..llm.schemas import HEDGES, SPECS, normalize
+from ..contracts import Evidence, Gap
+from ..llm.schemas import HEDGES, SPECS, is_blank, normalize
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,7 @@ FORMATS = (
     ),
 )
 
-LABEL = re.compile(r"\s*([^\W\d_][^:]{1,48}):\s+(\S.*?)\s*")
+LABEL = re.compile(r"\s*([^\W\d_][^:]{1,48}):(?:\s+(\S.*?))?\s*")
 HEADING = re.compile(r"\s*\d+\.\s+(.+?)\s*")
 # El valor entero tiene que ser un dato: «de 30.000 a 40.000 EUR» no lo es.
 WHOLE = {
@@ -88,6 +88,7 @@ class Match:
     format: Format | None
     fields: dict[str, Evidence]
     differences: list[str]
+    only_gaps: bool = False
 
     @property
     def exact(self) -> bool:
@@ -101,7 +102,7 @@ def match(kind: str, pages: list[str]) -> Match:
     if not tried:
         return Match(None, {}, [])
     best = min(tried, key=lambda m: len(m.differences))
-    return best if best.exact else Match(best.format, {}, best.differences)
+    return best if best.exact else Match(best.format, {}, best.differences, best.only_gaps)
 
 
 def _read(fmt: Format, pages: list[str]) -> Match:
@@ -109,6 +110,7 @@ def _read(fmt: Format, pages: list[str]) -> Match:
     label_of = {name: label for label, name in {**fmt.labels, **fmt.blocks}.items()}
     fields: dict[str, Evidence] = {}
     differences: list[str] = []
+    gaps: set[str] = set()  # las diferencias que son solo un dato que no está
 
     def add(name: str, raw: str, page: int, quote: str) -> None:
         label = label_of[name]
@@ -117,6 +119,9 @@ def _read(fmt: Format, pages: list[str]) -> Match:
         value = normalize(raw, type_) if whole else None
         if name in fields:
             differences.append(f"«{label}» aparece más de una vez")
+        elif is_blank(raw):
+            differences.append(f"«{label}» está sin contestar")
+            gaps.add(differences[-1])
         elif value is None:
             differences.append(f"«{label}» no lleva un valor válido")
         elif name not in fmt.blocks.values() and HEDGES.search(raw):
@@ -143,7 +148,7 @@ def _read(fmt: Format, pages: list[str]) -> Match:
                 prose.append(line.strip())
             elif m := LABEL.fullmatch(line):
                 if name := fmt.labels.get(m[1]):
-                    add(name, m[2], number, line.strip())
+                    add(name, m[2] or "", number, line.strip())
                 else:
                     differences.append(f"Etiqueta desconocida: «{m[1]}»")
             elif line.strip() and FOOTER.sub("", line.strip()) != fmt.title:
@@ -152,7 +157,8 @@ def _read(fmt: Format, pages: list[str]) -> Match:
     for name, spec in specs.items():
         if name in fields:
             continue
-        fields[name] = Evidence(note="No aparece en el documento")
+        fields[name] = Evidence(note="No aparece en el documento", gap=Gap.ABSENT)
         if spec.critical and not any(f"«{label_of[name]}»" in d for d in differences):
             differences.append(f"Falta «{label_of[name]}»")
-    return Match(fmt, fields, list(dict.fromkeys(differences)))
+            gaps.add(differences[-1])
+    return Match(fmt, fields, list(dict.fromkeys(differences)), bool(gaps) and gaps >= set(differences))

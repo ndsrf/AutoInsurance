@@ -191,6 +191,28 @@ async def test_saved_cases_do_not_hide_a_failure_of_the_ones_in_the_code():
     assert not report["passed"]
 
 
+async def test_asking_for_what_a_saved_case_already_says_blocks():
+    case = saved("life_auto", "HUMAN_REVIEW")
+    silent = [p.replace("Fumador: No", "") for p in case["pages"]]
+    assert silent != case["pages"]
+    values = {k: v for k, v in case["expected"]["fields"].items() if k != "fumador"}
+    # Nadie ha dicho que el dato esté: pedirlo es lo correcto.
+    unknown = case | {"pages": silent, "expected": {"route": "HUMAN_REVIEW", "fields": values}}
+    report = await run_evals(saved=[unknown])
+    assert report["passed"] and report["needless_requests"] == []
+    # La persona dice que está y el agente no lo encuentra.
+    report = await run_evals(saved=[case | {"pages": silent}])
+    assert not report["passed"] and report["needless_requests"] == ["S1"]
+
+
+async def test_a_saved_case_without_rating_data_is_not_priced():
+    case = saved("life_auto", "HUMAN_REVIEW")
+    case["pages"] = [p.replace("Fumador: No", "") for p in case["pages"]]
+    active = INITIAL["LIFE"]
+    report = await compare(active, active.terms, agent_config(case["agent"], {}), [case])
+    assert report["passed"] and "S1" not in [c["id"] for c in report["cases"]]
+
+
 async def test_the_decision_uses_the_checks_of_the_real_address():
     case = saved("property_auto", "AUTO_APPROVE")
     cfg = agent_config(case["agent"], {})

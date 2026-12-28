@@ -80,6 +80,14 @@ class CaseInput(BaseModel):
     sla_seconds: int | None = None
 
 
+class Gap(StrEnum):
+    """Por qué un dato está vacío. Al bróker solo se le pide lo que no está."""
+
+    ABSENT = "ABSENT"
+    BLANK = "BLANK"  # el documento pregunta y no contesta
+    UNCLEAR = "UNCLEAR"  # puede estar, pero no se ha entendido
+
+
 class Evidence(BaseModel):
     value: Any = None
     confidence: float = 0.0
@@ -87,6 +95,8 @@ class Evidence(BaseModel):
     quote: str | None = None
     verified: bool = False
     note: str | None = None
+    gap: Gap | None = None
+    source: int = 0  # 0, la solicitud; n, el documento n de las respuestas del bróker
 
 
 class ReadFormat(StrEnum):
@@ -102,6 +112,7 @@ class Reading(BaseModel):
     format: ReadFormat
     name: str | None = None  # formato conocido que se ha reconocido
     differences: list[str] = []  # en qué no encaja con él
+    only_gaps: bool = False  # las diferencias son solo datos que no están
     ocr_pages: list[int] = []
     unread_pages: list[int] = []
 
@@ -109,6 +120,8 @@ class Reading(BaseModel):
 class Extraction(BaseModel):
     fields: dict[str, Evidence] = {}
     reading: Reading | None = None
+    # Lo que dice una respuesta del bróker y contradice un dato fiable. Elige una persona.
+    conflicts: dict[str, Evidence] = {}
     summary: str = ""
     injection_flags: list[str] = []
     redacted: dict[str, int] = {}
@@ -182,6 +195,22 @@ class ReviewRequest(BaseModel):
     action: Action
     justification: str = ""
     adjusted_premium: float | None = None
+    fields: list[str] = []  # datos que se piden al bróker con REQUEST_INFO
+
+
+class BrokerRequest(BaseModel):
+    """Última petición enviada al bróker."""
+
+    fields: list[str]
+    text: str
+    automatic: bool
+    at: str
+    due_at: str
+
+
+class BrokerReply(BaseModel):
+    broker_id: str
+    documents: list[DocumentRef]
 
 
 class Approval(BaseModel):

@@ -131,6 +131,14 @@ Prueba: `backend/tests/test_golden.py::test_a_saved_case_blocks_a_draft_that_app
 
 Prueba: `backend/tests/test_golden.py::test_saved_cases_do_not_hide_a_failure_of_the_ones_in_the_code`
 
+#### Scenario: Un dato que ya venía en el documento
+
+- **GIVEN** un caso guardado con un dato que la persona ha confirmado en el texto
+- **WHEN** se evalúa una versión que se lo pediría al bróker
+- **THEN** cuenta como petición innecesaria y no se supera
+
+Prueba: `backend/tests/test_golden.py::test_asking_for_what_a_saved_case_already_says_blocks`
+
 ### Requirement: Evaluación al día
 
 Una versión evaluada antes de guardarse un caso de su agente NO DEBE (SHALL NOT) promocionarse ni pasar a Shadow sin evaluarse

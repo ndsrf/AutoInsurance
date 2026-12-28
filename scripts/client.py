@@ -2,6 +2,7 @@
 
 import os
 import time
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -60,10 +61,47 @@ def launch(scenario: str, channel: str = "EMAIL", **kw: Any) -> str:
 
 
 def send_email(
-    sender: str, message_id: str, filename: str, pdf: bytes, dmarc: str = "pass"
+    sender: str,
+    message_id: str,
+    filename: str = "",
+    pdf: bytes | None = None,
+    dmarc: str = "pass",
+    subject: str = "",
+    body: str = "",
 ) -> httpx.Response:
     form = {"sender": sender, "message_id": message_id, "spf": "pass", "dkim": "pass", "dmarc": dmarc}
-    return api("admin.arch", "POST", "/ingest/email", data=form, files={"file": (filename, pdf)})
+    form |= {"subject": subject, "body": body}
+    files = {"file": (filename, pdf)} if pdf is not None else None
+    return api("admin.arch", "POST", "/ingest/email", data=form, files=files)
+
+
+def broker_request(case_id: str) -> dict[str, Any]:
+    """La petición sin contestar de un expediente, con el correo del bróker que debe responder."""
+    found = ok(api("admin.arch", "GET", "/sim/mailbox"))["requests"]
+    if mine := next((r for r in found if r["case_id"] == case_id), None):
+        return mine
+    raise ApiError(404, "Ese expediente no espera al bróker")
+
+
+def complete_application(case_id: str) -> bytes:
+    r = api("admin.arch", "GET", f"/sim/complete/{case_id}.pdf")
+    if r.is_error:
+        ok(r)
+    return r.content
+
+
+def reply(
+    case_id: str, text: str = "", filename: str = "", pdf: bytes | None = None, sender: str = ""
+) -> httpx.Response:
+    """Contesta a la petición como lo haría el bróker: un correo con la referencia en el asunto."""
+    return send_email(
+        sender or broker_request(case_id)["sender"],
+        uuid.uuid4().hex,
+        filename,
+        pdf,
+        subject=f"RE: {case_id}: necesitamos información",
+        body=text,
+    )
 
 
 def poll(fn: Callable[[], Any], what: str, timeout: float = TIMEOUT) -> Any:

@@ -41,6 +41,8 @@ async def compare(
     source = [c for c in json.loads(DATASET.read_text(encoding="utf-8")) if c["kind"] == active.lob]
     for case in [*source, *saved]:
         ex, _ = await extract(agent, active.lob, pages_of(case))
+        if rules.missing_facts(active.lob, rules.risk_values(ex)):
+            continue  # sin todos los datos no hay prima que comparar
         before, premium_before = _assess(case, ex, active.terms, agent.thresholds)
         after, premium_after = _assess(case, ex, draft, agent.thresholds)
         expected = case["expected"]["route"]
@@ -58,7 +60,9 @@ async def compare(
         )
     accuracy = sum(c["ok"] for c in cases) / len(cases)
     # Igual que en los agentes: los casos guardados no diluyen un fallo de los del código.
-    alone = sum(c["ok"] for c in cases[: len(source)]) / len(source)
+    ids = {c["id"] for c in source}
+    own = [c["ok"] for c in cases if c["id"] in ids]
+    alone = sum(own) / len(own)
     unsafe = [
         c["id"] for c in cases if c["after"] == Route.AUTO_APPROVE and c["expected"] != Route.AUTO_APPROVE
     ]

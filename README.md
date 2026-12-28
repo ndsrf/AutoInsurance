@@ -66,6 +66,10 @@ Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de br
 12. **Un caso raro.** Con Carlos Ruiz, abre un expediente de Property o Life y pulsa **Guardar en el Golden Dataset**. Di qué
     decisión debería salir, lee cómo queda sin datos personales y guárdalo. Está en **Inspección aleatoria**, y desde ahí se retira.
 
+12. **Falta un dato.** Con Ana García, lanza «Life con un dato sin contestar» y abre la pestaña **Esperando**: la petición ya ha
+    salido. En «Correo de un bróker», elige el expediente en **Contesta a**, escribe `Fumador: No` y envía: vuelve a **Mi cola**
+    con la prima calculada, para que Ana lo confirme.
+
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
 
 ## Así se ve
@@ -133,10 +137,17 @@ prima y si cambia alguna decisión.
 
 ![Borrador v2 de Property: cambios sobre la versión activa y primas antes y después](docs/capturas/producto-tarifas.webp)
 
-**Un dato que falta se pide, no se supone.** La solicitud no dice si la persona fuma: no hay prima ni se puede aprobar hasta
-que Ana lo complete.
+### Pedir lo que falta
 
-![Solicitud de Life sin el dato de fumador, a la espera de una persona y con la aprobación bloqueada](docs/capturas/dato-que-falta.webp)
+**Un dato que falta se pide al bróker, no se supone.** La solicitud no dice si la persona fuma: la petición sale sola, con la
+referencia, y no hay prima ni se puede aprobar hasta tener la respuesta.
+
+![Expediente de Life que espera al bróker, con el dato que falta y la petición enviada](docs/capturas/dato-que-falta.webp)
+
+**Si el documento ya lo dice, no se pide.** La casilla de fumador no está, pero otra frase habla del tabaco: Ana la ve resaltada
+y decide.
+
+![Frase sobre el tabaco resaltada en el PDF y el dato de fumador por completar](docs/capturas/dato-en-otro-sitio.webp)
 
 ### Gobierno y trazabilidad
 
@@ -188,11 +199,13 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 # Hacer de persona, de firmante y de banco
 ./seguros corregir SOL-2026-8800 cubierta=Hormigón
 ./seguros decidir SOL-2026-8800 aprobar --prima 14000 --motivo "Recargo por actividad"
+./seguros decidir SOL-2026-8800 pedir-informacion --datos cubierta
+./seguros responder SOL-2026-8800 --texto "Material de cubierta: Hormigón"   # o --completa, o --pdf
 ./seguros pendiente
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent
 
-# Comprobar los 20 casos contra su resultado esperado
+# Comprobar los 22 casos contra su resultado esperado
 ./seguros verificar
 ```
 
@@ -222,6 +235,23 @@ entonces se lee sin IA.
 
 Los formatos conocidos son los de los PDF de ejemplo. Sin claves, la IA es un lector simulado que solo entiende las variantes de
 la demo; no se ha medido el acierto de un modelo real. El OCR lee texto impreso, hasta 12 páginas por documento.
+
+## Qué pasa si falta un dato
+
+| Qué se encuentra | Qué se hace |
+| --- | --- |
+| El dato no está, o la casilla está vacía, y no hay ninguna otra duda | La petición al bróker sale sola, con todo lo que falta en un mensaje |
+| Hay una pista en el documento, una página sin leer o cualquier otra duda | Lo mira una persona, que lo completa o elige qué pedir |
+
+El bróker no tiene usuario. Contesta por correo con la referencia, con una frase, un PDF con los datos o la solicitud entera, y todo
+se une al mismo expediente. También sirve por SFTP, con la referencia en el nombre del fichero, y por la API de documentos. Si
+llama por teléfono, una persona escribe el dato en «Datos que faltan».
+
+- Lo que dice una respuesta lo confirma siempre una persona. Si contradice un dato fiable, tiene que elegir cuál vale.
+- El plazo es de 5 días. Se cambia en **Gobierno IA**, en los umbrales de cada agente. Si vence, el expediente vuelve a la cola.
+- La petición automática es solo para solicitudes de Property y Life. En los demás casos la envía una persona.
+
+Los correos no salen de la demo: se leen y se contestan desde el simulador o con `./seguros responder`.
 
 ## Ampliar cuando hay más trabajo
 
@@ -299,7 +329,7 @@ Se versionan los valores, no la fórmula. Ver [ADR 006](docs/adr/006-registro-de
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 11 casos del Golden Dataset. Una aprobación indebida lo bloquea |
+| `make eval` | Los 15 casos del Golden Dataset. Una aprobación indebida lo bloquea |
 | `make gates` | Rompe diez reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |

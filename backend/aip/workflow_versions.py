@@ -24,6 +24,11 @@ VERSIONS = (
     ),
     Version(4, "workflow-v4", "Una persona confirma lo leído de un PDF que no lleva un formato conocido"),
     Version(5, "workflow-v5", "Pide al bróker los datos que faltan, le espera y une su respuesta"),
+    Version(
+        6,
+        "workflow-v6",
+        "Cambiar los datos anula la prima ajustada; un aviso del banco no anula una decisión ya firmada",
+    ),
 )
 CURRENT = VERSIONS[-1].number
 

@@ -15,11 +15,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from conftest import ANA, DAVID, Harness, World, case_input, running
+from conftest import ANA, DAVID, LAURA, Harness, World, case_input, running
 from temporalio.testing import WorkflowEnvironment
 from test_workflows import APPROVE, payout, premium, result, reviewing, scenario, start_payout, status
 
-from aip.contracts import DocumentRef, ReadFormat, Reading
+from aip.contracts import Action, BrokerReply, DocumentRef, ReadFormat, Reading, ReviewRequest
 from aip.llm.client import from_structured
 from aip.temporal import SEARCH_ATTRIBUTES
 from aip.workflow_versions import CURRENT
@@ -48,6 +48,11 @@ async def start_case(h: Harness, workflow: str, kind: str, prefix: str, name: st
 async def start_premium(h: Harness) -> Any:
     inp = premium()
     return await h.start("PremiumReconciliationWorkflow", inp, inp.case_id)
+
+
+async def event(h: Harness, name: str) -> None:
+    while name not in h.world.events():
+        await asyncio.sleep(0.05)
 
 
 # Cada función deja un Expediente en la situación que nombra y devuelve su handle.
@@ -90,6 +95,45 @@ async def property_other_format_open(h):
     inp.document = DocumentRef(uri="s3://pruebas/a.pdf", sha256="0", filename="a.pdf")
     handle = await h.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
     await reviewing(h, handle)
+    return handle
+
+
+async def life_waiting_broker_open(h):
+    """Falta un dato: la petición sale sola."""
+    data = {k: v for k, v in scenario("life_auto").items() if k != "fumador"}
+    inp = case_input("LIFE", "SOL", data)
+    handle = await h.start("LifeUnderwritingWorkflow", inp, inp.case_id)
+    await event(h, "INFO_REQUESTED_AUTOMATICALLY")
+    return handle
+
+
+async def life_broker_replied(h):
+    """El bróker contesta, una persona elige entre dos capitales y aprueba."""
+    handle = await life_waiting_broker_open(h)
+    h.world.read = from_structured("LIFE", scenario("life_auto") | {"capital": 200_000})
+    doc = DocumentRef(uri="s3://pruebas/b.pdf", sha256="0", filename="b.pdf")
+    await h.update(handle, ANA, "broker_reply", BrokerReply(broker_id="BRK-ATLAS", documents=[doc]))
+    await event(h, "BROKER_REPLIED")
+    await asyncio.sleep(0.5)
+    await h.update(handle, ANA, "correct_fields", {"capital": "200000"})
+    await event(h, "FIELDS_CORRECTED")
+    await asyncio.sleep(0.5)
+    await h.update(handle, ANA, "submit_decision", APPROVE)
+    await result(handle)
+    return handle
+
+
+async def life_broker_silent_open(h):
+    h.world.thresholds["life-uw-agent"] = {"broker_wait_seconds": 1}
+    handle = await life_waiting_broker_open(h)
+    await event(h, "BROKER_DEADLINE_PASSED")
+    return handle
+
+
+async def claim_info_requested_open(h):
+    handle = await claim_review_open(h)
+    ask = ReviewRequest(action=Action.REQUEST_INFO, justification="Falta el informe", fields=["factura"])
+    await h.update(handle, LAURA, "submit_decision", ask)
     return handle
 
 
@@ -174,6 +218,10 @@ SITUATIONS = [
     property_one_signature_open,
     property_corrected,
     property_other_format_open,
+    life_waiting_broker_open,
+    life_broker_replied,
+    life_broker_silent_open,
+    claim_info_requested_open,
     life_auto,
     life_sla_breached_open,
     endorsement_auto,

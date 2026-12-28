@@ -19,6 +19,15 @@ export interface Review {
   required: number;
   approvals: Approval[];
   blocker: string | null;
+  /** Desde la versión 5 de workflow. `ask`: no está; `look`: puede estar sin entender. */
+  queue?: string;
+  gaps?: { ask: string[]; look: string[] };
+}
+
+export interface CaseDocument {
+  filename: string;
+  sha256: string;
+  pages: number;
 }
 
 export interface Fraud {
@@ -60,7 +69,8 @@ export interface CaseRow {
   config_version: string | null;
   workflow_version: number | null;
   qa_sampled: boolean;
-  document: { filename: string; sha256: string; pages: number } | null;
+  document: CaseDocument | null;
+  waiting_until: string | null;
   sla_due_at: string | null;
   sla_breached: boolean;
   created_at: string;
@@ -82,6 +92,9 @@ export interface Evidence {
   quote: string | null;
   verified: boolean;
   note: string | null;
+  gap?: "ABSENT" | "BLANK" | "UNCLEAR" | null;
+  /** 0, la solicitud; n, el documento n de las respuestas del bróker. */
+  source?: number;
 }
 
 export interface FieldSpec {
@@ -103,6 +116,7 @@ export interface CaseData {
   shredded?: boolean;
   extraction?: {
     fields: Record<string, Evidence>;
+    conflicts?: Record<string, Evidence>;
     reading?: Reading | null;
     summary: string;
     provider: string;
@@ -126,7 +140,8 @@ export interface CaseData {
   payout?: Payout;
   transfer?: { id: string; status: string; at: string; replayed: boolean };
   reconciliation?: Reconciliation;
-  info_requested?: string;
+  request?: { fields: string[]; text: string; automatic: boolean; at: string; due_at: string };
+  replies?: { document: CaseDocument; at: string }[];
 }
 
 export type Mode = "AUTOMATIC" | "MANUAL" | "EXTERNAL";
@@ -167,7 +182,7 @@ export interface PolicyHistory extends History {
   cases: CaseRow[];
 }
 
-export interface CaseDetail extends Omit<CaseRow, "review" | "fraud" | "payout" | "reconciliation" | "reasons"> {
+export interface CaseDetail extends Omit<CaseRow, "review" | "waiting_until" | "fraud" | "payout" | "reconciliation" | "reasons"> {
   data: CaseData;
   field_specs: FieldSpec[];
   llm_calls: { provider: string; model: string; tokens_in: number; tokens_out: number; prompt_version: string }[];

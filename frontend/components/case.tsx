@@ -9,12 +9,21 @@ import { Badge, Button, Panel, StatusBadge } from "./ui";
 export interface Focus {
   page: number;
   quote: string | null;
+  /** 0 o sin valor, la solicitud; n, el documento n de las respuestas del bróker. */
+  source?: number;
 }
 
 const REVIEWERS: Record<string, string> = {
   UNDERWRITING: "underwriter",
   CLAIMS: "claims_handler",
   FINANCE: "finance",
+};
+
+/** Cola a la que pertenece, también mientras espera al bróker y ha salido de ella. */
+const queueOf = (c: CaseDetail) => c.queue ?? (c.status === "WAITING_BROKER" ? (c.data.review?.queue ?? null) : null);
+export const canReview = (c: CaseDetail, roles: string[]) => {
+  const queue = queueOf(c);
+  return queue != null && roles.includes(REVIEWERS[queue]);
 };
 
 export function CaseHeader({ c }: { c: CaseDetail }) {
@@ -46,14 +55,22 @@ export function CaseHeader({ c }: { c: CaseDetail }) {
 }
 
 /** Página del PDF con la cita del agente resaltada. */
-export function DocumentViewer({ c, focus, onPage }: { c: CaseDetail; focus: Focus; onPage: (n: number) => void }) {
+export function DocumentViewer({ c, focus, onFocus }: { c: CaseDetail; focus: Focus; onFocus: (f: Focus) => void }) {
   const { user } = useSession();
   const [failed, setFailed] = useState(false);
-  const query = new URLSearchParams({ u: user.username, ...(focus.quote ? { quote: focus.quote } : {}) });
+  const documents = [c.document, ...(c.data.replies ?? []).map((r) => r.document)];
+  const source = documents[focus.source ?? 0] ? (focus.source ?? 0) : documents.findIndex(Boolean);
+  const shown = documents[source];
+  const turn = (page: number) => onFocus({ page, quote: null, source });
+  const query = new URLSearchParams({
+    u: user.username,
+    source: String(source),
+    ...(focus.quote ? { quote: focus.quote } : {}),
+  });
   const src = `/api/cases/${c.id}/pages/${focus.page}.png?${query}`;
   useEffect(() => setFailed(false), [src]);
 
-  if (!c.document)
+  if (!shown)
     return (
       <Panel title="Documento">
         <p className="p-4 text-sm text-muted">
@@ -63,17 +80,37 @@ export function DocumentViewer({ c, focus, onPage }: { c: CaseDetail; focus: Foc
     );
   return (
     <Panel
-      title={c.document.filename}
+      title={
+        documents.filter(Boolean).length > 1 ? (
+          <select
+            aria-label="Documento"
+            value={source}
+            onChange={(e) => onFocus({ page: 1, quote: null, source: Number(e.target.value) })}
+            className="max-w-full rounded-md border border-line bg-surface px-2 py-1 text-sm"
+          >
+            {documents.map(
+              (d, i) =>
+                d && (
+                  <option key={i} value={i}>
+                    {i === 0 ? "Solicitud" : `Respuesta ${i}`}: {d.filename}
+                  </option>
+                ),
+            )}
+          </select>
+        ) : (
+          shown.filename
+        )
+      }
       aside={
         <div className="flex items-center gap-2 text-sm">
-          <Button aria-label="Página anterior" disabled={focus.page <= 1} onClick={() => onPage(focus.page - 1)}>
+          <Button aria-label="Página anterior" disabled={focus.page <= 1} onClick={() => turn(focus.page - 1)}>
             ‹
           </Button>
-          Página {focus.page} de {c.document.pages}
+          Página {focus.page} de {shown.pages}
           <Button
             aria-label="Página siguiente"
-            disabled={focus.page >= c.document.pages}
-            onClick={() => onPage(focus.page + 1)}
+            disabled={focus.page >= shown.pages}
+            onClick={() => turn(focus.page + 1)}
           >
             ›
           </Button>
@@ -86,10 +123,10 @@ export function DocumentViewer({ c, focus, onPage }: { c: CaseDetail; focus: Foc
         </p>
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt={`Página ${focus.page} de ${c.document.filename}`} className="w-full" onError={() => setFailed(true)} />
+        <img src={src} alt={`Página ${focus.page} de ${shown.filename}`} className="w-full" onError={() => setFailed(true)} />
       )}
       <p className="border-t border-line px-4 py-2 text-xs break-all text-muted">
-        SHA-256 verificado: {c.document.sha256}
+        SHA-256 verificado: {shown.sha256}
       </p>
     </Panel>
   );
@@ -119,7 +156,7 @@ export function Fields({
   const [edits, setEdits] = useState<Record<string, string> | null>(null);
   const ex = c.data.extraction;
   if (!ex || c.field_specs.length === 0) return null;
-  const canEdit = c.queue != null && user.roles.includes(REVIEWERS[c.queue]);
+  const canEdit = canReview(c, user.roles);
   const hidden = Object.values(ex.redacted).reduce((a, b) => a + b, 0);
 
   const save = () =>
@@ -172,7 +209,8 @@ export function Fields({
                 </label>
               </li>
             );
-          const active = e?.page === focus.page && e?.quote === focus.quote;
+          const active =
+            e?.page === focus.page && e?.quote === focus.quote && (e?.source ?? 0) === (focus.source ?? 0);
           const body = (
             <>
               <span className="text-muted">{spec.label}</span>
@@ -181,7 +219,8 @@ export function Fields({
                 {e?.note && <span className="block text-xs font-normal text-muted">{e.note}</span>}
               </span>
               <span className="flex items-center justify-end gap-2 text-xs text-muted">
-                {e?.page && `Pág. ${e.page}`}
+                {e?.source ? "Respuesta, " : ""}
+                {e?.page && `${e.source ? "pág." : "Pág."} ${e.page}`}
                 {e && <Confidence e={e} />}
               </span>
             </>
@@ -194,7 +233,7 @@ export function Fields({
                   type="button"
                   aria-pressed={active}
                   className={`${grid} ${active ? "bg-mark/40" : "hover:bg-canvas"}`}
-                  onClick={() => onFocus({ page: e.page ?? 1, quote: e.quote })}
+                  onClick={() => onFocus({ page: e.page ?? 1, quote: e.quote, source: e.source })}
                 >
                   {body}
                 </button>
@@ -217,7 +256,7 @@ export function Fields({
 export function Reasons({ c }: { c: CaseDetail }) {
   const d = c.data.decision;
   if (!d) return null;
-  const waiting = c.status === "PENDING_REVIEW";
+  const waiting = c.status === "PENDING_REVIEW" || c.status === "WAITING_BROKER";
   return (
     <Panel title={waiting ? "Por qué necesita una decisión" : "Motivos de la decisión"}>
       <ul className="space-y-1.5 px-4 py-3 text-sm">
@@ -254,15 +293,18 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
     setPremium("");
     setText("");
   }, [c.id]);
-  if (c.status !== "PENDING_REVIEW" || !c.queue) return null;
+  const queue = queueOf(c);
+  if (!queue || (c.status !== "PENDING_REVIEW" && c.status !== "WAITING_BROKER")) return null;
 
-  const role = REVIEWERS[c.queue];
+  const role = REVIEWERS[queue];
   const review = c.data.review;
   const approvals = review?.approvals ?? [];
   const required = review?.required ?? 1;
   const signed = approvals.some((a) => a.sub === user.username);
   const able = user.roles.includes(role);
   const underwriting = c.kind === "PROPERTY" || c.kind === "LIFE";
+  // Con datos que faltan, la petición se prepara en su propio panel.
+  const gaps = review?.gaps && review.gaps.ask.length + review.gaps.look.length > 0;
 
   const send = (action: string) =>
     run(async () => {
@@ -320,7 +362,7 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
             )}
             <label className="block">
               <span className="text-muted">
-                Justificación (obligatoria para rechazar{underwriting ? ", pedir información o ajustar la prima" : ""})
+                Justificación (obligatoria para rechazar{underwriting ? `${gaps ? "" : ", pedir información"} o ajustar la prima` : ""})
               </span>
               <textarea
                 rows={2}
@@ -336,7 +378,7 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
               <Button variant="danger" disabled={busy} onClick={() => send("REJECT")}>
                 Rechazar
               </Button>
-              {c.kind !== "PAYOUT" && (
+              {c.kind !== "PAYOUT" && !gaps && (
                 <Button disabled={busy} onClick={() => send("REQUEST_INFO")}>
                   Pedir información
                 </Button>
@@ -356,14 +398,16 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
 
 export function useFocus(c: CaseDetail | undefined): [Focus, (f: Focus) => void] {
   const [focus, setFocus] = useState<Focus & { id?: string }>({ page: 1, quote: null });
-  // Al abrir un expediente se muestra el dato más dudoso.
+  // Al abrir un expediente se muestra el dato más dudoso o, si no hay, lo último que ha dicho el bróker.
   let current = focus;
   if (c?.data.extraction && focus.id !== c.id) {
     const cited = Object.values(c.data.extraction.fields).filter((f) => f.page && f.quote);
     const worst = cited.sort((a, b) => a.confidence - b.confidence)[0];
+    const replied = cited.sort((a, b) => (b.source ?? 0) - (a.source ?? 0))[0];
+    const first = worst && worst.confidence < 0.9 ? worst : replied?.source ? replied : null;
     current =
-      worst && worst.confidence < 0.9
-        ? { id: c.id, page: worst.page ?? 1, quote: worst.quote }
+      first
+        ? { id: c.id, page: first.page ?? 1, quote: first.quote, source: first.source }
         : { id: c.id, page: 1, quote: null };
   }
   return [current, (f) => setFocus({ ...f, id: c?.id })];

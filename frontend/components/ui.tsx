@@ -100,12 +100,12 @@ export function Tabs<T extends string>({
           type="button"
           aria-selected={o.id === value}
           onClick={() => onChange(o.id)}
-          className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${
+          className={`-mb-px border-b-2 px-2.5 py-2 text-sm font-semibold ${
             o.id === value ? "border-brand text-brand" : "border-transparent text-muted hover:text-ink"
           }`}
         >
           {o.label}
-          {o.count ? <span className="ml-1.5 rounded bg-warn-soft px-1.5 text-xs text-warn">{o.count}</span> : null}
+          {o.count ? <span className="ml-1 rounded bg-warn-soft px-1 text-xs text-warn">{o.count}</span> : null}
         </button>
       ))}
     </div>

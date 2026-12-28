@@ -8,7 +8,7 @@ import pytest
 from conftest import ANA, CARLOS, case_input, policy
 from temporalio.client import WorkflowUpdateFailedError
 from test_rules import assess
-from test_workflows import APPROVE, rejected, result, reviewing, scenario
+from test_workflows import APPROVE, rejected, result, reviewing, scenario, status
 
 from aip.contracts import Identity, ProductConfig
 from aip.evals.runner import agent_config
@@ -101,10 +101,10 @@ async def test_only_senior_underwriting_changes_the_product():
     transport = httpx.ASGITransport(app=app)
     try:
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
-            for who, status in ((ANA, 403), (ALEX, 403), (CARLOS, 422)):
+            for who, code in ((ANA, 403), (ALEX, 403), (CARLOS, 422)):
                 app.dependency_overrides[authenticated] = lambda who=who: who
                 r = await c.post("/product/PROPERTY/drafts", json={"terms": invalid})
-                assert r.status_code == status, who.sub
+                assert r.status_code == code, who.sub
     finally:
         app.dependency_overrides.clear()
 
@@ -196,7 +196,9 @@ async def test_a_missing_smoker_answer_is_asked_for(harness):
     del data["fumador"]
     inp = case_input("LIFE", "SOL", data)
     case = await harness.start("LifeUnderwritingWorkflow", inp, inp.case_id)
-    await reviewing(harness, case)
+    await status(case, "WAITING_BROKER")  # ver test_requests.py
+    while "INFO_REQUESTED_AUTOMATICALLY" not in harness.world.events():
+        await asyncio.sleep(0.05)
     assert last(harness, "rating") is None
     assert "actuarial" not in last(harness, "enrichment")
     assert all(p.premium is None for p in harness.world.patches)

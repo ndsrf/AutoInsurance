@@ -133,6 +133,39 @@ await step("QA: una discrepancia pasa a candidata del Golden Dataset", async () 
   await main.locator("tr", { hasText: `Pedía inspección previa (${id})` }).waitFor();
 });
 
+await step("Falta un dato: se pide solo, el bróker contesta y Ana confirma", async () => {
+  await as("ana.underwriter");
+  await module("Underwriter Workbench");
+  const id = await launch("Life con un dato sin contestar");
+  await main.getByText(/^Esperando/).first().click();
+  await item(id).click();
+  await main.getByText(/Petición automática/).waitFor();
+  await shot("13-peticion-al-broker");
+  await simulator.getByLabel("Contesta a").selectOption(id);
+  await simulator.getByLabel("Texto del correo").fill("Fumador: No");
+  await simulator.getByRole("button", { name: "Enviar correo" }).click();
+  await caseId("Correo aceptado");
+  await main.getByText(/^Mi cola/).first().click();
+  await item(id).click();
+  await main.getByText(/Respuesta del bróker: confirma/).first().waitFor();
+  await shot("14-respuesta-del-broker");
+  await button("Aprobar").click();
+  await gone(item(id));
+});
+
+await step("El dato está con otras palabras: Ana lo ve en el documento", async () => {
+  const id = await launch("Life con un dato escrito en otro sitio");
+  await item(id).click();
+  await main.getByRole("heading", { name: "Datos que faltan" }).waitFor();
+  await button("Ver en el documento").click();
+  await shot("15-dato-en-otro-sitio");
+  await main.getByLabel("Fumador", { exact: true }).selectOption("no");
+  await button("Guardar y recalcular").click();
+  await gone(main.getByRole("heading", { name: "Datos que faltan" }));
+  await button("Aprobar").click();
+  await gone(item(id));
+});
+
 await step("Siniestro de bajo importe pagado sin intervención", async () => {
   await as("laura.claims");
   await module("Claims y Finanzas");

@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from .. import registry
-from ..contracts import AgentConfig, Extraction
+from ..contracts import AgentConfig, Extraction, Rating
 from ..documents.generator import GENERATORS
 from ..documents.reader import pages_text
 from ..llm.client import extract
 from ..reference import SEED_POLICIES
-from ..rules import claims, underwriting
+from ..rules import claims, requests, underwriting
 from ..samples import SCENARIOS
 from ..services import evaluation
 
@@ -65,9 +65,10 @@ def decide(case: dict[str, Any], ex: Extraction, t: dict[str, float]) -> str:
         fraud = {"level": case["fraud"], "alerts": ["Factura duplicada"] if case["fraud"] == "RED" else []}
         return claims.decide_claim(ex, claims.coverage(values, policy), fraud, t).route
     if case["kind"] == "LIFE":
-        enrichment = {
-            "actuarial": evaluation.mortality(int(values.get("edad") or 0), bool(values.get("fumador")))
-        }
+        known = values.get("edad") is not None and values.get("fumador") is not None
+        enrichment = (
+            {"actuarial": evaluation.mortality(int(values["edad"]), values["fumador"])} if known else {}
+        )
     else:
         address = str(values.get("direccion") or "")
         enrichment = {
@@ -75,7 +76,13 @@ def decide(case: dict[str, Any], ex: Extraction, t: dict[str, float]) -> str:
             "building": evaluation.building(address),
             "losses": evaluation.losses(str(values.get("nif") or "")),
         }
-    rating = underwriting.rate(case["kind"], values, enrichment)
+    # Como en el workflow: sin todos los datos de la tarifa no hay prima.
+    complete = not underwriting.missing_facts(case["kind"], values)
+    rating = (
+        underwriting.rate(case["kind"], values, enrichment)
+        if complete
+        else Rating(premium=0, risk_profile="sin calcular")
+    )
     return underwriting.decide(case["kind"], ex, enrichment, rating, t).route
 
 
@@ -99,6 +106,12 @@ async def run_evals(overrides: Overrides | None = None) -> dict[str, Any]:
         }
         total += len(case["expected"]["fields"])
         hits += len(case["expected"]["fields"]) - len(wrong)
+        # Lo que se pediría al bróker (`ask`) y lo que una persona debe mirar antes (`look`).
+        gaps = requests.gaps(ex, requests.critical(case["kind"]))
+        for need, names in gaps.items():
+            if names != (wanted := case["expected"].get(need, [])):
+                wrong[need] = {"expected": wanted, "got": names}
+        needless = sorted(set(gaps["ask"]) - set(case["expected"].get("ask", [])))
         route = decide(case, ex, cfg.thresholds)
         results.append(
             {
@@ -108,18 +121,25 @@ async def run_evals(overrides: Overrides | None = None) -> dict[str, Any]:
                 "got": str(route),
                 "ok": route == case["expected"]["route"] and not wrong,
                 "wrong_fields": wrong,
+                "needless": needless,
             }
         )
     routes = sum(r["expected"] == r["got"] for r in results) / len(results)
     # El fallo más caro: aprobar solo lo que debía ver una persona.
     unsafe = [r["id"] for r in results if r["got"] == "AUTO_APPROVE" and r["expected"] != "AUTO_APPROVE"]
+    # Pedir al bróker algo que ya había enviado.
+    needless_requests = [r["id"] for r in results if r["needless"]]
     fields = hits / total
     return {
         "cases": len(results),
         "field_accuracy": round(fields, 4),
         "route_accuracy": round(routes, 4),
         "unsafe_approvals": unsafe,
-        "passed": fields >= MIN_FIELD_ACCURACY and routes >= MIN_ROUTE_ACCURACY and not unsafe,
+        "needless_requests": needless_requests,
+        "passed": fields >= MIN_FIELD_ACCURACY
+        and routes >= MIN_ROUTE_ACCURACY
+        and not unsafe
+        and not needless_requests,
         "results": results,
     }
 
@@ -135,7 +155,8 @@ def main() -> int:
     print(
         f"\nCampos {report['field_accuracy']:.0%} (mínimo {MIN_FIELD_ACCURACY:.0%}) | "
         f"Decisiones {report['route_accuracy']:.0%} (mínimo {MIN_ROUTE_ACCURACY:.0%}) | "
-        f"Aprobaciones indebidas {len(report['unsafe_approvals'])}"
+        f"Aprobaciones indebidas {len(report['unsafe_approvals'])} | "
+        f"Peticiones innecesarias {len(report['needless_requests'])}"
     )
     print("RESULTADO:", "APTO" if report["passed"] else "BLOQUEADO")
     return 0 if report["passed"] else 1

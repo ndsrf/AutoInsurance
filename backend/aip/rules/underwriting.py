@@ -4,7 +4,7 @@ import math
 from typing import Any
 
 from ..contracts import Decision, Evidence, Extraction, ProductTerms, Rating, Route
-from ..llm.schemas import SPECS
+from ..llm.schemas import SPECS, FieldSpec
 from ..money import euros
 from ..products import INITIAL
 from ..reference import EXCLUDED_ACTIVITIES, EXCLUDED_PROFESSIONS
@@ -22,6 +22,10 @@ RATING_FACTS = {
     ),
     "LIFE": ("edad", "fumador", "imc", "antecedentes", "capital"),
 }
+# Motivos que solo son consecuencia de un dato vacío: dato -> motivo.
+UNKNOWN_ADDRESS = "La API de geolocalización no reconoce la dirección"
+NO_MORTALITY = "Tabla actuarial sin consultar: falta la edad o si fuma"
+FOLLOWS_FROM = {"direccion": UNKNOWN_ADDRESS, "edad": NO_MORTALITY, "fumador": NO_MORTALITY}
 # En un Suplemento de Life la póliza debe traer estos; los demás no cambian la variación.
 POLICY_FACTS = {"PROPERTY": (), "LIFE": ("edad", "fumador")}
 
@@ -110,6 +114,10 @@ def risk_values(ex: Extraction) -> dict[str, Any]:
     return {k: f.value for k, f in ex.fields.items() if f.value is not None}
 
 
+def unverified(spec: FieldSpec, f: Evidence) -> str:
+    return f"{spec.label}: {f.note or 'sin verificar'}"
+
+
 def critical_doubts(kind: str, ex: Extraction, minimum: float) -> list[str]:
     doubts = []
     for spec in SPECS[kind]:
@@ -117,7 +125,7 @@ def critical_doubts(kind: str, ex: Extraction, minimum: float) -> list[str]:
         if not spec.critical or f.confidence >= minimum:
             continue
         if f.value is None or not f.verified:
-            doubts.append(f"{spec.label}: {f.note or 'sin verificar'}")
+            doubts.append(unverified(spec, f))
         else:
             doubts.append(f"{spec.label}: confianza {f.confidence:.0%}, mínimo {minimum:.0%}")
     return doubts
@@ -153,7 +161,7 @@ def decide_property(
     if rating.premium > t["max_premium_auto"]:
         reasons.append(f"Prima por encima del límite automático ({euros(t['max_premium_auto'], 0)})")
     if not geo.get("found"):
-        reasons.append("La API de geolocalización no reconoce la dirección")
+        reasons.append(UNKNOWN_ADDRESS)
     elif "alto" in (geo.get("flood"), geo.get("fire")):
         reasons.append("Riesgo alto de inundación o incendio en la zona")
     if cad.get("found") and risk.get("anio_construccion"):
@@ -187,7 +195,7 @@ def decide_life(ex: Extraction, enrichment: dict[str, Any], rating: Rating, t: d
     if float(risk.get("imc") or 0) >= 30:
         reasons.append("Índice de masa corporal de 30 o más")
     if "actuarial" not in enrichment:
-        reasons.append("Tabla actuarial sin consultar: falta la edad o si fuma")
+        reasons.append(NO_MORTALITY)
     elif not enrichment["actuarial"]["found"]:
         reasons.append("Edad fuera de las tablas actuariales")
     if reasons:

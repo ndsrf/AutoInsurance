@@ -39,6 +39,8 @@ async def compare(active: ProductConfig, draft: ProductTerms, agent: AgentConfig
             continue
         data = SCENARIOS[case["scenario"]].build(random.Random(case["id"])) | case["data"]
         ex, _ = await extract(agent, active.lob, pages_text(GENERATORS[active.lob](data)))
+        if rules.missing_facts(active.lob, rules.risk_values(ex)):
+            continue  # sin todos los datos no hay prima que comparar
         before, premium_before = _assess(active.lob, ex, active.terms, agent.thresholds)
         after, premium_after = _assess(active.lob, ex, draft, agent.thresholds)
         expected = case["expected"]["route"]

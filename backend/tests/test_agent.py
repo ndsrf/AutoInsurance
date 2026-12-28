@@ -156,7 +156,7 @@ def test_quote_is_highlighted():
 
 async def test_golden_dataset_passes_and_blocks_unsafe_thresholds():
     good = await run_evals()
-    assert good["passed"] and good["cases"] == 11
+    assert good["passed"] and good["cases"] == 15
     t = {**CFG.thresholds, "min_confidence": 0.5, "max_sum_auto": 9e6, "max_premium_auto": 9e6}
     bad = await run_evals({"property-uw-agent": (t, CFG.prompt_template)})
     assert not bad["passed"] and bad["unsafe_approvals"] == ["G02", "G11"]
@@ -165,4 +165,4 @@ async def test_golden_dataset_passes_and_blocks_unsafe_thresholds():
 async def test_golden_dataset_blocks_lowering_only_the_confidence():
     t = {**CFG.thresholds, "min_confidence": 0}
     bad = await run_evals({"property-uw-agent": (t, CFG.prompt_template)})
-    assert not bad["passed"] and bad["unsafe_approvals"] == ["G11"]
+    assert not bad["passed"] and bad["unsafe_approvals"] == ["G11", "G15"]

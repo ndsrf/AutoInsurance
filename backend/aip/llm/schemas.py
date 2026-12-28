@@ -13,6 +13,21 @@ HEDGES = re.compile(
     re.IGNORECASE,
 )
 
+# Lo que se escribe en una casilla cuando no se contesta. «Ninguno» sí es una respuesta.
+BLANK = re.compile(
+    r"[\s._\-–—?¿]*"
+    r"|(pendiente( de (contestar|confirmar|respuesta|completar|informar|recibir|aportar|rellenar))?"
+    r"|sin (contestar|respuesta|cumplimentar|rellenar|especificar|confirmar|datos?)"
+    r"|no (consta|contesta|informad[oa]|indicad[oa]|especificad[oa]|disponible|facilitad[oa])"
+    r"|(por|a) (confirmar|completar|determinar)"
+    r"|n\.?\s?/?\s?[acd]\.?)[\s.]*",
+    re.IGNORECASE,
+)
+
+
+def is_blank(raw: str) -> bool:
+    return BLANK.fullmatch(raw) is not None
+
 
 @dataclass(frozen=True)
 class FieldSpec:
@@ -84,6 +99,18 @@ SPECS: dict[str, list[FieldSpec]] = {
         F("ref_banco", "Referencia bancaria", "text", False),
     ],
 }  # fmt: skip
+
+# Cómo se le explica a una persona qué se espera en cada casilla.
+EXPECTED = {
+    "text": "texto",
+    "money": "importe en euros",
+    "int": "número entero",
+    "number": "número",
+    "date": "fecha",
+    "bool": "sí o no",
+    "iban": "IBAN",
+    "nif": "NIF o CIF",
+}
 
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",

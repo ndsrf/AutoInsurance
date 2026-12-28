@@ -4,6 +4,7 @@ import io
 from collections.abc import Callable
 from datetime import date
 from typing import Any
+from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
@@ -30,10 +31,12 @@ def fecha(v: date | str) -> str:
 def _pdf(title: str, d: dict[str, Any], broker: str, pages: list[list[tuple[str, Any]]]) -> bytes:
     """Cada página es una lista de ('h', texto), ('p', texto) o ('kv', (etiqueta, valor)).
 
-    `d["etiquetas"]` cambia el nombre impreso de algunos datos.
+    `d["etiquetas"]` cambia el nombre impreso de algunos datos. `d["impreso"]` cambia lo que se
+    escribe en una casilla: un texto, "" para dejarla vacía o None para quitar el renglón.
     """
     broker = d.get("broker", broker)
     renamed = d.get("etiquetas", {})
+    printed = d.get("impreso", {})
     story: list[Any] = []
     for i, page in enumerate(pages):
         if i:
@@ -50,8 +53,8 @@ def _pdf(title: str, d: dict[str, Any], broker: str, pages: list[list[tuple[str,
                 story.append(Paragraph(content, H2))
             elif tag == "p":
                 story.append(Paragraph(content, BODY))
-            else:
-                story.append(Paragraph(f"<b>{renamed.get(content[0], content[0])}:</b> {content[1]}", BODY))
+            elif (value := printed.get(content[0], content[1])) is not None:
+                story.append(Paragraph(f"<b>{renamed.get(content[0], content[0])}:</b> {value}", BODY))
 
     def footer(canvas, doc):
         canvas.saveState()
@@ -137,6 +140,7 @@ def life_application(d: dict[str, Any]) -> bytes:
                 ("kv", ("Fumador", "Sí" if d["fumador"] else "No")),
                 ("kv", ("Índice de masa corporal", str(d["imc"]).replace(".", ","))),
                 ("kv", ("Antecedentes médicos", d.get("antecedentes", "Ninguno"))),
+                *([("p", d["extra"])] if d.get("extra") else []),
             ],
             [
                 ("h", "3. Capital"),
@@ -203,6 +207,14 @@ def claim_report(d: dict[str, Any]) -> bytes:
             ],
         ],
     )
+
+
+def letter(title: str, text: str) -> bytes:
+    """El texto de un correo como PDF: se guarda, se cita y se enseña igual que un documento."""
+    out = io.BytesIO()
+    paragraphs = [Paragraph(escape(line), BODY) for line in text.splitlines() if line.strip()]
+    SimpleDocTemplate(out, pagesize=A4, title=title, invariant=1).build([Paragraph(title, H1), *paragraphs])
+    return out.getvalue()
 
 
 def premium_receipt(d: dict[str, Any]) -> bytes:

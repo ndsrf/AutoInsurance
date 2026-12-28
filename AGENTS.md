@@ -36,6 +36,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros cola                           # lo que espera a una persona
 ./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter
 ./seguros ver SOL-2026-8800
+./seguros producto ver PROPERTY         # versiones de tarifas, coberturas y Franquicia
 ./seguros versiones                      # versiones de workflow y Expedientes abiertos en cada una
 ```
 
@@ -69,6 +70,9 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   Kill Switch y Clave de idempotencia.
 - **Cambiar el comportamiento de un workflow** es añadir una versión en `backend/aip/workflow_versions.py` y ramificar
   con `self.version`; la rama anterior se queda. Después `make histories` graba la versión nueva ([ADR 005](docs/adr/005-versiones-de-workflow.md)).
+- **Cambiar un precio, una cobertura o la Franquicia** es una Versión de producto nueva, desde `/product` o con
+  `./seguros producto`. La `v1` de `backend/aip/products.py` no se edita ([ADR 006](docs/adr/006-registro-de-producto.md)).
+- **Un dato que falta se pide a una persona.** Ninguna regla lo sustituye por un valor supuesto.
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en
   `backend/`. Una base de datos ya sembrada conserva la versión anterior hasta `make reset` o hasta que se
   promocione un borrador.

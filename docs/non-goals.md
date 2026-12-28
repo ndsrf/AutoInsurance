@@ -15,4 +15,6 @@
 | Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). El Golden Dataset prueba el recorrido PDF, extracción y reglas, no la calidad de un modelo. |
 | Aplicar la lista de herramientas de cada agente | `tool_allowlist` se guarda con la versión, pero ningún componente la comprueba. |
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
+| Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
+| 4 ojos para cambiar una tarifa | Basta una persona de suscripción sénior, y queda en el registro de auditoría. |
 | Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

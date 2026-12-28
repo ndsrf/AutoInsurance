@@ -138,6 +138,22 @@ class AgentVersion(Base):
     approved_at: Mapped[datetime | None]
 
 
+class ProductVersion(Base):
+    __tablename__ = "product_versions"
+    __table_args__ = {"schema": "core"}
+    lob: Mapped[str] = mapped_column(primary_key=True)
+    version: Mapped[str] = mapped_column(primary_key=True)
+    number: Mapped[int]
+    status: Mapped[str]  # draft | active | retired
+    terms: Mapped[dict[str, Any]]
+    notes: Mapped[str] = mapped_column(default="")
+    created_by: Mapped[str]
+    created_at: Mapped[datetime] = created()
+    evaluation: Mapped[dict[str, Any] | None]
+    approved_by: Mapped[str | None]
+    approved_at: Mapped[datetime | None]
+
+
 class KillSwitch(Base):
     __tablename__ = "kill_switches"
     __table_args__ = {"schema": "core"}
@@ -244,6 +260,7 @@ class Policy(Base):
     signed_at: Mapped[datetime | None]
     premium_paid_at: Mapped[datetime | None]
     source_case: Mapped[str | None]
+    product_version: Mapped[str | None]  # nula en las anteriores al Registro de producto
     created_at: Mapped[datetime] = created()
 
 

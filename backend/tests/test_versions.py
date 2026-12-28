@@ -80,14 +80,14 @@ def pinned(harness) -> list[int | None]:
 
 @live
 async def test_new_case_gets_the_current_version(harness):
-    assert workflow_versions.CURRENT == 2
+    assert workflow_versions.CURRENT == 3
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
     case = await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
     await result(case)
     order = await start_payout(harness, payout(480))
     await result(order)
-    assert [await version_of(case), await version_of(order)] == [2, 2]
-    assert pinned(harness) == [2, 2]
+    assert [await version_of(case), await version_of(order)] == [3, 3]
+    assert pinned(harness) == [3, 3]
 
 
 @live
@@ -108,8 +108,8 @@ async def test_version_survives_continue_as_new(harness):
             break
     await status(latest, "IN_TRANSIT")
     assert (await latest.describe()).run_id != case.first_execution_run_id
-    assert await version_of(latest) == 2
-    assert pinned(harness) == [2, 2]
+    assert await version_of(latest) == 3
+    assert pinned(harness) == [3, 3]
     await latest.terminate()
 
 
@@ -133,7 +133,11 @@ def test_open_cases_by_version():
     rows = [(None, "v1", False), (None, "v3", False), (2, "v1", False), (None, "v1", True)]
     versions = [workflow_versions.of_case(*row) for row in rows]
     report = workflow_versions.summary({n: versions.count(n) for n in (1, 2)})
-    assert [(v["version"], v["open_cases"], v["current"]) for v in report] == [(1, 2, False), (2, 1, True)]
+    assert [(v["version"], v["open_cases"], v["current"]) for v in report] == [
+        (1, 2, False),
+        (2, 1, False),
+        (3, 0, True),
+    ]
 
 
 def test_cases_without_workflow_have_no_version():

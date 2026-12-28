@@ -112,6 +112,18 @@ Y las primas: una con descuadre, otra en tránsito y otra cobrada.
 | **Suplemento con mucho aumento**. Compara la póliza vigente con lo pedido. | **Kill Switch**. Con el agente en pausa, el caso llega sin leer y no se aprueba hasta completar los datos. |
 | ![Suma asegurada antes y después, con el cambio de prima](docs/capturas/suplemento-cambios.webp) | ![Expediente en la cola humana porque el agente está en pausa](docs/capturas/kill-switch-cola.webp) |
 
+### Cambiar un precio sin tocar código
+
+**Una tarifa nueva se compara antes de activarla.** Carlos sube la tasa de oficinas y la Franquicia, y ve cuánto cambia cada
+prima y si cambia alguna decisión.
+
+![Borrador v2 de Property: cambios sobre la versión activa y primas antes y después](docs/capturas/producto-tarifas.webp)
+
+**Un dato que falta se pide, no se supone.** La solicitud no dice si la persona fuma: no hay prima ni se puede aprobar hasta
+que Ana lo complete.
+
+![Solicitud de Life sin el dato de fumador, a la espera de una persona y con la aprobación bloqueada](docs/capturas/dato-que-falta.webp)
+
 ### Gobierno y trazabilidad
 
 **Un borrador peligroso no se promociona.** Con la confianza mínima a 0 aprobaría una oficina que debía ver una persona.
@@ -216,6 +228,25 @@ se reparten los Expedientes. `make load` comprueba las tres cosas y sale con 1 s
   pierde y se repite cuando vence el plazo. No se pierde el Expediente.
 - **Es manual y en una sola máquina.** En producción lo habitual sería Kubernetes con KEDA, que añade y quita workers según
   la cola de Temporal. La demo no lo incluye.
+
+## Cambiar tarifas, coberturas y franquicia
+
+Están en el Registro de producto, no en el código. En el portal, entra como Carlos Ruiz y abre **Producto**. Desde la
+terminal:
+
+```bash
+./seguros producto ver PROPERTY
+./seguros producto borrador PROPERTY --actividad oficina=1 --franquicia 200 --motivo "Subida de oficinas"
+./seguros producto evaluar PROPERTY v2       # primas y decisiones, antes y después
+./seguros producto promocionar PROPERTY v2
+```
+
+- Una versión no se edita. Para volver atrás, crea un borrador con los valores anteriores.
+- La evaluación bloquea una tarifa que cambia las decisiones, pero no juzga si el precio es bueno: mira la variación
+  de cada prima antes de promocionar.
+- Cada póliza guarda su versión. Los Expedientes abiertos y los Suplementos de pólizas ya emitidas siguen con la suya.
+
+Se versionan los valores, no la fórmula. Ver [ADR 006](docs/adr/006-registro-de-producto.md).
 
 ## Controles
 

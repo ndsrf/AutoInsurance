@@ -91,10 +91,19 @@ export interface FieldSpec {
   critical: boolean;
 }
 
+export interface Reading {
+  format: "STANDARD" | "CHANGED" | "OTHER" | "SCANNED";
+  name: string | null;
+  differences: string[];
+  ocr_pages: number[];
+  unread_pages: number[];
+}
+
 export interface CaseData {
   shredded?: boolean;
   extraction?: {
     fields: Record<string, Evidence>;
+    reading?: Reading | null;
     summary: string;
     provider: string;
     model: string;

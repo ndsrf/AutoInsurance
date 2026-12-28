@@ -75,7 +75,7 @@ def underwriting() -> str:
     check("Marcada para QA Sampling", c["qa_sampled"])
     cited = [f for f in c["data"]["extraction"]["fields"].values() if f["verified"]]
     check("Cada dato lleva página y cita literal", all(f["page"] and f["quote"] for f in cited), cited)
-    check("PII ocultada al agente", c["data"]["extraction"]["redacted"].get("NIF", 0) >= 1)
+    check("Formato conocido: leído sin llamar al modelo", c["llm_calls"] == [], c["llm_calls"])
     signed_policy = c["policy_id"]
     qa_case = c["id"]
 
@@ -86,6 +86,7 @@ def underwriting() -> str:
 
     c = wait(launch("property_low_confidence", "API_DOC"), "PENDING_REVIEW")
     check("API PDF: confianza baja a cola humana", "confianza 78%" in reasons(c), reasons(c))
+    check("PII ocultada al agente", c["data"]["extraction"]["redacted"].get("NIF", 0) >= 1)
     r = decide("laura.claims", c["id"])
     check("Un rol ajeno no puede decidir", r.status_code == 403, r.text)
     r = decide("ana.underwriter", c["id"], adjusted_premium=15_500)
@@ -126,8 +127,50 @@ def underwriting() -> str:
     return signed_policy
 
 
+def readings() -> None:
+    section("3. Lectura de documentos")
+    c = wait(launch("claim_other_format"), "PENDING_REVIEW")
+    check("Otro formato: leído con IA y a una persona", "no estándar" in reasons(c), reasons(c))
+    check("...con el modelo anotado", len(c["llm_calls"]) == 1, c["llm_calls"])
+    path = f"/readings/{c['id']}/review"
+    r = api("ana.underwriter", "POST", path, json={})
+    check("Un rol ajeno no revisa la lectura", r.status_code == 403, r.text)
+    r = api("laura.claims", "POST", path, json={"wrong": {"importe": "no es un importe"}})
+    check("Una corrección no válida no se anota", r.status_code == 409, r.text)
+    ok(api("laura.claims", "POST", path, json={"wrong": {"importe": "400,00 EUR"}}))
+    c = poll(
+        lambda: (x := case(c["id"]))["data"]["extraction"]["fields"]["importe"]["value"] == 400 and x,
+        "recálculo tras revisar la lectura",
+    )
+    check("Revisar la lectura corrige el Expediente", c["amount"] == 250, c["amount"])
+    r = api("laura.claims", "POST", path, json={})
+    check("Una lectura se revisa una sola vez", r.status_code == 409, r.text)
+    stored = next(x for x in ok(api("laura.claims", "GET", "/readings?limit=500")) if x["id"] == c["id"])
+    check("Se guarda qué campo falló, no su valor", stored["review"]["wrong"] == ["importe"], stored)
+    groups = ok(api("laura.claims", "GET", "/readings/summary"))
+    mine = [g for g in groups if g["broker_id"] == c["broker_id"] and g["format"] == "OTHER"]
+    check("El acierto sale por bróker y formato", mine and mine[0]["accuracy"] < 1, groups)
+    ok(decide("laura.claims", c["id"], "REJECT", justification="Prueba de lectura"))
+
+    c = wait(launch("property_changed"), "PENDING_REVIEW")
+    check(
+        "Formato cambiado: el motivo nombra la etiqueta", "Falta «Suma asegurada»" in reasons(c), reasons(c)
+    )
+    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de lectura"))
+    c = wait(launch("property_scanned"), "PENDING_REVIEW")
+    check("Escaneado: leído con OCR", c["data"]["extraction"]["reading"]["ocr_pages"] == [1, 2, 3, 4])
+    page = api("ana.underwriter", "GET", f"/cases/{c['id']}/pages/4.png?quote=Suma asegurada")
+    check("...y se puede ver la página", page.is_success and page.content[:4] == b"\x89PNG", page.status_code)
+    before = len(ok(api("admin.arch", "GET", "/cases?limit=500")))
+    pdf = api("ana.underwriter", "GET", f"/cases/{c['id']}/document.pdf").content
+    r = ok(api("ana.underwriter", "POST", "/readings/preview", files={"file": ("a.pdf", pdf)}))
+    after = len(ok(api("admin.arch", "GET", "/cases?limit=500")))
+    check("Probar un PDF no abre ningún Expediente", r["kind"] == "PROPERTY" and before == after, r["kind"])
+    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de lectura"))
+
+
 def endorsements() -> None:
-    section("3. Suplementos")
+    section("4. Suplementos")
     c = wait(launch("endorsement_auto"), "PENDING_SIGNATURE")
     end = c["data"]["endorsement_id"]
     check(
@@ -144,7 +187,7 @@ def endorsements() -> None:
 
 
 def claims() -> None:
-    section("4. Siniestros, fraude y pagos")
+    section("5. Siniestros, fraude y pagos")
     c = wait(launch("claim_unsigned"), "REJECTED")
     check("Póliza sin firmar: siniestro detenido", "sin firmar" in reasons(c), reasons(c))
     check("...sin llegar al motor de fraude", "fraud" not in c["data"])
@@ -187,7 +230,7 @@ def claims() -> None:
 
 
 def premiums(policy: str) -> None:
-    section("5. Conciliación de primas")
+    section("6. Conciliación de primas")
     ok(api("ana.underwriter", "POST", f"/sim/sign/{policy}", json={}))
     h = ok(api("admin.arch", "GET", f"/policies/{policy}/history"))
     modes = {s["event"]: s["mode"] for s in h["steps"]}
@@ -218,7 +261,7 @@ def premiums(policy: str) -> None:
 
 
 def kill_switches() -> None:
-    section("6. Kill Switch en tiempo real")
+    section("7. Kill Switch en tiempo real")
     try:
         switch("property-uw-agent", True)
         c = wait(launch("property_auto"), "PENDING_REVIEW")
@@ -241,7 +284,7 @@ def kill_switches() -> None:
 
 
 def security() -> None:
-    section("7. Seguridad y RGPD")
+    section("8. Seguridad y RGPD")
     pdf = b"%PDF-1.4 falso"
     form = {"sender": "ventas@desconocido.example", "message_id": "x", "spf": "pass", "dkim": "pass"}
     r = api("ana.underwriter", "POST", "/ingest/email", data=form, files={"file": ("a.pdf", pdf)})
@@ -290,7 +333,7 @@ def security() -> None:
 
 
 def governance() -> None:
-    section("8. Gobierno IA")
+    section("9. Gobierno IA")
     agent = next(
         a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "property-uw-agent"
     )
@@ -325,7 +368,7 @@ def governance() -> None:
 
 
 def product() -> None:
-    section("9. Registro de producto")
+    section("10. Registro de producto")
     path = "/product/PROPERTY"
 
     def active() -> dict[str, Any]:
@@ -375,6 +418,7 @@ def main() -> int:
     try:
         services()
         policy = underwriting()
+        readings()
         endorsements()
         claims()
         premiums(policy)

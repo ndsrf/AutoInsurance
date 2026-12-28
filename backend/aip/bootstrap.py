@@ -36,7 +36,7 @@ from .db import (
     Session,
     User,
 )
-from .documents.generator import sample_pdf
+from .documents.variants import sample_pdf
 from .reference import BENEFICIARIES, BLOCKED_BROKER, BROKERS, FRAUD_BENEFICIARY, SEED_POLICIES, USERS
 from .samples import SAMPLE_FILES, SCENARIOS
 from .storage import client as minio_client

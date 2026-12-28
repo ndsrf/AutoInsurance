@@ -49,6 +49,14 @@ Prueba: `backend/tests/test_history.py::test_automatic_case_has_no_person`
 
 Prueba: `backend/tests/test_history.py::test_steps_after_a_decision_name_who_decided`
 
+#### Scenario: Lectura revisada
+
+- **GIVEN** un siniestro cuya lectura revisó la tramitadora
+- **WHEN** se consulta su historial
+- **THEN** la revisión figura como paso suyo, con los campos mal leídos
+
+Prueba: `backend/tests/test_history.py::test_reading_review_is_manual`
+
 #### Scenario: Evento nuevo en un workflow
 
 - **GIVEN** un workflow que anota un evento que el historial no conoce

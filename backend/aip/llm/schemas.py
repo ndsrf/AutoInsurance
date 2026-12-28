@@ -7,6 +7,12 @@ from typing import Any
 
 from ..reference import is_nif
 
+# Palabras que hacen dudoso el valor al que acompañan.
+HEDGES = re.compile(
+    r"\b(parcialmente|aprox\w*|sin confirmar|pendiente de|según el cliente|estimad\w+|ilegible)",
+    re.IGNORECASE,
+)
+
 
 @dataclass(frozen=True)
 class FieldSpec:
@@ -116,7 +122,11 @@ def normalize(raw: str, type_: str) -> Any:
         if not m:
             return None
         num = m.group().rstrip(".,")
-        if "," in num:
+        if type_ == "money" and re.fullmatch(r"-?\d{1,3},\d{3}", num):
+            return None  # «1,200»: no se sabe si la coma separa miles o decimales
+        if "," in num and num.rfind(".") > num.rfind(","):
+            num = num.replace(",", "")  # 1,200.50
+        elif "," in num:
             num = num.replace(".", "").replace(",", ".")
         elif re.fullmatch(r"-?\d{1,3}(\.\d{3})+", num):
             num = num.replace(".", "")

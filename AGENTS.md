@@ -30,9 +30,10 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el comando está mal escrito.
 
 ```bash
-./seguros verificar                      # los 17 escenarios contra su estado esperado
+./seguros verificar                      # los 20 escenarios contra su estado esperado
 ./seguros lanzar property_low_confidence # un caso, con motivos, citas y eventos
 ./seguros correo data/samples/06_claim_normal.pdf --de produccion@nortebrokers.example
+./seguros leer data/samples/12_claim_otro_formato.pdf   # qué se entiende de un PDF, sin abrir nada
 ./seguros cola                           # lo que espera a una persona
 ./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter
 ./seguros ver SOL-2026-8800
@@ -74,6 +75,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
 - **Cambiar un precio, una cobertura o la Franquicia** es una Versión de producto nueva, desde `/product` o con
   `./seguros producto`. La `v1` de `backend/aip/products.py` no se edita ([ADR 006](docs/adr/006-registro-de-producto.md)).
 - **Un dato que falta se pide a una persona.** Ninguna regla lo sustituye por un valor supuesto.
+- **Un formato de PDF nuevo** se añade a `backend/aip/documents/formats.py` junto a los que hay, con un caso en
+  `backend/tests/test_reading.py`. Ante cualquier duda devuelve diferencias, nunca un dato probable.
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en
   `backend/`. Una base de datos ya sembrada conserva la versión anterior hasta `make reset` o hasta que se
   promocione un borrador.

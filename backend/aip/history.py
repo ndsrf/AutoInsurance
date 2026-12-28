@@ -25,7 +25,7 @@ class Mode(StrEnum):
 MANUAL = frozenset(
     {
         "HUMAN_APPROVE", "HUMAN_REJECT", "HUMAN_SEND_TO_SIU", "INFO_REQUESTED", "FIELDS_CORRECTED",
-        "QA_AGREE", "QA_DISAGREE",
+        "QA_AGREE", "QA_DISAGREE", "READING_REVIEWED",
     }
 )  # fmt: skip
 AUTOMATIC = frozenset(
@@ -72,6 +72,8 @@ def describe(details: dict[str, Any]) -> str:
         parts.append(f"Banco: {BANK[d['bank']]}")
     if d.get("fields"):
         parts.append(f"Campos: {', '.join(d['fields'])}")
+    if "wrong" in d:
+        parts.append(f"Mal leídos: {', '.join(d['wrong'])}" if d["wrong"] else "Todo bien leído")
     parts += [d[k] for k in ("policy_id", "endorsement_id", "reference", "transfer_id") if d.get(k)]
     if d.get("replayed"):
         parts.append("El banco reconoció el reintento y no volvió a pagar")

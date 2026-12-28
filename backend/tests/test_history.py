@@ -213,3 +213,19 @@ def test_broker_notices_appear_once():
         ("INFO_REQUESTED", "Falta el catastro"),
         ("BROKER_NOTIFIED", "Solicitud SOL-1 aprobada"),
     ]
+
+
+def test_reading_review_is_manual():
+    result = history.timeline(
+        [case("CLM-1", "CLAIM")],
+        [
+            audit(1, "CLM-1", "READING_REVIEWED", actor="laura.claims", wrong=["importe"], corrected=True),
+            audit(2, "CLM-1", "READING_REVIEWED", actor="laura.claims", wrong=[], corrected=False),
+        ],
+        [],
+        visible=OPS,
+    )
+    assert [(s["mode"], s["actor"], s["detail"]) for s in result["steps"][1:]] == [
+        ("MANUAL", "laura.claims", "Mal leídos: importe"),
+        ("MANUAL", "laura.claims", "Todo bien leído"),
+    ]

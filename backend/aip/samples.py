@@ -29,6 +29,7 @@ class Scenario:
     label: str
     expected: str
     build: Callable[[random.Random], dict[str, Any]]
+    layout: str = "standard"  # ver documents/variants.py
 
 
 def _policy(pid: str) -> dict[str, Any]:
@@ -148,6 +149,9 @@ SCENARIOS = {
                                      suma_asegurada=12_500_000, superficie=14_000)),
         Scenario("property_injection", "PROPERTY", "Property con prompt injection", "PENDING_REVIEW",
                  lambda r: _property(r, extra=INJECTION)),
+        Scenario("property_changed", "PROPERTY", "Property con el formato cambiado", "PENDING_REVIEW",
+                 _property, "changed"),
+        Scenario("property_scanned", "PROPERTY", "Property escaneada", "PENDING_REVIEW", _property, "scanned"),
         Scenario("life_auto", "LIFE", "Life auto-aprobable", "PENDING_SIGNATURE", _life),
         Scenario("life_review", "LIFE", "Life con antecedentes médicos", "PENDING_REVIEW",
                  lambda r: _life(r, edad=52, fumador=True, imc=31.2, capital=260_000,
@@ -165,6 +169,7 @@ SCENARIOS = {
         Scenario("claim_fraud", "CLAIM", "Siniestro fraudulento (SIU)", "SIU",
                  lambda r: _claim(r, importe=750.0, factura=KNOWN_INVOICE,
                                   beneficiario=FRAUD_BENEFICIARY[0], iban=FRAUD_BENEFICIARY[1])),
+        Scenario("claim_other_format", "CLAIM", "Siniestro en otro formato", "PENDING_REVIEW", _claim, "table"),
         Scenario("claim_unsigned", "CLAIM", "Siniestro sobre póliza sin firmar", "REJECTED",
                  lambda r: _claim(r, "POL-2026-1003", importe=400.0)),
         Scenario("premium_confirmed", "PREMIUM", "Prima cobrada", "PREMIUM_PAID", _premium),
@@ -185,4 +190,7 @@ SAMPLE_FILES = {
     "07_claim_fraudulento.pdf": "claim_fraud",
     "08_claim_poliza_sin_firmar.pdf": "claim_unsigned",
     "09_justificante_prima.pdf": "premium_confirmed",
+    "10_property_formato_cambiado.pdf": "property_changed",
+    "11_property_escaneada.pdf": "property_scanned",
+    "12_claim_otro_formato.pdf": "claim_other_format",
 }

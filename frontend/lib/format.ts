@@ -69,6 +69,13 @@ export const ROUTE: Record<string, string> = {
   SIU: "SIU",
 };
 
+export const FORMAT: Record<string, [string, Tone]> = {
+  STANDARD: ["Conocido, sin IA", "ok"],
+  CHANGED: ["Ha cambiado", "warn"],
+  OTHER: ["No estándar", "warn"],
+  SCANNED: ["Escaneado", "info"],
+};
+
 export const EVENT: Record<string, string> = {
   CASE_RECEIVED: "Documento recibido del bróker",
   PAYOUT_ORDERED: "Orden de pago creada desde el siniestro",
@@ -108,6 +115,7 @@ export const EVENT: Record<string, string> = {
   BANK_CHECKED: "Banco consultado",
   PREMIUM_POSTED_TO_PAS: "Cobro registrado en el PAS",
   RECONCILIATION_REJECTED: "Conciliación rechazada",
+  READING_REVIEWED: "Lectura revisada",
   QA_AGREE: "QA: conforme",
   QA_DISAGREE: "QA: discrepancia",
   KILL_SWITCH: "Kill Switch",

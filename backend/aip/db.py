@@ -193,6 +193,18 @@ class QaReview(Base):
     at: Mapped[datetime] = created()
 
 
+class ReadingReview(Base):
+    """Lo que una persona dice de la lectura de un PDF. Guarda qué campos fallan, no sus valores."""
+
+    __tablename__ = "reading_reviews"
+    __table_args__ = {"schema": "core"}
+    case_id: Mapped[str] = mapped_column(ForeignKey("core.cases.id"), primary_key=True)
+    wrong: Mapped[list[str]]
+    fields: Mapped[int]  # campos revisados
+    reviewer: Mapped[str]
+    at: Mapped[datetime] = created()
+
+
 class GoldenCandidate(Base):
     """Discrepancias de QA pendientes de incorporar al Golden Dataset."""
 

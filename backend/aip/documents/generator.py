@@ -1,7 +1,6 @@
 """Generador de PDFs de ejemplo. Datos ficticios, maquetación realista."""
 
 import io
-import random
 from collections.abc import Callable
 from datetime import date
 from typing import Any
@@ -13,7 +12,6 @@ from reportlab.lib.units import cm
 from reportlab.platypus import HRFlowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 from ..money import euros
-from ..samples import SAMPLE_FILES, SCENARIOS
 
 INK = HexColor("#1d2b36")
 ACCENT = HexColor("#0f5c63")
@@ -29,8 +27,13 @@ def fecha(v: date | str) -> str:
     return d.strftime("%d/%m/%Y")
 
 
-def _pdf(title: str, broker: str, pages: list[list[tuple[str, Any]]]) -> bytes:
-    """Cada página es una lista de ('h', texto), ('p', texto) o ('kv', (etiqueta, valor))."""
+def _pdf(title: str, d: dict[str, Any], broker: str, pages: list[list[tuple[str, Any]]]) -> bytes:
+    """Cada página es una lista de ('h', texto), ('p', texto) o ('kv', (etiqueta, valor)).
+
+    `d["etiquetas"]` cambia el nombre impreso de algunos datos.
+    """
+    broker = d.get("broker", broker)
+    renamed = d.get("etiquetas", {})
     story: list[Any] = []
     for i, page in enumerate(pages):
         if i:
@@ -48,7 +51,7 @@ def _pdf(title: str, broker: str, pages: list[list[tuple[str, Any]]]) -> bytes:
             elif tag == "p":
                 story.append(Paragraph(content, BODY))
             else:
-                story.append(Paragraph(f"<b>{content[0]}:</b> {content[1]}", BODY))
+                story.append(Paragraph(f"<b>{renamed.get(content[0], content[0])}:</b> {content[1]}", BODY))
 
     def footer(canvas, doc):
         canvas.saveState()
@@ -80,7 +83,8 @@ def property_application(d: dict[str, Any]) -> bytes:
         roof = [("p", d["roof_text"])]
     return _pdf(
         "Solicitud de seguro multirriesgo Property",
-        d.get("broker", "Atlas Correduría"),
+        d,
+        "Atlas Correduría",
         [
             [
                 ("h", "1. Datos del tomador"),
@@ -117,7 +121,8 @@ def property_application(d: dict[str, Any]) -> bytes:
 def life_application(d: dict[str, Any]) -> bytes:
     return _pdf(
         "Solicitud de seguro de Vida",
-        d.get("broker", "Atlas Correduría"),
+        d,
+        "Atlas Correduría",
         [
             [
                 ("h", "1. Datos de la persona asegurada"),
@@ -152,7 +157,8 @@ def endorsement_request(d: dict[str, Any]) -> bytes:
         changes.append(("kv", ("Nueva dirección del riesgo", d["direccion"])))
     return _pdf(
         "Solicitud de suplemento de póliza",
-        d.get("broker", "Norte Brokers"),
+        d,
+        "Norte Brokers",
         [
             [
                 ("h", "1. Póliza afectada"),
@@ -174,7 +180,8 @@ def endorsement_request(d: dict[str, Any]) -> bytes:
 def claim_report(d: dict[str, Any]) -> bytes:
     return _pdf(
         "Parte de siniestro",
-        d.get("broker", "Atlas Correduría"),
+        d,
+        "Atlas Correduría",
         [
             [
                 ("h", "1. Identificación"),
@@ -201,7 +208,8 @@ def claim_report(d: dict[str, Any]) -> bytes:
 def premium_receipt(d: dict[str, Any]) -> bytes:
     return _pdf(
         "Justificante de transferencia de prima",
-        d.get("broker", "Mediación Sur"),
+        d,
+        "Mediación Sur",
         [
             [
                 ("h", "Orden de transferencia"),
@@ -223,9 +231,3 @@ GENERATORS: dict[str, Callable[[dict[str, Any]], bytes]] = {
     "CLAIM": claim_report,
     "PREMIUM": premium_receipt,
 }
-
-
-def sample_pdf(name: str) -> bytes:
-    """PDF de `data/samples`: el nombre es la semilla, así que siempre lleva los mismos datos."""
-    scenario = SCENARIOS[SAMPLE_FILES[name]]
-    return GENERATORS[scenario.kind](scenario.build(random.Random(name)))

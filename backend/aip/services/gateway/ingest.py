@@ -13,7 +13,8 @@ from sqlalchemy import select
 from ... import config
 from ...contracts import CaseInput, Channel, DocumentRef, Identity, Kind, PremiumInput, Role
 from ...db import Broker, Case, CaseSequence, IngestKey, Policy, Session, idempotent
-from ...documents.reader import InvalidDocument, inspect, pages_text
+from ...documents.classify import classify
+from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.schemas import SPECS
 from ...security.identity import STAFF, require
 from ...storage import store_document
@@ -35,28 +36,14 @@ WORKFLOW = {
     Kind.CLAIM: ("ClaimsProcessingWorkflow", config.NS_CLAIMS),
     Kind.PREMIUM: ("PremiumReconciliationWorkflow", config.NS_FINANCE),
 }
-# El orden importa: un suplemento o un justificante también mencionan la póliza.
-KEYWORDS = [
-    (Kind.PREMIUM, r"justificante de transferencia|bordereau"),
-    (Kind.CLAIM, r"parte de siniestro|declaración de siniestro"),
-    (Kind.ENDORSEMENT, r"suplemento"),
-    (Kind.LIFE, r"seguro de vida"),
-    (Kind.PROPERTY, r"multirriesgo|property"),
-]
 
 # Un envío con clave retiene una conexión y necesita otra para abrir el expediente. Sin este
 # límite, muchos envíos a la vez agotan el pool y se esperan unos a otros.
 KEYED = asyncio.Semaphore(max(1, config.DB_POOL_SIZE // 2))
 
+CLASSIFY_OCR_PAGES = 2
+
 broker_or_staff = require(Role.BROKER, *STAFF)
-
-
-def classify(pages: list[str]) -> Kind:
-    head = " ".join(pages[0].split()).lower()[:600]
-    for kind, pattern in KEYWORDS:
-        if re.search(pattern, head):
-            return kind
-    raise HTTPException(422, "No se reconoce el tipo de documento")
 
 
 async def _broker(broker_id: str) -> Broker:
@@ -145,8 +132,11 @@ async def submit(
             count = inspect(data)
         except InvalidDocument as e:
             raise HTTPException(422, str(e)) from e
-        pages = pages_text(data)
-        kind, text = classify(pages), " ".join(pages)
+        # Basta con las primeras páginas escaneadas: la lectura completa la hace el worker.
+        pages = [p.text for p in await asyncio.to_thread(read_pages, data, CLASSIFY_OCR_PAGES)]
+        kind, text = kind or classify(pages), " ".join(pages)
+        if kind not in SPECS:
+            raise HTTPException(422, "No se reconoce el tipo de documento. Indícalo al enviarlo por la API")
         document = (filename, data, count)
     assert kind
 
@@ -188,12 +178,14 @@ Key = Annotated[str | None, Header(alias="Idempotency-Key", max_length=200)]
 async def documents(
     file: Annotated[UploadFile, File()],
     broker_id: Annotated[str | None, Form()] = None,
+    kind: Annotated[Kind | None, Form()] = None,
     force_qa: Annotated[bool, Form()] = False,
     key: Key = None,
     ident: Identity = Depends(broker_or_staff),
 ) -> dict[str, Any]:
-    """API de documentos no estructurados."""
+    """API de documentos no estructurados. `kind` solo hace falta si el tipo no se reconoce."""
     return await submit(
+        kind=kind,
         channel=Channel.API_DOC,
         broker_id=_acting_broker(ident, broker_id),
         data=await file.read(),

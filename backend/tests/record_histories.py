@@ -1,0 +1,215 @@
+"""Graba historiales reales de cada workflow para repetirlos en `test_versions.py`.
+
+    make histories        # escribe tests/histories/vN, la versión actual
+
+Los datos son ficticios y el cifrado usa una clave de prueba fija, escrita aquí a propósito.
+Un historial grabado no se regenera: representa ejecuciones que ya existen, y por eso la
+carpeta de una versión ya grabada no se sobrescribe.
+"""
+
+import asyncio
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+from conftest import ANA, DAVID, Harness, World, case_input, running
+from temporalio.testing import WorkflowEnvironment
+from test_workflows import APPROVE, payout, premium, result, reviewing, scenario, start_payout, status
+
+from aip.contracts import DocumentRef
+from aip.temporal import SEARCH_ATTRIBUTES
+from aip.workflow_versions import CURRENT
+
+TEST_KEY = b"aip-clave-fija-solo-para-pruebas"
+
+
+class FixedKeys:
+    """La misma clave de prueba para todos, para poder leer lo grabado."""
+
+    async def get(self, key_id: str, create: bool) -> bytes:
+        return TEST_KEY
+
+
+def fresh_world() -> World:
+    world = World()
+    world.keys = FixedKeys()
+    return world
+
+
+async def start_case(h: Harness, workflow: str, kind: str, prefix: str, name: str, **kw: Any) -> Any:
+    inp = case_input(kind, prefix, scenario(name), **kw)
+    return await h.start(workflow, inp, inp.case_id)
+
+
+async def start_premium(h: Harness) -> Any:
+    inp = premium()
+    return await h.start("PremiumReconciliationWorkflow", inp, inp.case_id)
+
+
+# Cada función deja un Expediente en la situación que nombra y devuelve su handle.
+async def property_auto(h):
+    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_auto")
+    await result(handle)
+    return handle
+
+
+async def property_one_signature_open(h):
+    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
+    await reviewing(h, handle)
+    await h.update(handle, ANA, "submit_decision", APPROVE)
+    return handle
+
+
+async def property_corrected(h):
+    """Fallo del agente, datos a mano y aprobación."""
+    inp = case_input("PROPERTY", "SOL", {})
+    inp.structured = None
+    inp.document = DocumentRef(uri="s3://pruebas/a.pdf", sha256="0", filename="a.pdf")
+    handle = await h.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    await reviewing(h, handle)
+    manual = {k: str(v) for k, v in scenario("property_auto").items()}
+    await h.update(handle, ANA, "correct_fields", manual)
+    while "FIELDS_CORRECTED" not in h.world.events():
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.5)
+    await h.update(handle, ANA, "submit_decision", APPROVE)
+    await result(handle)
+    return handle
+
+
+async def life_auto(h):
+    handle = await start_case(h, "LifeUnderwritingWorkflow", "LIFE", "SOL", "life_auto")
+    await result(handle)
+    return handle
+
+
+async def life_sla_breached_open(h):
+    handle = await start_case(h, "LifeUnderwritingWorkflow", "LIFE", "SOL", "life_review", sla_seconds=1)
+    await reviewing(h, handle)
+    while "SLA_BREACHED" not in h.world.events():
+        await asyncio.sleep(0.05)
+    return handle
+
+
+async def endorsement_auto(h):
+    handle = await start_case(h, "EndorsementWorkflow", "ENDORSEMENT", "SUP", "endorsement_auto")
+    await result(handle)
+    return handle
+
+
+async def endorsement_review_open(h):
+    handle = await start_case(h, "EndorsementWorkflow", "ENDORSEMENT", "SUP", "endorsement_review")
+    await reviewing(h, handle)
+    return handle
+
+
+async def claim_paid(h):
+    handle = await start_case(h, "ClaimsProcessingWorkflow", "CLAIM", "CLM", "claim_normal")
+    await result(handle)
+    return handle
+
+
+async def claim_review_open(h):
+    handle = await start_case(h, "ClaimsProcessingWorkflow", "CLAIM", "CLM", "claim_review")
+    await reviewing(h, handle)
+    return handle
+
+
+async def payout_auto(h):
+    handle = await start_payout(h, payout(480))
+    await result(handle)
+    return handle
+
+
+async def payout_one_signature_open(h):
+    handle = await start_payout(h, payout(2450))
+    await reviewing(h, handle)
+    await h.update(handle, DAVID, "submit_decision", APPROVE)
+    return handle
+
+
+async def premium_paid_after_signal(h):
+    h.world.thresholds["premium-recon-agent"] = {"poll_seconds": 3600}
+    h.world.incoming = [{"status": "IN_TRANSIT", "amount": 3200.0}, {"status": "CONFIRMED", "amount": 3200.0}]
+    handle = await start_premium(h)
+    await status(handle, "IN_TRANSIT")
+    await handle.signal("bank_movement")
+    await result(handle)
+    return handle
+
+
+async def premium_funds_open(h):
+    h.world.thresholds["premium-recon-agent"] = {"poll_seconds": 3600}
+    h.world.incoming = [{"status": "IN_TRANSIT", "amount": 3200.0}]
+    handle = await start_premium(h)
+    await status(handle, "IN_TRANSIT")
+    return handle
+
+
+async def premium_mismatch_open(h):
+    h.world.incoming = [{"status": "CONFIRMED", "amount": 3050.0}]
+    handle = await start_premium(h)
+    await reviewing(h, handle)
+    return handle
+
+
+SITUATIONS = [
+    property_auto,
+    property_one_signature_open,
+    property_corrected,
+    life_auto,
+    life_sla_breached_open,
+    endorsement_auto,
+    endorsement_review_open,
+    claim_paid,
+    claim_review_open,
+    payout_auto,
+    payout_one_signature_open,
+    premium_paid_after_signal,
+    premium_funds_open,
+    premium_mismatch_open,
+]
+
+
+def save(folder: Path, name: str, history: Any) -> None:
+    body = {"workflowId": history.workflow_id, "history": json.loads(history.to_json())}
+    (folder / f"{name}.json").write_text(json.dumps(body, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"{name}: {len(history.events)} eventos")
+
+
+async def main(folder: Path) -> None:
+    folder.mkdir(parents=True)  # falla si ya existe: no se pisa lo grabado
+    env = await WorkflowEnvironment.start_local(
+        dev_server_existing_path=os.environ.get("TEMPORAL_CLI") or shutil.which("temporal"),
+        search_attributes=SEARCH_ATTRIBUTES,
+        # Temporal sugiere Continue-As-New enseguida, sin grabar cientos de consultas al banco.
+        dev_server_extra_args=["--dynamic-config-value", "limit.historyCount.suggestContinueAsNew=30"],
+    )
+    async with env:
+        for situation in SITUATIONS:
+            async with running(env, fresh_world(), identity="grabador") as h:
+                handle = await situation(h)
+                await asyncio.sleep(0.5)  # que se cierre la última tarea del workflow
+                save(folder, situation.__name__, await handle.fetch_history())
+        async with running(env, fresh_world(), identity="grabador") as h:
+            # Las dos mitades de un Continue-As-New: la que termina y la que sigue abierta.
+            h.world.thresholds["premium-recon-agent"] = {"poll_seconds": 3600}
+            h.world.incoming = [{"status": "IN_TRANSIT", "amount": 3200.0}]
+            handle = await start_premium(h)
+            await status(handle, "IN_TRANSIT")
+            first = h.client.get_workflow_handle(handle.id, run_id=handle.first_execution_run_id)
+            await handle.signal("bank_movement")
+            latest = h.client.get_workflow_handle(handle.id)
+            while (await latest.describe()).run_id == handle.first_execution_run_id:
+                await asyncio.sleep(0.05)
+            await status(latest, "IN_TRANSIT")  # ya espera de nuevo los fondos
+            await asyncio.sleep(0.5)
+            save(folder, "premium_continued", await first.fetch_history())
+            save(folder, "premium_continuation_open", await latest.fetch_history())
+
+
+if __name__ == "__main__":
+    asyncio.run(main(Path(sys.argv[1]) / f"v{CURRENT}"))

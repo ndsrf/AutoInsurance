@@ -5,9 +5,9 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from ... import config
+from ... import config, workflow_versions
 from ...contracts import DocumentRef, Identity, ReviewAck, ReviewRequest
 from ...db import AuditEvent, Case, LlmCall, Notification, dump
 from ...documents.reader import InvalidDocument, render_page
@@ -112,6 +112,21 @@ async def correct(case_id: str, body: Corrections, s: Db, ident: Identity = Depe
     case = check_visible(await s.get(Case, case_id), ident)
     await workflow_update(case, "correct_fields", body.fields)
     return {"status": "recalculando"}
+
+
+@router.get("/workflows/versions")
+async def versions(s: Db, _: Identity = Depends(staff)) -> list[dict[str, Any]]:
+    """Recuento global: sirve para saber cuándo se puede retirar una versión."""
+    rows = await s.execute(
+        select(Case.workflow_version, func.count())
+        .where(Case.closed_at.is_(None), Case.seeded.is_(False), Case.config_version.is_not(None))
+        .group_by(Case.workflow_version)
+    )
+    counts: dict[int, int] = {}
+    for recorded, total in rows:
+        number = workflow_versions.of_case(recorded, "fijada", seeded=False)
+        counts[number] = counts.get(number, 0) + total
+    return workflow_versions.summary(counts)
 
 
 @router.get("/pas/policies")

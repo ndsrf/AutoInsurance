@@ -73,6 +73,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros lanzar property_low_confidence --canal SFTP
 ./seguros cola
 ./seguros ver SOL-2026-8800
+./seguros versiones      # qué versiones de workflow quedan con Expedientes abiertos
 
 # Hacer de persona, de firmante y de banco
 ./seguros corregir SOL-2026-8800 cubierta=Hormigón
@@ -110,6 +111,12 @@ El proyecto sigue los principios de [CalculatorApp](https://github.com/ndsrf/Cal
 especificación en [openspec/specs](openspec/specs/) y cada escenario cita la prueba que lo demuestra. Para un cambio
 nuevo, pide a tu agente que use la skill `grill-with-docs`: te entrevista, anota las respuestas en el glosario y las
 decisiones, y deja una propuesta en `openspec/changes/`. El proceso completo está en [AGENTS.md](AGENTS.md).
+
+## Cambiar un workflow con Expedientes abiertos
+
+Cada Expediente conserva la versión de workflow con la que arrancó, así que `make up` actualiza una instalación sin
+perder los que esperan a una persona o a unos fondos. No se puede volver a una imagen anterior a una versión mientras
+queden Expedientes de esa versión abiertos. Ver [ADR 005](docs/adr/005-versiones-de-workflow.md).
 
 ## Usar un modelo real
 

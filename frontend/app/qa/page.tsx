@@ -153,7 +153,14 @@ function Inspection() {
                     {eur(c.premium)}
                     <span className="block text-xs text-muted">Suma: {eur(c.amount)}</span>
                   </Cell>
-                  <Cell>{c.config_version ?? "–"}</Cell>
+                  <Cell>
+                    {c.config_version ?? "–"}
+                    {c.workflow_version && (
+                      <span className="block text-xs whitespace-nowrap text-muted">
+                        Workflow {c.workflow_version}
+                      </span>
+                    )}
+                  </Cell>
                   <Cell>
                     {!c.qa ? (
                       <Badge tone="warn">Pendiente</Badge>

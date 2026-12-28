@@ -50,6 +50,7 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "titulo": c["title"],
         "estado": c["status"],
         "ruta": c["route"],
+        "version_workflow": c["workflow_version"],
         "motivos": decision.get("reasons", []),
         "canal": c["channel"],
         "broker": c["broker_id"],
@@ -115,6 +116,18 @@ def cmd_correo(args: argparse.Namespace) -> Any:
 
 def cmd_ver(args: argparse.Namespace) -> Any:
     return evidence(case(args.expediente))
+
+
+def cmd_versiones(args: argparse.Namespace) -> Any:
+    return [
+        {
+            "version": v["version"],
+            "cambio": v["change"],
+            "actual": v["current"],
+            "expedientes_abiertos": v["open_cases"],
+        }
+        for v in ok(api("admin.arch", "GET", "/workflows/versions"))
+    ]
 
 
 def cmd_cola(args: argparse.Namespace) -> Any:
@@ -255,6 +268,7 @@ def parser() -> argparse.ArgumentParser:
     s = add("ver", cmd_ver, "Estado, motivos, citas y eventos de un expediente")
     s.add_argument("expediente")
     add("cola", cmd_cola, "Expedientes que esperan a una persona")
+    add("versiones", cmd_versiones, "Versiones de workflow y Expedientes abiertos en cada una")
     s = add("decidir", cmd_decidir, "Toma la decisión de una persona")
     s.add_argument("expediente")
     s.add_argument("accion", choices=ACTIONS)

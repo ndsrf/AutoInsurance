@@ -79,6 +79,7 @@ class Case(Base):
     amount: Mapped[Decimal | None]
     premium: Mapped[Decimal | None]
     config_version: Mapped[str | None]
+    workflow_version: Mapped[int | None]  # ver `workflow_versions.of_case`
     qa_sampled: Mapped[bool] = mapped_column(default=False)
     document: Mapped[dict[str, Any] | None]
     data: Mapped[dict[str, Any]] = mapped_column(default=dict)

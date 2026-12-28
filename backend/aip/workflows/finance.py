@@ -212,6 +212,7 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
                         update={
                             "document": None,
                             "structured": {k: f.value for k, f in self.ex.fields.items()},
+                            "version": self.version,
                             "polls": polls,
                             "waited_seconds": waited,
                         }
@@ -222,7 +223,7 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
     @workflow.run
     async def run(self, inp: PremiumInput) -> CaseResult:
         self.inp = inp
-        await self.begin(inp.case_id, inp.kind, inp.broker_id, inp.channel)
+        await self.begin(inp.case_id, inp.kind, inp.broker_id, inp.channel, inp.version)
         problem = await self.extract()
         await self.assess()
         if problem:

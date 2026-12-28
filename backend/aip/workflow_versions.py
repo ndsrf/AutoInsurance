@@ -1,0 +1,44 @@
+"""Versiones del código de workflow que admite esta imagen (ADR 005).
+
+Cambiar el comportamiento de un workflow es añadir una versión al final. El código decide
+con `self.version`; la anterior se conserva mientras le queden Expedientes abiertos.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Version:
+    number: int
+    patch: str | None  # marca de `workflow.patched`; la 1 no tiene
+    change: str
+
+
+VERSIONS = (
+    Version(1, None, "Comportamiento anterior a las versiones"),
+    Version(2, "workflow-v2", "Search attribute WorkflowVersion y versión anotada en el Expediente"),
+)
+CURRENT = VERSIONS[-1].number
+
+
+def of_case(recorded: int | None, config_version: str | None, seeded: bool) -> int | None:
+    """Versión de un Expediente a partir de la proyección; None si no tiene workflow.
+
+    La versión 1 no anota nada: se reconoce porque su workflow ya fijó la configuración.
+    """
+    if seeded:
+        return None
+    return recorded or (1 if config_version else None)
+
+
+def summary(open_cases: dict[int, int]) -> list[dict]:
+    """Cada versión con lo que cambió y cuántos Expedientes abiertos le quedan."""
+    return [
+        {
+            "version": v.number,
+            "change": v.change,
+            "current": v.number == CURRENT,
+            "open_cases": open_cases.get(v.number, 0),
+        }
+        for v in VERSIONS
+    ]

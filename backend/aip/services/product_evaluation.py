@@ -1,25 +1,27 @@
 """Compara un borrador de producto con el activo sobre los casos del Golden Dataset de su ramo."""
 
 import json
-import random
+from collections.abc import Sequence
 from typing import Any
 
 from ..contracts import AgentConfig, Extraction, ProductConfig, ProductTerms, Route
-from ..documents.generator import GENERATORS
-from ..documents.reader import pages_text
-from ..evals.runner import DATASET, MIN_ROUTE_ACCURACY
+from ..evals.runner import DATASET, MIN_ROUTE_ACCURACY, pages_of
 from ..llm.client import extract
 from ..rules import underwriting as rules
-from ..samples import SCENARIOS
 from . import evaluation
 
 
-def _assess(kind: str, ex: Extraction, terms: ProductTerms, t: dict[str, float]) -> tuple[str, float]:
+def _assess(
+    case: dict[str, Any], ex: Extraction, terms: ProductTerms, t: dict[str, float]
+) -> tuple[str, float]:
+    kind = case["kind"]
     risk = rules.risk_values(ex)
     if kind == "LIFE":
         enrichment = {
             "actuarial": evaluation.mortality(int(risk.get("edad") or 0), bool(risk.get("fumador")))
         }
+    elif "enrichment" in case:
+        enrichment = case["enrichment"]
     else:
         address = str(risk.get("direccion") or "")
         enrichment = {
@@ -31,16 +33,16 @@ def _assess(kind: str, ex: Extraction, terms: ProductTerms, t: dict[str, float])
     return str(rules.decide(kind, ex, enrichment, rating, t).route), rating.premium
 
 
-async def compare(active: ProductConfig, draft: ProductTerms, agent: AgentConfig) -> dict[str, Any]:
+async def compare(
+    active: ProductConfig, draft: ProductTerms, agent: AgentConfig, saved: Sequence[dict[str, Any]] = ()
+) -> dict[str, Any]:
     """Decide con los umbrales y el prompt activos del agente: solo cambia el producto."""
     cases = []
-    for case in json.loads(DATASET.read_text(encoding="utf-8")):
-        if case["kind"] != active.lob:
-            continue
-        data = SCENARIOS[case["scenario"]].build(random.Random(case["id"])) | case["data"]
-        ex, _ = await extract(agent, active.lob, pages_text(GENERATORS[active.lob](data)))
-        before, premium_before = _assess(active.lob, ex, active.terms, agent.thresholds)
-        after, premium_after = _assess(active.lob, ex, draft, agent.thresholds)
+    source = [c for c in json.loads(DATASET.read_text(encoding="utf-8")) if c["kind"] == active.lob]
+    for case in [*source, *saved]:
+        ex, _ = await extract(agent, active.lob, pages_of(case))
+        before, premium_before = _assess(case, ex, active.terms, agent.thresholds)
+        after, premium_after = _assess(case, ex, draft, agent.thresholds)
         expected = case["expected"]["route"]
         cases.append(
             {
@@ -55,14 +57,17 @@ async def compare(active: ProductConfig, draft: ProductTerms, agent: AgentConfig
             }
         )
     accuracy = sum(c["ok"] for c in cases) / len(cases)
+    # Igual que en los agentes: los casos guardados no diluyen un fallo de los del código.
+    alone = sum(c["ok"] for c in cases[: len(source)]) / len(source)
     unsafe = [
         c["id"] for c in cases if c["after"] == Route.AUTO_APPROVE and c["expected"] != Route.AUTO_APPROVE
     ]
     return {
         "compared_with": active.version,
+        "saved": [c["id"] for c in saved],
         "route_accuracy": round(accuracy, 4),
         "unsafe_approvals": unsafe,
-        "passed": accuracy >= MIN_ROUTE_ACCURACY and not unsafe,
+        "passed": min(accuracy, alone) >= MIN_ROUTE_ACCURACY and not unsafe,
         "cases": cases,
     }
 

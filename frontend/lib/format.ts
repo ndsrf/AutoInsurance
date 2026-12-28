@@ -118,6 +118,8 @@ export const EVENT: Record<string, string> = {
   READING_REVIEWED: "Lectura revisada",
   QA_AGREE: "QA: conforme",
   QA_DISAGREE: "QA: discrepancia",
+  GOLDEN_CASE_SAVED: "Guardado como caso del Golden Dataset",
+  GOLDEN_CASE_WITHDRAWN: "Caso del Golden Dataset retirado",
   KILL_SWITCH: "Kill Switch",
   CONFIG_DRAFT: "Borrador creado",
   CONFIG_EVALUATED: "Borrador evaluado",

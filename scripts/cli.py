@@ -382,6 +382,46 @@ def cmd_cosechar(args: argparse.Namespace) -> Any:
     }
 
 
+def cmd_guardar_caso(args: argparse.Namespace) -> Any:
+    """Sin `--visto` solo enseña el texto anonimizado. Guardar exige la huella de lo revisado."""
+    c = case(args.expediente)
+    read = (c["data"].get("extraction") or {}).get("fields", {})
+    known = {s["name"]: read.get(s["name"], {}).get("value") for s in c["field_specs"] if s["critical"]}
+    values = {k: _typed(v) for k, v in known.items() if v is not None}
+    values |= dict(f.split("=", 1) for f in args.campo)
+    body = {"title": args.titulo, "route": args.decision, "fields": values, "hide": args.ocultar}
+    path = f"/qa/cases/{args.expediente}/golden"
+    if args.visto:
+        row = ok(api(OWNER, "POST", path, json=body | {"seen": args.visto}))
+        return {"id": row["id"], "titulo": row["title"], "esperado": row["expected"]}
+    shown = ok(api(OWNER, "POST", f"{path}/preview", json=body))
+    return {
+        "titulo": shown["case"]["title"],
+        "paginas": shown["case"]["pages"],
+        "esperado": shown["case"]["expected"],
+        "palabras_dudosas": shown["doubts"],
+        "avisos": shown["warnings"],
+        "la_version_activa_acierta": shown["today"]["ok"],
+        "campos_mal_leidos_hoy": shown["today"]["wrong_fields"],
+        "decision_de_hoy": shown["today"]["got"],
+        "visto": shown["seen"],
+    }
+
+
+def _typed(value: Any) -> str:
+    if isinstance(value, bool):
+        return "Sí" if value else "No"
+    return str(value).replace(".", ",") if isinstance(value, float) else str(value)
+
+
+def cmd_casos_guardados(args: argparse.Namespace) -> Any:
+    return ok(api("admin.arch", "GET", "/qa/golden-cases"))
+
+
+def cmd_retirar_caso(args: argparse.Namespace) -> Any:
+    return ok(api(OWNER, "POST", f"/qa/golden-cases/{args.caso}/withdraw", json={"reason": args.motivo}))
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="./seguros", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -465,13 +505,30 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--espera", type=float, default=30, metavar="SEGUNDOS")
     s = add("cosechar", cmd_cosechar, "Borrador de caso de regresión a partir de una discrepancia de QA")
     s.add_argument("expediente")
+    s = add("guardar-caso", cmd_guardar_caso, "Guarda un expediente, anonimizado, en el Golden Dataset")
+    s.add_argument("expediente")
+    s.add_argument("--titulo", required=True, help="qué tiene de raro")
+    s.add_argument("--decision", required=True, choices=["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"])
+    s.add_argument(
+        "--campo", nargs="+", default=[], metavar="campo=valor", help="valor correcto; vacío, no se comprueba"
+    )
+    s.add_argument(
+        "--ocultar", nargs="+", default=[], metavar="TEXTO", help="lo que todavía identifica a alguien"
+    )
+    s.add_argument(
+        "--visto", metavar="HUELLA", help="la que devuelve la vista previa; sin ella no se guarda nada"
+    )
+    add("casos-guardados", cmd_casos_guardados, "Casos guardados desde expedientes en el Golden Dataset")
+    s = add("retirar-caso", cmd_retirar_caso, "Borra un caso guardado")
+    s.add_argument("caso", metavar="S1")
+    s.add_argument("--motivo", required=True)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     p = parser()
     args = p.parse_args(argv)
-    if args.comando == "corregir" and any("=" not in f for f in args.campo):
+    if args.comando in ("corregir", "guardar-caso") and any("=" not in f for f in args.campo):
         p.error("cada corrección se escribe como campo=valor")
     if args.comando == "producto" and (args.operacion in ("evaluar", "promocionar")) != bool(args.version):
         p.error("evaluar y promocionar necesitan una versión; ver y borrador no llevan ninguna")

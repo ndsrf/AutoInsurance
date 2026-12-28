@@ -63,6 +63,8 @@ Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de br
    marca lo que esté mal y guarda. En «Probar un PDF» puedes subir uno tuyo sin crear ningún expediente.
 11. **Qué ha pasado.** En **Pólizas**, elige una póliza: verás en orden todos sus pasos y si cada uno fue automático, de una
     persona o de un tercero. La misma lista aparece al abrir un siniestro, un pago o cualquier expediente.
+12. **Un caso raro.** Con Carlos Ruiz, abre un expediente de Property o Life y pulsa **Guardar en el Golden Dataset**. Di qué
+    decisión debería salir, lee cómo queda sin datos personales y guárdalo. Está en **Inspección aleatoria**, y desde ahí se retira.
 
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
 
@@ -116,6 +118,13 @@ Y las primas: una con descuadre, otra en tránsito y otra cobrada.
 | ![Decisión con dos firmas: Ana García ha firmado y falta Carlos Ruiz](docs/capturas/suscripcion-4-ojos.webp) | ![Pago con dos firmas: David Soler ha firmado y falta Elena Prat](docs/capturas/pago-4-ojos.webp) |
 | **Suplemento con mucho aumento**. Compara la póliza vigente con lo pedido. | **Kill Switch**. Con el agente en pausa, el caso llega sin leer y no se aprueba hasta completar los datos. |
 | ![Suma asegurada antes y después, con el cambio de prima](docs/capturas/suplemento-cambios.webp) | ![Expediente en la cola humana porque el agente está en pausa](docs/capturas/kill-switch-cola.webp) |
+
+### Aprender de un caso raro
+
+**Carlos guarda un expediente como caso de prueba.** Ve el texto ya anonimizado, oculta lo que falte y sabe si la versión
+activa lo acierta. Desde entonces, las versiones nuevas del agente y las tarifas del ramo se evalúan también con él.
+
+<img src="docs/capturas/golden-guardar.webp" alt="Formulario para guardar un caso, con el texto anonimizado y el aviso de que la versión activa lo falla" width="400">
 
 ### Cambiar un precio sin tocar código
 

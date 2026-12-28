@@ -68,7 +68,7 @@ async def get_case(case_id: str, s: Db, ident: Identity = Depends(staff)) -> dic
     return out
 
 
-async def _document(case: Case) -> bytes:
+async def document_of(case: Case) -> bytes:
     if not case.document:
         raise HTTPException(404, "Este expediente no tiene documento")
     try:
@@ -79,7 +79,7 @@ async def _document(case: Case) -> bytes:
 
 @router.get("/cases/{case_id}/document.pdf")
 async def document(case_id: str, s: Db, ident: Identity = Depends(staff)) -> Response:
-    data = await _document(check_visible(await s.get(Case, case_id), ident))
+    data = await document_of(check_visible(await s.get(Case, case_id), ident))
     return Response(data, media_type="application/pdf")
 
 
@@ -88,7 +88,7 @@ async def page(
     case_id: str, number: int, s: Db, quote: str | None = None, ident: Identity = Depends(staff)
 ) -> Response:
     """Página renderizada con la cita del agente resaltada."""
-    data = await _document(check_visible(await s.get(Case, case_id), ident))
+    data = await document_of(check_visible(await s.get(Case, case_id), ident))
     try:
         png = await asyncio.to_thread(render_page, data, number, quote)
     except InvalidDocument as e:

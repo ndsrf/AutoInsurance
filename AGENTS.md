@@ -39,6 +39,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros ver SOL-2026-8800
 ./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
 ./seguros producto ver PROPERTY         # versiones de tarifas, coberturas y Franquicia
+./seguros guardar-caso SOL-2026-8800 --titulo "Cubierta dudosa" --decision HUMAN_REVIEW  # vista previa anonimizada
 ./seguros versiones                      # versiones de workflow y Expedientes abiertos en cada una
 ```
 
@@ -82,6 +83,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   promocione un borrador.
 - **Una discrepancia de QA se convierte en prueba.** `./seguros cosechar <expediente>` escribe el borrador del
   caso, sin datos personales. Una persona confirma el resultado esperado y lo añade al Golden Dataset.
+- **Un caso guardado lo revisa una persona.** `./seguros guardar-caso` sin `--visto` solo enseña el texto anonimizado. Un
+  agente no pasa la huella por su cuenta: la da quien ha leído el texto.
 
 ## 6. No rebajes los controles
 

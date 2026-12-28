@@ -15,6 +15,17 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 
 `backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. Nombres, direcciones, edad y antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`.
 
+## Casos guardados en el Golden Dataset
+
+- `backend/aip/documents/anonymize.py` sustituye nombres, NIF, direcciones, contactos, cuentas y referencias por datos
+  ficticios, también en el título y en los datos esperados. De las fechas queda el año. El PDF y las citas no se guardan.
+- Un nombre al principio de una frase o escrito en minúsculas se le puede escapar. Por eso suscripción sénior lee el texto, y
+  el servidor solo guarda el que enseñó.
+- Se conservan los datos que usan las reglas: edad, profesión, IMC, antecedentes, capital, actividad y año del edificio. Juntos
+  podrían señalar a alguien muy singular. Trátalos como datos de salud: los ven suscripción y Gobierno IA.
+- El caso no apunta al Expediente ni al cliente, así que el Crypto-shredding no lo borra: hay que retirarlo a mano. La
+  auditoría del Expediente dice que se guardó un caso, y quien compare fechas y personas podría relacionarlos.
+
 ## Secretos y claves
 
 - Los tokens de servicio (`KMS_TOKEN`, `PAS_API_KEY`, `BANK_API_KEY`, `INGEST_TOKEN`) y las contraseñas están escritos en `docker-compose.yml`. Son solo de desarrollo.

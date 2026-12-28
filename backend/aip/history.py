@@ -25,7 +25,7 @@ class Mode(StrEnum):
 MANUAL = frozenset(
     {
         "HUMAN_APPROVE", "HUMAN_REJECT", "HUMAN_SEND_TO_SIU", "INFO_REQUESTED", "FIELDS_CORRECTED",
-        "QA_AGREE", "QA_DISAGREE", "READING_REVIEWED",
+        "QA_AGREE", "QA_DISAGREE", "READING_REVIEWED", "GOLDEN_CASE_SAVED",
     }
 )  # fmt: skip
 AUTOMATIC = frozenset(

@@ -101,8 +101,8 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 ## `qa-sampling` · QA Sampling
 
 **Especificación:** [openspec/specs/qa-sampling/spec.md](../openspec/specs/qa-sampling/spec.md)  
-**Pantalla:** `/qa`  
-**Código:** `backend/aip/services/gateway/quality.py`, `backend/aip/workflows/underwriting.py`, `frontend/app/qa/page.tsx`
+**Pantalla:** `/qa`, y el botón «Guardar en el Golden Dataset» en `/underwriting`  
+**Código:** `backend/aip/services/gateway/quality.py`, `backend/aip/services/gateway/golden.py`, `backend/aip/workflows/underwriting.py`, `backend/tests/test_golden.py`, `scripts/cli.py`, `frontend/app/qa/page.tsx`, `frontend/components/golden.tsx`
 
 ## `agent-governance` · Gobierno de agentes
 
@@ -114,7 +114,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/privacy/spec.md](../openspec/specs/privacy/spec.md)  
 **Pantalla:** `/governance`  
-**Código:** `backend/aip/llm/redaction.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`
+**Código:** `backend/aip/llm/redaction.py`, `backend/aip/documents/anonymize.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`
 
 ## `workflow-versions` · Versiones de workflow
 

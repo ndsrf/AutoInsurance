@@ -31,15 +31,15 @@ MIN_ROUTE_ACCURACY = 0.90
 Overrides = dict[str, tuple[dict[str, float], str]]
 
 
-def agent_config(agent_id: str, overrides: Overrides) -> AgentConfig:
+def agent_config(agent_id: str, overrides: Overrides, model: tuple[str, str] | None = None) -> AgentConfig:
     base = next(a for a in registry.AGENTS if a["agent_id"] == agent_id)
     thresholds, prompt = overrides.get(agent_id, (base["thresholds"], base["prompt_template"]))
     return AgentConfig(
         agent_id=agent_id,
         version="eval",
         prompt_version="eval",
-        provider=registry.MODEL[0],
-        model=registry.MODEL[1],
+        provider=(model or registry.MODEL)[0],
+        model=(model or registry.MODEL)[1],
         fallback_provider=registry.FALLBACK[0],
         fallback_model=registry.FALLBACK[1],
         prompt_template=prompt,
@@ -144,12 +144,17 @@ def _accuracy(results: list[dict[str, Any]], sizes: list[int]) -> tuple[float, f
 
 
 async def run_evals(
-    overrides: Overrides | None = None, saved: Sequence[dict[str, Any]] = ()
+    overrides: Overrides | None = None,
+    saved: Sequence[dict[str, Any]] = (),
+    models: dict[str, tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """`saved` son los casos guardados desde Expedientes. Se suman a los del código, sin sustituirlos."""
     overrides = overrides or {}
     source = json.loads(DATASET.read_text())
-    results = [await run_case(c, agent_config(c["agent"], overrides)) for c in [*source, *saved]]
+    results = [
+        await run_case(c, agent_config(c["agent"], overrides, (models or {}).get(c["agent"])))
+        for c in [*source, *saved]
+    ]
     sizes = [len(c["expected"]["fields"]) for c in [*source, *saved]]
     fields, routes = _accuracy(results, sizes)
     # Los casos del código tienen que bastar por sí solos: los guardados no pueden diluir un fallo suyo.

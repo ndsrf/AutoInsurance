@@ -14,3 +14,4 @@ next-env.d.ts
 data/evidence/*
 !data/evidence/.gitkeep
 .hypothesis/
+data/backups/

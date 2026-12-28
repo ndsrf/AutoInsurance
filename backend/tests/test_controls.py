@@ -13,6 +13,7 @@ from aip import config
 from aip.activities import budget
 from aip.db import Case
 from aip.llm import client
+from aip.services.gateway import governance
 
 with mock.patch.object(config, "KEYS_DIR", tempfile.mkdtemp()):
     from aip.services import codec_server
@@ -96,3 +97,22 @@ async def test_every_model_call_leaves_a_redacted_trace_even_when_it_fails(monke
     assert [(a.provider, a.error) for a in attempts] == [("down", "caído"), ("mock", None)]
     assert attempts[1].response["fields"]
     assert not [a for a in attempts if "B29000011" in a.user]
+
+
+async def test_an_evaluation_uses_the_model_of_the_draft(monkeypatch):
+    from aip.evals import runner
+
+    cfg = runner.agent_config("claims-agent", {}, ("openai", "otro-modelo"))
+    assert (cfg.provider, cfg.model) == ("openai", "otro-modelo")
+
+
+async def test_shadow_disagreements_are_counted():
+    db = Database()
+    common = {"kind": "LIFE", "namespace": config.NS_LIFE, "channel": "API_JSON", "broker_id": "B"}
+    db.seed(
+        Case(id="a", data={"shadow": {"version": "v2", "agrees": True}}, **common),
+        Case(id="b", data={"shadow": {"version": "v2", "agrees": False}}, **common),
+        Case(id="c", data={"shadow": {"version": "v1", "agrees": False}}, **common),
+    )
+    async with db.session() as s:
+        assert await governance._shadow_stats(s, "life-uw-agent", "v2") == {"compared": 2, "differ": 1}

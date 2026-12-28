@@ -32,9 +32,11 @@ interface Version {
   notes: string;
   created_by: string;
   evaluation: Evaluation | null;
+  provider: string;
 }
 
 interface Agent {
+  shadow: { compared: number; differ: number } | null;
   agent_id: string;
   label: string;
   kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
@@ -264,6 +266,11 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
 
   return (
     <div className="border-t border-line">
+      {agent.shadow && (
+        <p className="px-4 py-2 text-sm text-muted">
+          Shadow: {agent.shadow.compared} expedientes comparados, {agent.shadow.differ} con otra decisión.
+        </p>
+      )}
       <Table head={["Versión", "Estado", "Autor", "Evaluación", "Acciones"]}>
         {agent.versions.map((v) => {
           const [label, tone] = VERSION_STATUS[v.status] ?? [v.status, "idle"];
@@ -346,6 +353,8 @@ function DraftForm({ agentId, active, onDone }: { agentId: string; active: Versi
   );
   const [prompt, setPrompt] = useState(active.prompt_template);
   const [notes, setNotes] = useState("");
+  const [provider, setProvider] = useState(active.provider);
+  const [model, setModel] = useState(active.model);
 
   const save = () =>
     run(async () => {
@@ -353,6 +362,8 @@ function DraftForm({ agentId, active, onDone }: { agentId: string; active: Versi
         thresholds: Object.fromEntries(Object.entries(thresholds).map(([k, v]) => [k, Number(v)])),
         prompt_template: prompt,
         notes,
+        provider,
+        model,
       });
       await onDone();
       return `Borrador ${draft.version} creado`;
@@ -386,6 +397,19 @@ function DraftForm({ agentId, active, onDone }: { agentId: string; active: Versi
         <span className="text-muted">Prompt</span>
         <textarea rows={7} required value={prompt} onChange={(e) => setPrompt(e.target.value)} className={field} />
       </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="text-muted">Proveedor</span>
+          <select value={provider} onChange={(e) => setProvider(e.target.value)} className={field}>
+            <option value="anthropic">anthropic</option>
+            <option value="openai">openai</option>
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-muted">Modelo exacto</span>
+          <input required value={model} onChange={(e) => setModel(e.target.value)} className={field} />
+        </label>
+      </div>
       <label className="block">
         <span className="text-muted">Notas del cambio</span>
         <input value={notes} onChange={(e) => setNotes(e.target.value)} className={field} />

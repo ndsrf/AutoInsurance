@@ -1,4 +1,4 @@
-.PHONY: up down reset logs ps check lint test eval spec portal gates demo load e2e tools histories
+.PHONY: backup restore up down reset logs ps check lint test eval spec portal gates demo load e2e tools histories
 
 TESTS = docker compose run --rm --no-deps tests
 
@@ -15,6 +15,12 @@ down: ## Para los servicios y conserva los datos
 
 reset: ## Para los servicios y borra todos los datos de la demo
 	docker compose down -v
+
+backup: ## Para todo, copia los datos y las claves a data/backups y vuelve a arrancar
+	./scripts/backup.sh copiar "data/backups/$$(date +%Y%m%d-%H%M%S)"
+
+restore: ## Recupera una copia en una plataforma vacía: make restore DIR=data/backups/<copia>
+	./scripts/backup.sh restaurar "$(DIR)"
 
 logs:
 	docker compose logs -f --tail=100

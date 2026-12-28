@@ -2,7 +2,7 @@
 
 import base64
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -68,6 +68,16 @@ async def set_switch(
     return dump(row)
 
 
+async def _shadow_stats(s: AsyncSession, agent_id: str, version: str) -> dict[str, int]:
+    """En cuántos Expedientes recientes la versión en Shadow habría decidido otra cosa."""
+    kinds = [kind for kind, agent in registry.AGENT_BY_KIND.items() if agent == agent_id]
+    rows = await s.scalars(
+        select(Case.data).where(Case.kind.in_(kinds)).order_by(Case.created_at.desc()).limit(500)
+    )
+    seen = [d["shadow"] for d in rows if d and (d.get("shadow") or {}).get("version") == version]
+    return {"compared": len(seen), "differ": sum(not x["agrees"] for x in seen)}
+
+
 @router.get("/agents")
 async def agents(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]:
     versions = list(
@@ -92,8 +102,10 @@ async def agents(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]:
         active = next(v for v in mine if v.status == "active")
         pin, pout = registry.PRICES.get(active.model, (0, 0))
         tin, tout = (int(st.tin), int(st.tout)) if st else (0, 0)
+        shadow = next((v for v in mine if v.status == "shadow"), None)
         out.append(
             {
+                "shadow": await _shadow_stats(s, sw.agent_id, shadow.version) if shadow else None,
                 "agent_id": sw.agent_id,
                 "label": sw.label,
                 "kill_switch": dump(sw),
@@ -118,6 +130,9 @@ class Draft(BaseModel):
     thresholds: dict[str, float]
     prompt_template: str
     notes: str = ""
+    # Sin indicarlos, el borrador usa el mismo modelo que la versión activa.
+    provider: Literal["anthropic", "openai"] | None = None
+    model: str | None = None
 
 
 async def _version(s: AsyncSession, agent_id: str, version: str) -> AgentVersion:
@@ -146,13 +161,16 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
         raise HTTPException(422, "Umbral negativo o prompt vacío")
     n = rows[0].number + 1
     changed = body.prompt_template != active.prompt_template
+    provider, model = body.provider or active.provider, (body.model or "").strip() or active.model
+    if provider != active.provider and model == active.model:
+        raise HTTPException(422, "Al cambiar de proveedor hay que indicar el modelo")
     draft = AgentVersion(
         agent_id=agent_id,
         version=f"v{n}",
         number=n,
         status="draft",
-        provider=active.provider,
-        model=active.model,
+        provider=provider,
+        model=model,
         fallback_provider=active.fallback_provider,
         fallback_model=active.fallback_model,
         prompt_version=f"borrador-{n}" if changed else active.prompt_version,
@@ -174,7 +192,9 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
     """Puerta de calidad: ejecuta el Golden Dataset con los umbrales y el prompt del borrador."""
     row = await _version(s, agent_id, version)
     saved = await saved_cases(s, agent_id)
-    report = await run_evals({agent_id: (row.thresholds, row.prompt_template)}, saved)
+    report = await run_evals(
+        {agent_id: (row.thresholds, row.prompt_template)}, saved, {agent_id: (row.provider, row.model)}
+    )
     if not cases_for(agent_id):
         # Aprobar sin un solo caso propio sería dar por probado lo que nadie ha probado.
         report |= {"passed": False, "note": "El Golden Dataset no tiene casos de este agente"}
@@ -200,7 +220,12 @@ async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, w
         current = await s.scalar(
             select(AgentVersion).where(AgentVersion.agent_id == agent_id, AgentVersion.status == "active")
         )
-        if row.prompt_template != current.prompt_template and not row.evaluation.get("prompt_tested"):
+        changed = (row.prompt_template, row.provider, row.model) != (
+            current.prompt_template,
+            current.provider,
+            current.model,
+        )
+        if changed and not row.evaluation.get("prompt_tested"):
             raise HTTPException(
                 409,
                 "El prompt cambia y el lector simulado no lo lee: evalúa con un modelo real (MOCK_LLM=false)",

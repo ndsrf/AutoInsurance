@@ -3,81 +3,107 @@
 import math
 from typing import Any
 
-from ..contracts import Decision, Evidence, Extraction, Rating, Route
+from ..contracts import Decision, Evidence, Extraction, ProductTerms, Rating, Route
 from ..llm.schemas import SPECS
 from ..money import euros
+from ..products import INITIAL
 from ..reference import EXCLUDED_ACTIVITIES, EXCLUDED_PROFESSIONS
 
-ACTIVITY_RATES = [  # (palabra clave, tasa por mil)
-    ("logística", 2.2), ("almacén", 2.2), ("industrial", 2.5), ("fabricación", 2.6),
-    ("hotel", 1.6), ("comercio", 1.3), ("oficina", 0.9), ("comunidad", 1.0), ("vivienda", 1.0),
-]  # fmt: skip
-UNKNOWN_ACTIVITY_RATE = 2.4
-FLOOD = {"bajo": 1.0, "medio": 1.12, "alto": 1.4}
-FIRE = {"bajo": 1.0, "medio": 1.1, "alto": 1.3}
+# Sin estos datos no hay prima: se piden, no se suponen.
+RATING_FACTS = {
+    "PROPERTY": (
+        "nif",
+        "actividad",
+        "direccion",
+        "anio_construccion",
+        "cubierta",
+        "proteccion",
+        "suma_asegurada",
+    ),
+    "LIFE": ("edad", "fumador", "imc", "antecedentes", "capital"),
+}
+# En un Suplemento de Life la póliza debe traer estos; los demás no cambian la variación.
+POLICY_FACTS = {"PROPERTY": (), "LIFE": ("edad", "fumador")}
 
 
-def _roof_factor(roof: str) -> float:
+def _roof(roof: str) -> str:
     low = roof.lower()
     if "sándwich" in low or "poliuretano" in low:
-        return 1.25
-    if "madera" in low:
-        return 1.4
-    return 1.0
+        return "roof_sandwich"
+    return "roof_wood" if "madera" in low else "roof_other"
 
 
-def _protection_factor(text: str) -> float:
+def _protection(text: str) -> str:
     low = text.lower()
     if "rociadores" in low and "sin rociadores" not in low:
-        return 0.85
-    return 0.95 if "bie" in low else 1.1
+        return "sprinklers"
+    return "hoses" if "bie" in low else "no_protection"
 
 
-def _step(label: str, factor: float) -> dict[str, Any]:
-    return {"label": label, "factor": round(factor, 4)}
+def _built(year: int) -> str:
+    for limit in (1970, 1990, 2010):
+        if year < limit:
+            return f"built_before_{limit}"
+    return "built_since_2010"
 
 
-def rate_property(risk: dict[str, Any], enrichment: dict[str, Any]) -> Rating:
+def _zone(risk: str, level: str | None) -> str:
+    known = {"bajo": "low", "medio": "medium"}
+    return f"{risk}_{known.get(level or '', 'high')}"
+
+
+def _step(label: str, factor: float, decimals: int = 4) -> dict[str, Any]:
+    return {"label": label, "factor": round(factor, decimals)}
+
+
+def rate_property(risk: dict[str, Any], enrichment: dict[str, Any], terms: ProductTerms) -> Rating:
+    f = terms.factors
     activity = str(risk.get("actividad") or "").lower()
-    rate = next((r for k, r in ACTIVITY_RATES if k in activity), UNKNOWN_ACTIVITY_RATE)
-    year = int(risk.get("anio_construccion") or 0)
-    age = 1.3 if year < 1970 else 1.15 if year < 1990 else 1.0 if year < 2010 else 0.92
+    rate = next((r.rate for r in terms.activity_rates if r.activity in activity), f["unknown_activity"])
     geo = enrichment.get("geo") or {}
     losses = int((enrichment.get("losses") or {}).get("count", 0))
     steps = [
-        _step(f"Actividad ({rate} por mil)", rate / 1000),
-        _step("Antigüedad del edificio", age),
-        _step("Cubierta", _roof_factor(str(risk.get("cubierta") or ""))),
-        _step("Protección contra incendios", _protection_factor(str(risk.get("proteccion") or ""))),
-        _step("Inundación", FLOOD.get(geo.get("flood"), 1.4)),
-        _step("Incendio en la zona", FIRE.get(geo.get("fire"), 1.3)),
-        _step("Siniestralidad previa", 1 + 0.12 * losses),
+        _step(f"Actividad ({rate} por mil)", rate / 1000, 6),
+        _step("Antigüedad del edificio", f[_built(int(risk.get("anio_construccion") or 0))]),
+        _step("Cubierta", f[_roof(str(risk.get("cubierta") or ""))]),
+        _step("Protección contra incendios", f[_protection(str(risk.get("proteccion") or ""))]),
+        _step("Inundación", f[_zone("flood", geo.get("flood"))]),
+        _step("Incendio en la zona", f[_zone("fire", geo.get("fire"))]),
+        _step("Siniestralidad previa", 1 + f["per_loss"] * losses),
     ]
     factors = [s["factor"] for s in steps]
     premium = float(risk.get("suma_asegurada") or 0) * math.prod(factors)
     load = math.prod(factors[1:])
     profile = "bajo" if load < 1.05 else "medio" if load < 1.6 else "alto"
-    return Rating(premium=round(max(premium, 120), 2), risk_profile=profile, breakdown=steps)
+    return Rating(premium=round(max(premium, f["min_premium"]), 2), risk_profile=profile, breakdown=steps)
 
 
-def rate_life(risk: dict[str, Any], enrichment: dict[str, Any]) -> Rating:
+def rate_life(risk: dict[str, Any], enrichment: dict[str, Any], terms: ProductTerms) -> Rating:
+    f = terms.factors
     qx = float((enrichment.get("actuarial") or {}).get("qx_per_mille", 5))
     imc = float(risk.get("imc") or 25)
     history = str(risk.get("antecedentes") or "").lower() not in ("", "ninguno", "ninguna")
     steps = [
         _step(f"Mortalidad (qx {qx} por mil)", qx / 1000),
-        _step("Gastos y margen", 1.35),
-        _step("Índice de masa corporal", 1.25 if imc >= 30 else 1.0),
-        _step("Antecedentes médicos", 1.4 if history else 1.0),
+        _step("Gastos y margen", f["margin"]),
+        _step("Índice de masa corporal", f["high_bmi"] if imc >= 30 else 1.0),
+        _step("Antecedentes médicos", f["history"] if history else 1.0),
     ]
     load = math.prod(s["factor"] for s in steps[2:])
     premium = float(risk.get("capital") or 0) * math.prod(s["factor"] for s in steps)
     profile = "bajo" if load == 1 else "medio" if load < 1.5 else "alto"
-    return Rating(premium=round(max(premium, 60), 2), risk_profile=profile, breakdown=steps)
+    return Rating(premium=round(max(premium, f["min_premium"]), 2), risk_profile=profile, breakdown=steps)
 
 
-def rate(lob: str, risk: dict[str, Any], enrichment: dict[str, Any]) -> Rating:
-    return rate_life(risk, enrichment) if lob == "LIFE" else rate_property(risk, enrichment)
+def rate(
+    lob: str, risk: dict[str, Any], enrichment: dict[str, Any], terms: ProductTerms | None = None
+) -> Rating:
+    """Sin `terms` usa la versión inicial del producto."""
+    return (rate_life if lob == "LIFE" else rate_property)(risk, enrichment, terms or INITIAL[lob].terms)
+
+
+def missing_facts(lob: str, risk: dict[str, Any]) -> list[str]:
+    return [name for name in RATING_FACTS[lob] if risk.get(name) is None]
 
 
 def risk_values(ex: Extraction) -> dict[str, Any]:
@@ -160,7 +186,9 @@ def decide_life(ex: Extraction, enrichment: dict[str, Any], rating: Rating, t: d
         reasons.append("Antecedentes médicos: requiere suscripción médica")
     if float(risk.get("imc") or 0) >= 30:
         reasons.append("Índice de masa corporal de 30 o más")
-    if not (enrichment.get("actuarial") or {}).get("found"):
+    if "actuarial" not in enrichment:
+        reasons.append("Tabla actuarial sin consultar: falta la edad o si fuma")
+    elif not enrichment["actuarial"]["found"]:
         reasons.append("Edad fuera de las tablas actuariales")
     if reasons:
         return Decision(route=Route.HUMAN_REVIEW, reasons=reasons)
@@ -197,15 +225,31 @@ def endorsement_diff(changes: dict[str, Any], terms: dict[str, Any]) -> list[dic
     return [{"field": k, "before": terms.get(k), "after": v} for k, v in changes.items()]
 
 
+def endorsement_facts(ex: Extraction, lob: str, terms: dict[str, Any], minimum: float) -> dict[str, Any]:
+    """Condiciones de la póliza, completadas con lo que falta si el Suplemento lo aporta con garantías."""
+    given = {k: ex.val(k) for k in POLICY_FACTS[lob] if terms.get(k) is None and _sure(ex, k, minimum)}
+    return {**terms, **given}
+
+
+def missing_policy_facts(lob: str, facts: dict[str, Any]) -> list[str]:
+    labels = {s.name: s.label for s in SPECS["ENDORSEMENT"]}
+    return [labels[k] for k in POLICY_FACTS[lob] if facts.get(k) is None]
+
+
 def rate_endorsement(
-    lob: str, policy: dict[str, Any], changes: dict[str, Any], enrichment: dict[str, Any]
+    lob: str,
+    policy: dict[str, Any],
+    changes: dict[str, Any],
+    enrichment: dict[str, Any],
+    product: ProductTerms | None = None,
 ) -> tuple[Rating, float]:
-    """Prorratea la prima vigente por la variación del rating. Una cobertura nueva suma un 6 %."""
+    """Prorratea la prima vigente por la variación del rating, más el recargo por cobertura nueva."""
     terms = policy["terms"]
-    before = rate(lob, terms, enrichment.get("before", enrichment))
-    after = rate(lob, {**terms, **changes}, enrichment)
+    product = product or INITIAL[lob].terms
+    before = rate(lob, terms, enrichment.get("before", enrichment), product)
+    after = rate(lob, {**terms, **changes}, enrichment, product)
     added = len(changes.get("coberturas", terms.get("coberturas", []))) - len(terms.get("coberturas", []))
-    ratio = after.premium / before.premium * (1 + 0.06 * added)
+    ratio = after.premium / before.premium * (1 + product.factors["extra_coverage"] * added)
     premium = round(policy["premium"] * ratio, 2)
     rating = Rating(premium=premium, risk_profile=after.risk_profile, breakdown=after.breakdown)
     return rating, round(premium - policy["premium"], 2)

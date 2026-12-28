@@ -14,7 +14,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | 4 ojos | `backend/aip/rules/finance.py` | Dos firmas de aprobación de personas distintas. |
 | Kill Switch | `core.kill_switches` | Interruptor por agente que detiene sus acciones automáticas. |
 | Póliza sin firmar | `pas.policies`, sin `signed_at` | Póliza emitida que todavía no ha pasado la firma externa. No admite siniestros ni Suplementos. |
-| Franquicia | `deductible` en el PAS | Parte del importe de un siniestro que no se paga. 150 EUR en las pólizas de Property emitidas por la plataforma. |
+| Franquicia | `deductible` en el PAS | Parte del importe de un siniestro que no se paga. La fija la Versión de producto: 150 EUR en la `v1` de Property. |
 | Semáforo de fraude | `backend/aip/services/fraud.py` | Nivel GREEN, AMBER o RED que devuelve el motor de fraude simulado. |
 | SIU | Estado `SIU` | Unidad de investigación de fraude a la que se deriva un siniestro. |
 | Tope diario | `core.daily_payouts` | Suma máxima de pagos automáticos por día natural de Madrid (50.000 EUR). |
@@ -29,6 +29,8 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Conciliación de primas | `PremiumReconciliationWorkflow` | Cotejo de una transferencia recibida con la prima pendiente en el PAS. |
 | Historial | `backend/aip/history.py` | Pasos de una póliza o de un Expediente en orden, cada uno automático, de una persona o de un tercero (bróker, firmante o banco). |
 | Versión de workflow | `backend/aip/workflow_versions.py` | Número entero del comportamiento con el que arrancó un Expediente; lo conserva hasta que se cierra. No es la versión de un agente. |
+| Registro de producto | `core.product_versions`, `backend/aip/products.py` | Versiones de las tasas, factores, coberturas y Franquicia de Property y de Life. |
+| Versión de producto | `product_version` en el PAS | Versión del Registro de producto con la que se calculó una póliza. No es la versión de un agente ni la de workflow. |
 
 ## Sinónimos prohibidos
 

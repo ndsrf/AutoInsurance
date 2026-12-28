@@ -22,7 +22,7 @@ from temporalio.api.workflowservice.v1 import DescribeNamespaceRequest, Register
 from temporalio.client import Client
 from temporalio.service import RPCError, RPCStatusCode
 
-from . import config, registry
+from . import config, products, registry
 from .db import (
     AgentVersion,
     BankAccount,
@@ -31,6 +31,7 @@ from .db import (
     IncomingTransfer,
     KillSwitch,
     Policy,
+    ProductVersion,
     QaReview,
     Session,
     User,
@@ -103,6 +104,22 @@ async def seed() -> None:
                     "approved_by": "bootstrap",
                 }
                 for a in registry.AGENTS
+            ],
+        )
+        await put(
+            ProductVersion,
+            [
+                {
+                    "lob": p.lob,
+                    "version": p.version,
+                    "number": 1,
+                    "status": "active",
+                    "terms": p.terms.model_dump(),
+                    "notes": "Versión inicial",
+                    "created_by": "bootstrap",
+                    "approved_by": "bootstrap",
+                }
+                for p in products.INITIAL.values()
             ],
         )
         # Cobro que espera al justificante de ejemplo `09_justificante_prima.pdf`.

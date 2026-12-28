@@ -9,8 +9,8 @@ from temporalio import activity
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 
 from .. import config
-from ..contracts import AgentConfig, CasePatch, PayoutInput
-from ..db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, Notification, Session
+from ..contracts import AgentConfig, CasePatch, PayoutInput, ProductConfig
+from ..db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, Notification, ProductVersion, Session
 from ..security.crypto import customer_ref, key_id_for
 from ..security.identity import current_identity
 from ..temporal import connect
@@ -45,6 +45,15 @@ async def load_agent_config(agent_id: str) -> AgentConfig:
         shadow_version=shadow.version if shadow else None,
         shadow_thresholds=shadow.thresholds if shadow else None,
     )
+
+
+@activity.defn
+async def load_product(lob: str, version: str | None = None) -> ProductConfig:
+    """La versión pedida o, sin ella, la activa. El workflow la conserva aunque se promocione otra."""
+    wanted = ProductVersion.version == version if version else ProductVersion.status == "active"
+    async with Session() as s:
+        row = (await s.scalars(select(ProductVersion).where(ProductVersion.lob == lob, wanted))).one()
+    return ProductConfig(lob=lob, version=row.version, terms=row.terms)
 
 
 async def kill_switch_engaged(agent_id: str) -> bool:
@@ -187,6 +196,7 @@ async def start_payout(order: PayoutInput) -> str:
 
 ACTIVITIES = [
     load_agent_config,
+    load_product,
     is_kill_switch_engaged,
     bind_customer,
     project_case,

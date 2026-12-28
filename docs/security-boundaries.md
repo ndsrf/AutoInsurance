@@ -26,6 +26,7 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - La identidad viaja con las llamadas a Temporal y las activities actúan en nombre de quien decidió.
 - El validador del update `submit_decision` comprueba rol, justificación y firmas dentro del workflow, así que ninguna interfaz puede saltárselo. La cookie de sesión solo se acepta en el portal para lecturas.
 - Se exigen 4 ojos en toda revisión de pago y en suscripción por encima de 10.000.000 EUR (Property) o 1.000.000 EUR (Life). Suplementos, siniestros y primas tienen una sola firma.
+- Solo suscripción sénior cambia el Registro de producto; Gobierno IA lo consulta. Quien crea un borrador puede promocionarlo.
 - No se impide que quien aprobó el siniestro firme su pago; en la demo lo separan los roles de los usuarios.
 
 ## Cifrado, KMS y WORM

@@ -324,6 +324,52 @@ def governance() -> None:
     check("Un agente sin casos en el Golden Dataset no se puede promocionar", not report["passed"], report)
 
 
+def product() -> None:
+    section("9. Registro de producto")
+    path = "/product/PROPERTY"
+
+    def active() -> dict[str, Any]:
+        found = next(p for p in ok(api("carlos.qa", "GET", "/product")) if p["lob"] == "PROPERTY")
+        return next(v for v in found["versions"] if v["status"] == "active")
+
+    def draft(terms: dict[str, Any], notes: str) -> dict[str, Any]:
+        return ok(api("carlos.qa", "POST", f"{path}/drafts", json={"terms": terms, "notes": notes}))
+
+    def publish(version: str) -> dict[str, Any]:
+        report = ok(api("carlos.qa", "POST", f"{path}/versions/{version}/evaluate"))["evaluation"]
+        ok(api("carlos.qa", "POST", f"{path}/versions/{version}/promote"))
+        return report
+
+    before = active()
+    changed = {**before["terms"], "deductible": before["terms"]["deductible"] + 50}
+    r = api("admin.arch", "POST", f"{path}/drafts", json={"terms": changed})
+    check("Gobierno IA no puede cambiar el producto", r.status_code == 403, r.text)
+    waiting = wait(launch("property_low_confidence"), "PENDING_REVIEW")
+    new = draft(changed, "Franquicia +50 EUR, creado por make demo")
+    check("Un borrador no toca la versión activa", active()["version"] == before["version"])
+    r = api("carlos.qa", "POST", f"{path}/versions/{new['version']}/promote")
+    check("Sin evaluar no se promociona", r.status_code == 409, r.text)
+    report = publish(new["version"])
+    check("La evaluación compara las primas", all(c["premium_before"] for c in report["cases"]), report)
+    try:
+        c = wait(launch("property_auto"), "PENDING_SIGNATURE")
+        row = http.get(f"{PAS}/policies/{c['policy_id']}").json()
+        got = (row["product_version"], row["deductible"])
+        check(
+            "La póliza nueva guarda la versión y su Franquicia",
+            got == (new["version"], changed["deductible"]),
+            got,
+        )
+        ok(decide("ana.underwriter", waiting["id"]))
+        row = wait(waiting["id"], "PENDING_SIGNATURE")
+        row = http.get(f"{PAS}/policies/{row['policy_id']}").json()
+        got = (row["product_version"], row["deductible"])
+        expected = (before["version"], before["terms"]["deductible"])
+        check("El Expediente que ya estaba abierto conserva la suya", got == expected, got)
+    finally:
+        publish(draft(before["terms"], "Vuelta a los valores anteriores, creado por make demo")["version"])
+
+
 def main() -> int:
     started = time.monotonic()
     try:
@@ -335,6 +381,7 @@ def main() -> int:
         kill_switches()
         security()
         governance()
+        product()
     except (RuntimeError, TimeoutError, httpx.HTTPError) as e:
         failures.append(str(e))
         print(f"\n\033[31mDemo interrumpida:\033[0m {e}")

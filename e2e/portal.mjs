@@ -173,7 +173,7 @@ await step("Historial de una póliza y de su siniestro", async () => {
   await button(/^Persona \(/).click();
   await main.locator("ol li", { hasText: "Elena Prat" }).first().waitFor();
   await button(/^Todos \(/).click();
-  await shot("10-historial-poliza");
+  await shot("11-historial-poliza");
   await as("david.finance1");
   await module("Claims y Finanzas");
   await main.getByText(/^Pagos/).first().click();
@@ -218,6 +218,30 @@ await step("Kill Switch: Property pasa a cola humana al instante", async () => {
   await panel.getByRole("button", { name: "Pausar" }).waitFor();
 });
 
+await step("Producto: una tarifa nueva se evalúa y se promociona", async () => {
+  await as("carlos.qa");
+  await module("Producto");
+  const versions = main.locator("section", { hasText: "Cambios sobre la activa" }).last();
+  const publish = async (deductible, notes) => {
+    await button("Nuevo borrador").click();
+    await main.getByLabel("Franquicia (EUR)").fill(deductible);
+    await main.getByLabel("Tasa por mil 7").fill(deductible === "200" ? "1" : "0.9");
+    await main.getByLabel("Notas del cambio").fill(notes);
+    await button("Crear borrador").click();
+    const draft = versions.locator("tr", { hasText: "Borrador" }).filter({ hasText: notes }).first();
+    await draft.getByRole("button", { name: "Evaluar" }).click();
+    await draft.getByText("Superada", { exact: true }).waitFor();
+    if (deductible === "200") await shot("10-producto");
+    await draft.getByRole("button", { name: "Promocionar" }).click();
+    await gone(draft);
+  };
+  await publish("200", "Subida de oficinas y Franquicia de 200 EUR");
+  await publish("150", "Vuelta a los valores anteriores");
+  await as("admin.arch");
+  await main.getByText("Solo suscripción sénior puede cambiar el producto").waitFor();
+  await module("Gobierno IA");
+});
+
 await step("Temporal UI descifra el historial con la sesión del portal", async () => {
   const temporal = await context.newPage();
   await temporal.goto(`http://localhost:8233/namespaces/uw-property/workflows/${issued}`);
@@ -236,7 +260,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 
 await step("Las pantallas caben en un móvil", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/underwriting", "/policies", "/qa", "/operations", "/governance"]) {
+  for (const path of ["/underwriting", "/policies", "/qa", "/operations", "/product", "/governance"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

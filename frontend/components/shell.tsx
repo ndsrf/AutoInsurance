@@ -11,6 +11,7 @@ const NAV = [
   ["/policies", "Pólizas"],
   ["/qa", "Inspección aleatoria"],
   ["/operations", "Claims y Finanzas"],
+  ["/product", "Producto"],
   ["/governance", "Gobierno IA"],
 ];
 

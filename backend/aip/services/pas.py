@@ -27,6 +27,7 @@ class NewPolicy(BaseModel):
     deductible: float = Field(default=0, ge=0)
     effective_from: date
     source_case: str
+    product_version: str | None = None
 
 
 class NewEndorsement(BaseModel):
@@ -120,7 +121,9 @@ async def create_policy(body: NewPolicy, s: Db, key: IdempotencyKey) -> dict[str
         await s.refresh(p)
         return policy_view(p)
 
-    result, replay = await idempotent(s, PasIdempotency, key, body.model_dump(mode="json"), execute)
+    # Sin los nulos, la huella de una petición antigua no cambia al añadir campos opcionales.
+    payload = body.model_dump(mode="json", exclude_none=True)
+    result, replay = await idempotent(s, PasIdempotency, key, payload, execute)
     return result | {"replayed": replay}
 
 

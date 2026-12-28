@@ -28,7 +28,8 @@ SA_CHANNEL = SearchAttributeKey.for_keyword("IngestChannel")
 SA_POLICY = SearchAttributeKey.for_keyword("PolicyId")
 SA_AMOUNT = SearchAttributeKey.for_float("CaseAmount")
 SA_QA = SearchAttributeKey.for_bool("QaSampled")
-SEARCH_ATTRIBUTES = [SA_STATUS, SA_BROKER, SA_LOB, SA_CHANNEL, SA_POLICY, SA_AMOUNT, SA_QA]
+SA_VERSION = SearchAttributeKey.for_int("WorkflowVersion")
+SEARCH_ATTRIBUTES = [SA_STATUS, SA_BROKER, SA_LOB, SA_CHANNEL, SA_POLICY, SA_AMOUNT, SA_QA, SA_VERSION]
 
 _conv = temporalio.converter.default().payload_converter
 

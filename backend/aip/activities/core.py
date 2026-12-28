@@ -106,7 +106,7 @@ async def project_case(patch: CasePatch) -> None:
         case = await s.get(Case, patch.case_id, with_for_update=True)
         if case is None:
             raise RuntimeError(f"Expediente {patch.case_id} inexistente")
-        for name in ("status", "route", "policy_id", "config_version", "title"):
+        for name in ("status", "route", "policy_id", "config_version", "workflow_version", "title"):
             if (v := getattr(patch, name)) is not None:
                 setattr(case, name, v)
         for name in ("amount", "premium"):

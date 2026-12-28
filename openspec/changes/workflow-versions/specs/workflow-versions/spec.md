@@ -2,7 +2,7 @@
 
 ### Requirement: Versión fija por Expediente
 
-Cada Expediente con workflow DEBE (SHALL) tener una versión de workflow entera, fijada en su primera tarea y
+Cada Expediente con workflow DEBE (SHALL) tener una Versión de workflow entera, fijada en su primera tarea y
 conservada hasta que se cierra. Los Expedientes nuevos toman la versión actual.
 
 #### Scenario: Expediente nuevo

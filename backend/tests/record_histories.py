@@ -1,9 +1,10 @@
 """Graba historiales reales de cada workflow para repetirlos en `test_versions.py`.
 
-    python tests/record_histories.py <carpeta nueva>
+    make histories        # escribe tests/histories/vN, la versión actual
 
 Los datos son ficticios y el cifrado usa una clave de prueba fija, escrita aquí a propósito.
-Un historial grabado no se regenera: representa ejecuciones que ya existen.
+Un historial grabado no se regenera: representa ejecuciones que ya existen, y por eso la
+carpeta de una versión ya grabada no se sobrescribe.
 """
 
 import asyncio
@@ -20,6 +21,7 @@ from test_workflows import APPROVE, payout, premium, result, reviewing, scenario
 
 from aip.contracts import DocumentRef
 from aip.temporal import SEARCH_ATTRIBUTES
+from aip.workflow_versions import CURRENT
 
 TEST_KEY = b"aip-clave-fija-solo-para-pruebas"
 
@@ -210,4 +212,4 @@ async def main(folder: Path) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main(Path(sys.argv[1])))
+    asyncio.run(main(Path(sys.argv[1]) / f"v{CURRENT}"))

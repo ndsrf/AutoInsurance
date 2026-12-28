@@ -1,4 +1,4 @@
-.PHONY: up down reset logs ps check lint test eval spec portal gates demo e2e tools
+.PHONY: up down reset logs ps check lint test eval spec portal gates demo e2e tools histories
 
 TESTS = docker compose run --rm --no-deps tests
 
@@ -44,6 +44,10 @@ portal: ## Tipos y compilación del portal
 
 gates: tools ## Rompe cada regla a propósito y exige que su control falle
 	$(TESTS) python ../scripts/test_gates.py
+
+histories: tools ## Graba los historiales de la versión de workflow actual (una vez por versión)
+	docker compose run --rm --no-deps --user "$$(id -u):$$(id -g)" -e PYTHONPATH=.:tests \
+		-v "$(CURDIR)/backend/tests/histories:/out" tests python tests/record_histories.py /out
 
 demo: ## Recorre todos los flujos por API (requiere make up)
 	docker compose run --rm --no-deps demo

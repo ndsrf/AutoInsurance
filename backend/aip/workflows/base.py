@@ -32,7 +32,17 @@ with workflow.unsafe.imports_passed_through():
     from ..registry import AGENT_BY_KIND
     from ..rules.finance import FourEyesViolation, assert_signatures, check_second_pair_of_eyes
     from ..security.identity import current_identity
-    from ..temporal import SA_AMOUNT, SA_BROKER, SA_CHANNEL, SA_LOB, SA_POLICY, SA_QA, SA_STATUS
+    from ..temporal import (
+        SA_AMOUNT,
+        SA_BROKER,
+        SA_CHANNEL,
+        SA_LOB,
+        SA_POLICY,
+        SA_QA,
+        SA_STATUS,
+        SA_VERSION,
+    )
+    from ..workflow_versions import VERSIONS
 
 # Infraestructura propia: reintentar hasta que vuelva.
 DURABLE = RetryPolicy(initial_interval=timedelta(seconds=1), maximum_interval=timedelta(seconds=30))
@@ -59,6 +69,19 @@ def failure_type(e: ActivityError) -> str:
     return (e.cause.type or "") if isinstance(e.cause, ApplicationError) else ""
 
 
+def pinned_version(carried: int | None) -> int:
+    """Versión de este Expediente. Se evalúa una sola vez, antes del primer comando."""
+    if carried is not None:
+        return carried
+    if workflow.info().continued_run_id:
+        # Desde la versión 2 la entrada la lleva: sin ella, la cadena es anterior.
+        return 1
+    for version in reversed(VERSIONS[1:]):
+        if workflow.patched(version.patch):
+            return version.number
+    return 1
+
+
 class CaseWorkflow:
     """Las subclases definen `run`, `assess` y, si procede, `approval_blocker`."""
 
@@ -71,6 +94,7 @@ class CaseWorkflow:
         self.inp: CaseInput | None = None
         self.case_id = ""
         self.kind = ""
+        self.version = 1
         self.cfg: AgentConfig | None = None
         self.ex = Extraction()
         self.status = "RECEIVED"
@@ -105,8 +129,13 @@ class CaseWorkflow:
         return f"Completa antes estos datos: {', '.join(missing)}" if missing else None
 
     # --- Arranque ------------------------------------------------------------
-    async def begin(self, case_id: str, kind: str, broker: str, channel: str) -> None:
+    async def begin(
+        self, case_id: str, kind: str, broker: str, channel: str, version: int | None = None
+    ) -> None:
+        self.version = pinned_version(version)
         self.case_id, self.kind = case_id, kind
+        if self.version >= 2:
+            workflow.upsert_search_attributes([SA_VERSION.value_set(self.version)])
         workflow.upsert_search_attributes(
             [
                 SA_STATUS.value_set("PROCESSING"),
@@ -120,6 +149,7 @@ class CaseWorkflow:
             "CONFIG_PINNED",
             status="PROCESSING",
             config_version=self.cfg.version,
+            workflow_version=self.version if self.version >= 2 else None,
             details={"agent": self.cfg.agent_id, "version": self.cfg.version},
         )
 

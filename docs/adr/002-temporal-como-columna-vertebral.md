@@ -16,5 +16,5 @@ Cada Expediente es un workflow de Temporal. Hay seis clases de workflow, cuatro 
 
 - Los reintentos, temporizadores y esperas sobreviven a reinicios.
 - El portal no lee Temporal: lee una proyección en PostgreSQL que escriben las activities.
-- El código de workflow debe ser determinista y, sin Worker Versioning, cambiarlo con ejecuciones abiertas requiere cuidado.
+- El código de workflow debe ser determinista y cambiar su comportamiento exige una versión nueva ([ADR 005](005-versiones-de-workflow.md)).
 - La conciliación usa `continue_as_new` para no acumular historial.

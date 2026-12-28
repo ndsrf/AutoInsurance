@@ -1,7 +1,10 @@
 """Controles empresariales que no dependen de un workflow: descifrado, presupuesto y gobierno."""
 
 import asyncio
+import os
+import subprocess
 import tempfile
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -144,3 +147,20 @@ def test_traces_are_named_after_the_process():
     uvicorn = ["/venv/bin/uvicorn", "aip.services.gateway.app:app"]
     assert telemetry.service_name(uvicorn) == "gateway"
     assert telemetry.service_name(["/app/aip/worker.py", "llm"]) == "worker-llm"
+
+
+def test_restore_refuses_to_write_over_existing_data(tmp_path):
+    """Con un `docker` falso que dice que el volumen ya existe, no se escribe nada."""
+    calls = tmp_path / "llamadas"
+    fake = tmp_path / "docker"
+    fake.write_text(f'#!/bin/sh\necho "$*" >> {calls}\n')
+    fake.chmod(0o755)
+    (tmp_path / "x.tgz").write_bytes(b"x")
+    subprocess.run("sha256sum ./*.tgz > SHA256SUMS", shell=True, cwd=tmp_path, check=True)
+    script = Path(__file__).parents[2] / "scripts/backup.sh"
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    result = subprocess.run(
+        ["sh", str(script), "restaurar", str(tmp_path)], env=env, capture_output=True, text=True
+    )
+    assert result.returncode == 1 and "ya existe" in result.stderr
+    assert calls.read_text().startswith("volume inspect") and len(calls.read_text().splitlines()) == 1

@@ -22,6 +22,8 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 | Medir con 100 Expedientes a la vez | `make load` |
 | Recorrer el guion en un navegador, con capturas | `make e2e` |
 | Grabar historiales tras añadir una versión de workflow | `make histories` |
+| Buscar vulnerabilidades en dependencias | `make audit` |
+| Copiar los datos y las claves, y recuperarlos | `make backup`, `make restore DIR=<copia>` |
 | Empezar de cero | `make reset` y `make up` |
 
 ## 3. Mira lo que has construido

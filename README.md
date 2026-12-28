@@ -13,6 +13,15 @@ Hay más imágenes en [Así se ve](#así-se-ve).
 
 Si algo falla, o para copiar y recuperar los datos, mira [docs/runbooks.md](docs/runbooks.md).
 
+## Controles de empresa
+
+- **Cuatro ojos** para promocionar un agente o una tarifa (`carlos.qa` y `marta.senior`) y para reactivar un
+  agente (`admin.arch` y `nuria.gov`).
+- **Auditoría** que no se puede cambiar: `./seguros auditoria`.
+- **Llamadas al modelo**: `./seguros traza <expediente>`. Las trazas de servicios, en Jaeger (`http://localhost:16686`).
+- **Alertas** sin avisos repetidos: `/alerts` o `./seguros alertas`.
+- **Copia y restauración**: `make backup` y `make restore DIR=...` ([runbooks](docs/runbooks.md)).
+
 ## Arrancar
 
 Necesitas Docker con una versión reciente de Compose v2.

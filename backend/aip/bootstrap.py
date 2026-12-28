@@ -14,7 +14,7 @@ from alembic.config import Config
 from google.protobuf.duration_pb2 import Duration
 from minio.commonconfig import COMPLIANCE
 from minio.objectlockconfig import DAYS, ObjectLockConfig
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.dialects.postgresql import insert
 from temporalio.api.enums.v1 import IndexedValueType
 from temporalio.api.operatorservice.v1 import AddSearchAttributesRequest, ListSearchAttributesRequest
@@ -24,6 +24,7 @@ from temporalio.service import RPCError, RPCStatusCode
 
 from . import config, products, registry
 from .db import (
+    SCHEMAS,
     AgentVersion,
     BankAccount,
     Broker,
@@ -44,6 +45,7 @@ from .temporal import SEARCH_ATTRIBUTES
 
 log = logging.getLogger("aip.bootstrap")
 RETENTION_DAYS = 30
+APP_DB_USER = "aip_app"
 
 
 async def until_ready(what: str, fn: Callable[[], Awaitable[object]], attempts: int = 90) -> None:
@@ -65,6 +67,28 @@ def migrate() -> None:
     cfg = Config(str(root / "alembic.ini"))
     cfg.set_main_option("script_location", str(root / "migrations"))
     command.upgrade(cfg, "head")
+    restrict_app_user()
+
+
+def restrict_app_user() -> None:
+    """Los servicios entran con un usuario que no es dueño de las tablas: no puede quitar los disparadores
+    de la auditoría, ni modificar o borrar sus filas."""
+    if not (password := config.env("APP_DB_PASSWORD")):
+        return
+    schemas = ", ".join(SCHEMAS)
+    engine = create_engine(config.DATABASE_URL)
+    with engine.begin() as c:
+        if not c.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": APP_DB_USER}):
+            c.execute(text(f"CREATE ROLE {APP_DB_USER} LOGIN"))
+        quoted = c.scalar(text("SELECT quote_literal(:p)"), {"p": password})
+        c.exec_driver_sql(f"ALTER ROLE {APP_DB_USER} PASSWORD {quoted}".replace("%", "%%"))
+        c.execute(text(f"GRANT USAGE ON SCHEMA {schemas} TO {APP_DB_USER}"))
+        c.execute(
+            text(f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schemas} TO {APP_DB_USER}")
+        )
+        c.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schemas} TO {APP_DB_USER}"))
+        c.execute(text(f"REVOKE UPDATE, DELETE ON core.audit_log FROM {APP_DB_USER}"))
+    engine.dispose()
 
 
 async def seed() -> None:

@@ -11,7 +11,8 @@ x-backend: &backend
   init: true
 
 x-env: &env
-  DATABASE_URL: postgresql+psycopg://aip:aip-dev-only@postgres:5432/aip
+  # Usuario sin propiedad de las tablas. Solo `bootstrap` entra como dueño.
+  DATABASE_URL: postgresql+psycopg://aip_app:aip-app-dev-only@postgres:5432/aip
   TEMPORAL_ADDRESS: temporal:7233
   AUTH_URL: http://auth:8001
   CODEC_URL: http://codec:8002
@@ -96,7 +97,11 @@ services:
   bootstrap:
     <<: *backend
     command: python -m aip.bootstrap
-    environment: { <<: *env, SAMPLES_DIR: /data/samples }
+    environment:
+      <<: *env
+      DATABASE_URL: postgresql+psycopg://aip:aip-dev-only@postgres:5432/aip
+      APP_DB_PASSWORD: aip-app-dev-only
+      SAMPLES_DIR: /data/samples
     volumes: ["./data/samples:/data/samples"]
     depends_on:
       postgres: { condition: service_healthy }

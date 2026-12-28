@@ -31,6 +31,7 @@ with workflow.unsafe.imports_passed_through():
     from ..llm.schemas import SPECS, normalize
     from ..registry import AGENT_BY_KIND
     from ..rules.finance import FourEyesViolation, assert_signatures, check_second_pair_of_eyes
+    from ..rules.reading import confirmation_reason
     from ..security.identity import current_identity
     from ..temporal import (
         SA_AMOUNT,
@@ -170,7 +171,7 @@ class CaseWorkflow:
                     retry=LLM_RETRY,
                     seconds=200,
                 )
-                problem = None
+                problem = confirmation_reason(self.ex.reading) if self.version >= 4 else None
             except ActivityError as e:
                 self.ex = Extraction(
                     fields={s.name: Evidence(note="Pendiente de introducir a mano") for s in SPECS[self.kind]}

@@ -44,7 +44,7 @@ Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de br
    dato. En «Firma externa (PAS)», pulsa **Firmar**.
 2. **Un correo falso.** Marca **Suplantado** y envíalo otra vez: se rechaza y no se crea ningún expediente. Desmárcalo.
 3. **La IA duda.** Envía `02_property_baja_confianza.pdf`. En **Mi cola** verás la frase ambigua resaltada en el PDF y
-   los tres motivos. Pulsa **Corregir datos**, cambia la cubierta a «Hormigón», guarda y **Aprobar**.
+   los motivos. Pulsa **Corregir datos**, cambia la cubierta a «Hormigón», guarda y **Aprobar**.
 4. **Control de calidad.** Marca **Forzar muestra QA** y lanza «Property auto-aprobable». Cambia a Carlos Ruiz, abre
    **Inspección aleatoria**, inspecciona el caso y registra una discrepancia: pasa a candidata del Golden Dataset.
 5. **Siniestros.** Con Laura Medina, en **Claims y Finanzas**, lanza los cuatro: «pago automático» acaba pagado,
@@ -58,6 +58,9 @@ Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de br
    cola humana sin llamar al agente. Reactívalo.
 9. **Derecho al olvido.** En **Privacidad**, pulsa **Ver cifrado** en un caso y luego **Borrar datos** de ese cliente: el
    historial sigue ahí, pero nadie puede leerlo.
+
+10. **Un PDF distinto.** Con Laura Medina, lanza «Siniestro en otro formato» y abre **Lecturas**: compara cada dato con el PDF,
+   marca lo que esté mal y guarda. En «Probar un PDF» puedes subir uno tuyo sin crear ningún expediente.
 
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
 
@@ -161,6 +164,11 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros ver SOL-2026-8800
 ./seguros versiones      # qué versiones de workflow quedan con Expedientes abiertos
 
+# Ver qué se entiende de un PDF y revisar las lecturas
+./seguros leer data/samples/11_property_escaneada.pdf      # no abre ningún expediente
+./seguros lecturas
+./seguros revisar-lectura CLM-2026-8801 --mal importe="400,00 EUR"
+
 # Hacer de persona, de firmante y de banco
 ./seguros corregir SOL-2026-8800 cubierta=Hormigón
 ./seguros decidir SOL-2026-8800 aprobar --prima 14000 --motivo "Recargo por actividad"
@@ -168,15 +176,36 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent
 
-# Comprobar los 17 casos contra su resultado esperado
+# Comprobar los 20 casos contra su resultado esperado
 ./seguros verificar
 ```
 
 Los PDF de ejemplo se crean en `data/samples` al arrancar. También puedes copiar uno en `data/sftp/BRK-ATLAS/`: el
-vigilante lo recoge como si llegara por SFTP. Tus propios PDF deben parecerse a los de ejemplo mientras uses el
-lector simulado. Si envías dos veces el mismo parte, el motor de fraude detecta la factura repetida.
+vigilante lo recoge como si llegara por SFTP. Tus propios PDF se leerán a medias mientras uses el
+lector simulado: ver [Cómo se lee un PDF](#cómo-se-lee-un-pdf). Si envías dos veces el mismo parte, el motor de fraude detecta la factura repetida.
 
 Para una IA basta con pedírselo: [AGENTS.md](AGENTS.md) le explica las normas del proyecto y cómo usar el CLI.
+
+## Cómo se lee un PDF
+
+| Lo que llega | Quién lo lee | Qué pasa después |
+| --- | --- | --- |
+| Formato conocido | El código, sin IA | Sigue solo si las reglas lo permiten |
+| Formato conocido que ha cambiado | La IA | Una persona confirma. El motivo dice qué falta o qué es nuevo |
+| Otro formato | La IA | Una persona confirma |
+| Escaneado, o con letras ilegibles | OCR local y después la IA | Una persona confirma |
+
+El código solo da por conocido un documento si encaja entero: una etiqueta de más, un renglón nuevo o un importe
+ambiguo bastan para que pase a la IA y a una persona.
+
+La pantalla **Lecturas** enseña cada PDF junto a lo que se entendió. Al revisarlas se ve cuánto se acierta con cada bróker y
+formato, y qué etiquetas han cambiado. Si un formato nuevo se repite, se añade a `backend/aip/documents/formats.py` y desde
+entonces se lee sin IA.
+
+![Pantalla Lecturas con un siniestro en otro formato: el PDF junto a los datos leídos](docs/capturas/lecturas.webp)
+
+Los formatos conocidos son los de los PDF de ejemplo. Sin claves, la IA es un lector simulado que solo entiende las variantes de
+la demo; no se ha medido el acierto de un modelo real. El OCR lee texto impreso, hasta 12 páginas por documento.
 
 ## Ampliar cuando hay más trabajo
 
@@ -277,7 +306,7 @@ queden Expedientes de esa versión abiertos. Ver [ADR 005](docs/adr/005-versione
 
 ## Usar un modelo real
 
-Por defecto lee los documentos un motor determinista. Para usar un modelo:
+Por defecto, un lector simulado hace de IA. Los formatos conocidos nunca llaman al modelo. Para usar un modelo:
 
 ```bash
 MOCK_LLM=false ANTHROPIC_API_KEY=... docker compose up --build

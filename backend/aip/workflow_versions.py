@@ -22,6 +22,7 @@ VERSIONS = (
         "workflow-v3",
         "Tarifas, coberturas y Franquicia del Registro de producto; pide los datos que faltan",
     ),
+    Version(4, "workflow-v4", "Una persona confirma lo leído de un PDF que no lleva un formato conocido"),
 )
 CURRENT = VERSIONS[-1].number
 

@@ -43,7 +43,7 @@ class Mismatch(Exception):
 def evidence(c: dict[str, Any]) -> dict[str, Any]:
     """Lo que una persona vería en el portal, en una estructura estable."""
     d = c["data"]
-    decision, review, extraction = d.get("decision") or {}, d.get("review"), d.get("extraction") or {}
+    decision, review, extraction = (d.get("decision") or {}, d.get("review"), d.get("extraction") or {})
     payout = payout_of(c["id"]) if c["kind"] == "CLAIM" else None
     return {
         "id": c["id"],
@@ -118,6 +118,57 @@ def cmd_correo(args: argparse.Namespace) -> Any:
 
 def cmd_ver(args: argparse.Namespace) -> Any:
     return evidence(case(args.expediente))
+
+
+def cmd_leer(args: argparse.Namespace) -> Any:
+    path = Path(args.pdf)
+    form = {"kind": args.tipo} if args.tipo else {}
+    r = ok(
+        api(
+            "admin.arch",
+            "POST",
+            "/readings/preview",
+            data=form,
+            files={"file": (path.name, path.read_bytes())},
+        )
+    )
+    ex = r["extraction"]
+    return {
+        "tipo": r["kind"],
+        "formato": ex["reading"]["format"],
+        "diferencias": ex["reading"]["differences"],
+        "paginas_ocr": ex["reading"]["ocr_pages"],
+        "paginas_sin_leer": ex["reading"]["unread_pages"],
+        "leido_con": "código" if ex["provider"] == "none" else ex["model"],
+        "necesita_persona": r["needs_person"],
+        "campos": {
+            k: {"valor": f["value"], "confianza": f["confidence"], "pagina": f["page"], "cita": f["quote"]}
+            for k, f in ex["fields"].items()
+        },
+    }
+
+
+def cmd_lecturas(args: argparse.Namespace) -> Any:
+    rows = ok(api("admin.arch", "GET", "/readings"))
+    return {
+        "por_formato": ok(api("admin.arch", "GET", "/readings/summary")),
+        "por_revisar": [
+            {
+                "id": r["id"],
+                "formato": r["reading"]["format"],
+                "broker": r["broker_id"],
+                "dudosos": r["doubts"],
+            }
+            for r in rows
+            if not r["review"]
+        ],
+    }
+
+
+def cmd_revisar_lectura(args: argparse.Namespace) -> Any:
+    who = args.como or REVIEWER.get(case(args.expediente)["queue"] or "", "admin.arch")
+    wrong = {name: value for name, _, value in (f.partition("=") for f in args.mal)}
+    return ok(api(who, "POST", f"/readings/{args.expediente}/review", json={"wrong": wrong}))
 
 
 def cmd_versiones(args: argparse.Namespace) -> Any:
@@ -335,6 +386,14 @@ def parser() -> argparse.ArgumentParser:
     waits(s)
     s = add("ver", cmd_ver, "Estado, motivos, citas y eventos de un expediente")
     s.add_argument("expediente")
+    s = add("leer", cmd_leer, "Qué se entiende de un PDF, sin abrir ningún expediente")
+    s.add_argument("pdf")
+    s.add_argument("--tipo", choices=["PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM"])
+    add("lecturas", cmd_lecturas, "Aciertos por bróker y formato, y lecturas por revisar")
+    s = add("revisar-lectura", cmd_revisar_lectura, "Da por buena una lectura o señala lo mal leído")
+    s.add_argument("expediente")
+    s.add_argument("--mal", nargs="+", default=[], metavar="campo[=valor]", help="sin nada, todo está bien")
+    s.add_argument("--como", metavar="USUARIO")
     add("cola", cmd_cola, "Expedientes que esperan a una persona")
     add("versiones", cmd_versiones, "Versiones de workflow y Expedientes abiertos en cada una")
     s = add("decidir", cmd_decidir, "Toma la decisión de una persona")

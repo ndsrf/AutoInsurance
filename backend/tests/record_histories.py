@@ -19,7 +19,8 @@ from conftest import ANA, DAVID, Harness, World, case_input, running
 from temporalio.testing import WorkflowEnvironment
 from test_workflows import APPROVE, payout, premium, result, reviewing, scenario, start_payout, status
 
-from aip.contracts import DocumentRef
+from aip.contracts import DocumentRef, ReadFormat, Reading
+from aip.llm.client import from_structured
 from aip.temporal import SEARCH_ATTRIBUTES
 from aip.workflow_versions import CURRENT
 
@@ -77,6 +78,18 @@ async def property_corrected(h):
     await asyncio.sleep(0.5)
     await h.update(handle, ANA, "submit_decision", APPROVE)
     await result(handle)
+    return handle
+
+
+async def property_other_format_open(h):
+    """Todo en regla, pero leído con IA de un formato que no es el conocido."""
+    h.world.read = from_structured("PROPERTY", scenario("property_auto"))
+    h.world.read.reading = Reading(format=ReadFormat.OTHER)
+    inp = case_input("PROPERTY", "SOL", {})
+    inp.structured = None
+    inp.document = DocumentRef(uri="s3://pruebas/a.pdf", sha256="0", filename="a.pdf")
+    handle = await h.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    await reviewing(h, handle)
     return handle
 
 
@@ -160,6 +173,7 @@ SITUATIONS = [
     property_auto,
     property_one_signature_open,
     property_corrected,
+    property_other_format_open,
     life_auto,
     life_sla_breached_open,
     endorsement_auto,

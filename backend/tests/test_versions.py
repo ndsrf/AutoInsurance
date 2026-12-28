@@ -80,14 +80,14 @@ def pinned(harness) -> list[int | None]:
 
 @live
 async def test_new_case_gets_the_current_version(harness):
-    assert workflow_versions.CURRENT == 3
+    assert workflow_versions.CURRENT == 4
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
     case = await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
     await result(case)
     order = await start_payout(harness, payout(480))
     await result(order)
-    assert [await version_of(case), await version_of(order)] == [3, 3]
-    assert pinned(harness) == [3, 3]
+    assert [await version_of(case), await version_of(order)] == [4, 4]
+    assert pinned(harness) == [4, 4]
 
 
 @live
@@ -108,8 +108,8 @@ async def test_version_survives_continue_as_new(harness):
             break
     await status(latest, "IN_TRANSIT")
     assert (await latest.describe()).run_id != case.first_execution_run_id
-    assert await version_of(latest) == 3
-    assert pinned(harness) == [3, 3]
+    assert await version_of(latest) == 4
+    assert pinned(harness) == [4, 4]
     await latest.terminate()
 
 
@@ -136,7 +136,8 @@ def test_open_cases_by_version():
     assert [(v["version"], v["open_cases"], v["current"]) for v in report] == [
         (1, 2, False),
         (2, 1, False),
-        (3, 0, True),
+        (3, 0, False),
+        (4, 0, True),
     ]
 
 

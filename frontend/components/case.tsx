@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CHANNEL, EVENT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
+import { CHANNEL, EVENT, FORMAT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
 import type { CaseDetail, Evidence, FieldSpec } from "@/lib/types";
 import { Badge, Button, Panel, StatusBadge } from "./ui";
@@ -94,12 +94,12 @@ export function DocumentViewer({ c, focus, onPage }: { c: CaseDetail; focus: Foc
   );
 }
 
-function Confidence({ e }: { e: Evidence }) {
+export function Confidence({ e }: { e: Evidence }) {
   if (e.value == null) return <Badge tone="bad">Falta</Badge>;
   return <Badge tone={e.confidence >= 0.9 ? "ok" : e.confidence > 0 ? "warn" : "bad"}>{pct(e.confidence)}</Badge>;
 }
 
-const display = (spec: FieldSpec, e: Evidence | undefined) =>
+export const display = (spec: FieldSpec, e: Evidence | undefined) =>
   e?.value == null ? "–" : spec.type === "money" ? eur(Number(e.value)) : spec.type === "int" ? String(e.value) : show(e.value);
 
 export function Fields({
@@ -133,7 +133,12 @@ export function Fields({
 
   return (
     <Panel
-      title="Datos extraídos"
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          Datos extraídos
+          {ex.reading && <Badge tone={FORMAT[ex.reading.format][1]}>{FORMAT[ex.reading.format][0]}</Badge>}
+        </span>
+      }
       aside={
         canEdit &&
         (edits ? (

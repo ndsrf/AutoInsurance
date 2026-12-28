@@ -1,0 +1,258 @@
+# Plataforma completa. No necesita .env: todos los valores tienen un defecto de desarrollo.
+# Los puertos se publican solo en 127.0.0.1.
+name: aip
+
+x-backend: &backend
+  image: aip-backend
+  build: &backend-build
+    context: ./backend
+    target: app
+  restart: unless-stopped
+  init: true
+
+x-env: &env
+  DATABASE_URL: postgresql+psycopg://aip:aip-dev-only@postgres:5432/aip
+  TEMPORAL_ADDRESS: temporal:7233
+  AUTH_URL: http://auth:8001
+  CODEC_URL: http://codec:8002
+  PAS_URL: http://pas:8003
+  EVALUATION_URL: http://evaluation:8004
+  FRAUD_URL: http://fraud:8005
+  BANK_URL: http://bank:8006
+  GATEWAY_URL: http://gateway:8000
+  MINIO_ENDPOINT: minio:9000
+  MINIO_ACCESS_KEY: aipadmin
+  MINIO_SECRET_KEY: aipadmin-dev-only
+  WORM_RETENTION_DAYS: ${WORM_RETENTION_DAYS:-365}
+
+x-kms: &kms { KMS_TOKEN: dev-kms-token }
+x-llm: &llm { MOCK_LLM: "${MOCK_LLM:-true}" }
+
+x-health: &health
+  interval: 5s
+  timeout: 5s
+  retries: 30
+  start_period: 20s
+
+x-after-bootstrap: &after-bootstrap
+  bootstrap: { condition: service_completed_successfully }
+  codec: { condition: service_healthy }
+
+services:
+  # --- Infraestructura -------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: aip, POSTGRES_PASSWORD: aip-dev-only, POSTGRES_DB: aip }
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "pg_isready -U aip -d aip"]
+    restart: unless-stopped
+
+  temporal:
+    image: temporalio/auto-setup:1.29.7
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: aip
+      POSTGRES_PWD: aip-dev-only
+      SKIP_DEFAULT_NAMESPACE_CREATION: "true"
+    ports: ["127.0.0.1:7233:7233"]
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "temporal operator cluster health --address $$(hostname -i | cut -d' ' -f1):7233"]
+    restart: unless-stopped
+
+  temporal-ui:
+    image: temporalio/ui:2.61.0
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_DEFAULT_NAMESPACE: uw-property
+      TEMPORAL_CORS_ORIGINS: http://localhost:8233
+      TEMPORAL_CSRF_COOKIE_INSECURE: "true"
+      TEMPORAL_DISABLE_NEWS_FETCH: "true"
+      # El navegador pide el descifrado a este endpoint con la sesión del portal.
+      TEMPORAL_CODEC_ENDPOINT: http://localhost:8002
+      TEMPORAL_CODEC_INCLUDE_CREDENTIALS: "true"
+    ports: ["127.0.0.1:8233:8080"]
+    depends_on: { temporal: { condition: service_healthy } }
+    restart: unless-stopped
+
+  minio:
+    # Fork comunitario: la imagen minio/minio ya no está publicada en Docker Hub.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: server /data --console-address :9001
+    environment: { MINIO_ROOT_USER: aipadmin, MINIO_ROOT_PASSWORD: aipadmin-dev-only }
+    volumes: ["minio-data:/data"]
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    restart: unless-stopped
+
+  bootstrap:
+    <<: *backend
+    command: python -m aip.bootstrap
+    environment: { <<: *env, SAMPLES_DIR: /data/samples }
+    volumes: ["./data/samples:/data/samples"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      temporal: { condition: service_healthy }
+      minio: { condition: service_started }
+    restart: on-failure:5
+
+  # --- Seguridad --------------------------------------------------------------
+  auth:
+    <<: *backend
+    command: uvicorn aip.services.auth:app --host 0.0.0.0 --port 8001 --no-access-log
+    environment: { <<: *env, KEYS_DIR: /keys }
+    volumes: ["auth-keys:/keys"]
+    ports: ["127.0.0.1:8001:8001"]
+    depends_on: { bootstrap: { condition: service_completed_successfully } }
+    healthcheck: { <<: *health, test: ["CMD", "python", "-m", "aip.healthcheck", "8001"] }
+
+  codec:
+    <<: *backend
+    command: uvicorn aip.services.codec_server:app --host 0.0.0.0 --port 8002 --no-access-log
+    environment: { <<: [*env, *kms], KEYS_DIR: /keys }
+    volumes: ["kms-keys:/keys"]
+    ports: ["127.0.0.1:8002:8002"]
+    depends_on: { bootstrap: { condition: service_completed_successfully } }
+    healthcheck: { <<: *health, test: ["CMD", "python", "-m", "aip.healthcheck", "8002"] }
+
+  # --- Mocks de negocio ---------------------------------------------------------
+  pas:
+    <<: *backend
+    command: uvicorn aip.services.pas:app --host 0.0.0.0 --port 8003 --no-access-log
+    environment: { <<: *env, PAS_API_KEY: dev-pas-write-key }
+    ports: ["127.0.0.1:8003:8003"]
+    depends_on: { bootstrap: { condition: service_completed_successfully } }
+    healthcheck: { <<: *health, test: ["CMD", "python", "-m", "aip.healthcheck", "8003"] }
+
+  evaluation:
+    <<: *backend
+    command: uvicorn aip.services.evaluation:app --host 0.0.0.0 --port 8004 --no-access-log
+    environment: { <<: *env }
+    ports: ["127.0.0.1:8004:8004"]
+    healthcheck: { <<: *health, test: ["CMD", "python", "-m", "aip.healthcheck", "8004"] }
+
+  fraud:
+    <<: *backend
+    command: uvicorn aip.services.fraud:app --host 0.0.0.0 --port 8005 --no-access-log
+    environment: { <<: *env }
+    ports: ["127.0.0.1:8005:8005"]
+    depends_on: { bootstrap: { condition: service_completed_successfully } }
+    healthcheck: { <<: *health, test: ["CMD", "python", "-m", "aip.healthcheck", "8005"] }
+
+  bank:
+    <<: *backend
+    command: uvicorn aip.services.bank:app --host 0.0.0.0 --port 8006 --no-access-log
+    environment: { <<: *env, BANK_API_KEY: dev-bank-key }
+    ports: ["127.0.0.1:8006:8006"]
+    depends_on: { bootstrap: { condition: service_completed_successfully } }
+    healthcheck: { <<: *health, test: ["CMD", "python", "-m", "aip.healthcheck", "8006"] }
+
+  # --- Workers: un contenedor por pool, cada uno con sus credenciales --------------
+  worker-workflows:
+    <<: *backend
+    command: python -m aip.worker workflows
+    environment: { <<: [*env, *kms] }
+    depends_on: { <<: *after-bootstrap }
+
+  worker-core:
+    <<: *backend
+    command: python -m aip.worker core
+    environment: { <<: [*env, *kms] }
+    depends_on: { <<: *after-bootstrap }
+
+  worker-llm:
+    <<: *backend
+    command: python -m aip.worker llm
+    environment:
+      <<: [*env, *kms, *llm]
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    depends_on: { <<: *after-bootstrap }
+
+  worker-internal:
+    <<: *backend
+    command: python -m aip.worker internal
+    environment: { <<: [*env, *kms] }
+    depends_on: { <<: *after-bootstrap }
+
+  worker-pas:
+    <<: *backend
+    command: python -m aip.worker pas
+    environment: { <<: [*env, *kms], PAS_API_KEY: dev-pas-write-key }
+    depends_on: { <<: *after-bootstrap }
+
+  worker-finance:
+    <<: *backend
+    command: python -m aip.worker finance
+    environment: { <<: [*env, *kms], BANK_API_KEY: dev-bank-key }
+    depends_on: { <<: *after-bootstrap }
+
+  # --- Ingesta y portal ---------------------------------------------------------
+  gateway:
+    <<: *backend
+    command: uvicorn aip.services.gateway.app:app --host 0.0.0.0 --port 8000 --no-access-log
+    environment:
+      <<: [*env, *kms, *llm]
+      # Solo para evaluar borradores desde Gobierno IA cuando MOCK_LLM=false.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      INGEST_TOKEN: dev-ingest-token
+      SFTP_DIR: /data/sftp
+    volumes: ["./data/sftp:/data/sftp"]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      <<: *after-bootstrap
+      auth: { condition: service_healthy }
+      pas: { condition: service_healthy }
+      bank: { condition: service_healthy }
+    healthcheck: { <<: *health, test: ["CMD", "python", "-m", "aip.healthcheck", "8000"] }
+
+  sftp-watcher:
+    <<: *backend
+    command: python -m aip.watcher
+    environment: { <<: *env, INGEST_TOKEN: dev-ingest-token, SFTP_DIR: /data/sftp }
+    volumes: ["./data/sftp:/data/sftp"]
+    depends_on: { gateway: { condition: service_healthy } }
+
+  portal:
+    image: aip-portal
+    build: ./frontend
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: { gateway: { condition: service_healthy } }
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"] }
+    init: true
+    restart: unless-stopped
+
+  # --- Herramientas (make test | make eval | make demo) ----------------------------
+  tests:
+    image: aip-backend-test
+    build: { <<: *backend-build, target: test }
+    profiles: [tools]
+    command: pytest -q
+
+  demo:
+    <<: *backend
+    profiles: [tools]
+    restart: "no"
+    command: python /scripts/run_demo.py
+    environment:
+      GATEWAY_URL: http://gateway:8000
+      AUTH_URL: http://auth:8001
+      CODEC_URL: http://codec:8002
+      PAS_URL: http://pas:8003
+      EVALUATION_URL: http://evaluation:8004
+      FRAUD_URL: http://fraud:8005
+      BANK_URL: http://bank:8006
+      PORTAL_URL: http://portal:3000
+      TEMPORAL_UI_URL: http://temporal-ui:8080
+    volumes: ["./scripts:/scripts:ro"]
+
+volumes:
+  postgres-data:
+  minio-data:
+  auth-keys:
+  kms-keys:

@@ -1,0 +1,200 @@
+"""Contratos compartidos por gateway, workflows y activities."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class Kind(StrEnum):
+    PROPERTY = "PROPERTY"
+    LIFE = "LIFE"
+    ENDORSEMENT = "ENDORSEMENT"
+    CLAIM = "CLAIM"
+    PAYOUT = "PAYOUT"
+    PREMIUM = "PREMIUM"
+
+
+class Channel(StrEnum):
+    EMAIL = "EMAIL"
+    SFTP = "SFTP"
+    API_DOC = "API_DOC"
+    API_JSON = "API_JSON"
+    INTERNAL = "INTERNAL"
+
+
+class Route(StrEnum):
+    AUTO_APPROVE = "AUTO_APPROVE"
+    HUMAN_REVIEW = "HUMAN_REVIEW"
+    AUTO_REJECT = "AUTO_REJECT"
+    SIU = "SIU"
+
+
+class Queue(StrEnum):
+    UNDERWRITING = "UNDERWRITING"
+    CLAIMS = "CLAIMS"
+    FINANCE = "FINANCE"
+
+
+class Role(StrEnum):
+    UNDERWRITER = "underwriter"
+    SENIOR_UNDERWRITER = "senior_underwriter"
+    CLAIMS = "claims_handler"
+    FINANCE = "finance"
+    GOVERNANCE = "ai_governance"
+    BROKER = "broker"
+
+
+class Action(StrEnum):
+    APPROVE = "APPROVE"
+    REJECT = "REJECT"
+    REQUEST_INFO = "REQUEST_INFO"
+    SEND_TO_SIU = "SEND_TO_SIU"
+
+
+class Identity(BaseModel):
+    sub: str
+    name: str = ""
+    roles: list[str] = []
+
+
+class DocumentRef(BaseModel):
+    """Claim Check: por Temporal solo viajan el URI y el hash."""
+
+    uri: str
+    sha256: str
+    filename: str
+    pages: int = 0
+
+
+class CaseInput(BaseModel):
+    case_id: str
+    kind: Kind
+    channel: Channel
+    broker_id: str
+    document: DocumentRef | None = None
+    structured: dict[str, Any] | None = None
+    force_qa: bool = False
+    sla_seconds: int | None = None
+
+
+class Evidence(BaseModel):
+    value: Any = None
+    confidence: float = 0.0
+    page: int | None = None
+    quote: str | None = None
+    verified: bool = False
+    note: str | None = None
+
+
+class Extraction(BaseModel):
+    fields: dict[str, Evidence] = {}
+    summary: str = ""
+    injection_flags: list[str] = []
+    redacted: dict[str, int] = {}
+    provider: str = "mock"
+    model: str = ""
+    prompt_version: str = ""
+    tokens_in: int = 0
+    tokens_out: int = 0
+
+    def val(self, name: str) -> Any:
+        f = self.fields.get(name)
+        return f.value if f else None
+
+
+class AgentConfig(BaseModel):
+    """Configuración inmutable que se fija al iniciar cada expediente."""
+
+    agent_id: str
+    version: str
+    prompt_version: str
+    provider: str
+    model: str
+    fallback_provider: str | None = None
+    fallback_model: str | None = None
+    prompt_template: str
+    tool_allowlist: list[str] = []
+    thresholds: dict[str, float] = {}
+    shadow_version: str | None = None
+    shadow_thresholds: dict[str, float] | None = None
+
+
+class Decision(BaseModel):
+    route: Route
+    reasons: list[str] = []
+
+
+class Rating(BaseModel):
+    premium: float
+    risk_profile: str
+    breakdown: list[dict[str, Any]] = []
+
+
+class ReviewRequest(BaseModel):
+    action: Action
+    justification: str = ""
+    adjusted_premium: float | None = None
+
+
+class Approval(BaseModel):
+    sub: str
+    name: str
+    action: Action
+    justification: str = ""
+    at: str
+
+
+class ReviewAck(BaseModel):
+    status: str
+    approvals: int
+    required: int
+
+
+class CasePatch(BaseModel):
+    """Proyección del estado del workflow sobre las tablas que lee el portal."""
+
+    case_id: str
+    event: str
+    status: str | None = None
+    queue: Queue | None = None
+    clear_queue: bool = False
+    data: dict[str, Any] = Field(default_factory=dict)
+    details: dict[str, Any] = Field(default_factory=dict)
+    sla_due_at: str | None = None
+    config_version: str | None = None
+    route: str | None = None
+    qa_sampled: bool | None = None
+    policy_id: str | None = None
+    amount: float | None = None
+    premium: float | None = None
+    title: str | None = None
+    closed: bool = False
+
+
+class CaseResult(BaseModel):
+    case_id: str
+    status: str
+    reference: str | None = None
+    reasons: list[str] = []
+
+
+class PayoutInput(BaseModel):
+    claim_id: str
+    policy_id: str
+    broker_id: str
+    amount: float
+    beneficiary: str
+    iban: str
+    fraud_level: str
+    claim_approved_by: str
+    sla_seconds: int | None = None
+
+
+class PremiumInput(CaseInput):
+    """`polls` y `waited_seconds` solo se rellenan en Continue-As-New."""
+
+    polls: int = 0
+    waited_seconds: float = 0

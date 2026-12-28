@@ -1,0 +1,409 @@
+"""Recorrido de extremo a extremo sobre la plataforma arrancada.
+
+Inyecta casos por todos los canales, toma las decisiones humanas y comprueba el
+resultado de cada flujo. Se puede repetir: cada ejecución crea expedientes nuevos.
+Sale con código 1 si algo no cuadra.
+"""
+
+import os
+import random
+import sys
+import time
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+
+GATEWAY = os.environ.get("GATEWAY_URL", "http://localhost:8000")
+AUTH = os.environ.get("AUTH_URL", "http://localhost:8001")
+CODEC = os.environ.get("CODEC_URL", "http://localhost:8002")
+PAS = os.environ.get("PAS_URL", "http://localhost:8003")
+SERVICES = {
+    "Gateway": f"{GATEWAY}/health",
+    "Auth": f"{AUTH}/.well-known/jwks.json",
+    "Codec + KMS": f"{CODEC}/health",
+    "PAS": f"{PAS}/health",
+    "Evaluación": os.environ.get("EVALUATION_URL", "http://localhost:8004") + "/health",
+    "Fraude": os.environ.get("FRAUD_URL", "http://localhost:8005") + "/health",
+    "Banco + ERP": os.environ.get("BANK_URL", "http://localhost:8006") + "/health",
+    "Temporal UI": os.environ.get("TEMPORAL_UI_URL", "http://localhost:8233"),
+    "Portal": os.environ.get("PORTAL_URL", "http://localhost:3000") + "/health",
+}
+TIMEOUT = 60
+
+http = httpx.Client(timeout=30, follow_redirects=True)
+tokens: dict[str, str] = {}
+passed = 0
+failures: list[str] = []
+
+
+def check(name: str, ok: bool, detail: Any = "") -> None:
+    global passed
+    if ok:
+        passed += 1
+        print(f"  \033[32m✓\033[0m {name}")
+    else:
+        failures.append(name)
+        print(f"  \033[31m✗\033[0m {name}  {detail}")
+
+
+def section(title: str) -> None:
+    print(f"\n\033[1m{title}\033[0m")
+
+
+def api(user: str, method: str, path: str, **kw: Any) -> httpx.Response:
+    if user not in tokens:
+        r = http.post(f"{AUTH}/login", json={"username": user})
+        r.raise_for_status()
+        tokens[user] = r.json()["access_token"]
+        http.cookies.clear()
+    return http.request(method, GATEWAY + path, headers={"Authorization": f"Bearer {tokens[user]}"}, **kw)
+
+
+def ok(r: httpx.Response) -> Any:
+    if r.is_error:
+        raise RuntimeError(f"{r.request.method} {r.request.url.path} -> {r.status_code} {r.text[:300]}")
+    return r.json()
+
+
+def launch(scenario: str, channel: str = "EMAIL", **kw: Any) -> str:
+    known = {c["id"] for c in ok(api("admin.arch", "GET", "/cases?limit=500"))}
+    result = ok(
+        api("admin.arch", "POST", "/sim/launch", json={"scenario": scenario, "channel": channel, **kw})
+    )
+    if result["case_id"]:
+        return result["case_id"]
+    # Por SFTP el expediente aparece cuando el vigilante recoge el fichero.
+    return poll(
+        lambda: next(
+            (
+                c["id"]
+                for c in ok(api("admin.arch", "GET", "/cases?limit=500"))
+                if c["id"] not in known and (c["document"] or {}).get("filename") == result["filename"]
+            ),
+            None,
+        ),
+        f"recogida SFTP de {result['filename']}",
+    )
+
+
+def poll(fn: Callable[[], Any], what: str) -> Any:
+    limit = time.monotonic() + TIMEOUT
+    while time.monotonic() < limit:
+        if value := fn():
+            return value
+        time.sleep(0.4)
+    raise RuntimeError(f"Tiempo agotado: {what}")
+
+
+def case(case_id: str) -> dict[str, Any]:
+    return ok(api("admin.arch", "GET", f"/cases/{case_id}"))
+
+
+def wait(case_id: str, *statuses: str) -> dict[str, Any]:
+    last: dict[str, Any] = {}
+
+    def reached() -> dict[str, Any] | None:
+        nonlocal last
+        r = api("admin.arch", "GET", f"/cases/{case_id}")
+        if r.status_code == 404:
+            return None
+        last = ok(r)
+        return last if last["status"] in statuses else None
+
+    try:
+        return poll(reached, f"{case_id} en {statuses}")
+    except RuntimeError as e:
+        raise RuntimeError(f"{e}; quedó en {last.get('status')}") from None
+
+
+def decide(user: str, case_id: str, action: str = "APPROVE", **kw: Any) -> httpx.Response:
+    return api(user, "POST", f"/cases/{case_id}/decision", json={"action": action, **kw})
+
+
+def reasons(c: dict[str, Any]) -> str:
+    return " | ".join(c["data"].get("decision", {}).get("reasons", []))
+
+
+def switch(agent: str, engaged: bool) -> None:
+    ok(api("admin.arch", "PUT", f"/governance/kill-switches/{agent}", json={"engaged": engaged}))
+
+
+# --- Flujos ---------------------------------------------------------------------
+def services() -> None:
+    section("1. Servicios")
+    for name, url in SERVICES.items():
+        try:
+            r = http.get(url)
+            check(f"{name} responde", r.is_success, r.status_code)
+        except httpx.HTTPError as e:
+            check(f"{name} responde", False, type(e).__name__)
+    r = http.get(f"{GATEWAY}/cases")
+    check("La API exige sesión", r.status_code == 401, r.status_code)
+
+
+def underwriting() -> str:
+    section("2. Underwriting multirramo por cuatro canales")
+    c = wait(launch("property_auto", "EMAIL", force_qa=True), "PENDING_SIGNATURE")
+    check(
+        "Email: Property auto-aprobada y volcada al PAS",
+        c["route"] == "AUTO_APPROVE" and bool(c["policy_id"]),
+        c["route"],
+    )
+    check("Marcada para QA Sampling", c["qa_sampled"])
+    cited = [f for f in c["data"]["extraction"]["fields"].values() if f["verified"]]
+    check("Cada dato lleva página y cita literal", all(f["page"] and f["quote"] for f in cited), cited)
+    check("PII ocultada al agente", c["data"]["extraction"]["redacted"].get("NIF", 0) >= 1)
+    signed_policy = c["policy_id"]
+    qa_case = c["id"]
+
+    c = wait(launch("property_reject", "SFTP"), "REJECTED")
+    check("SFTP: actividad excluida auto-rechazada", c["route"] == "AUTO_REJECT", reasons(c))
+    c = wait(launch("life_auto", "API_JSON"), "PENDING_SIGNATURE")
+    check("API JSON: Life aprobada sin llamar al agente", c["llm_calls"] == [], c["llm_calls"])
+
+    c = wait(launch("property_low_confidence", "API_DOC"), "PENDING_REVIEW")
+    check("API PDF: confianza baja a cola humana", "confianza 78%" in reasons(c), reasons(c))
+    r = decide("laura.claims", c["id"])
+    check("Un rol ajeno no puede decidir", r.status_code == 403, r.text)
+    r = decide("ana.underwriter", c["id"], adjusted_premium=15_500)
+    check("Ajustar la prima exige justificación", r.status_code == 409, r.text)
+    ok(decide("ana.underwriter", c["id"], adjusted_premium=15_500, justification="Recargo por panel PUR"))
+    c = wait(c["id"], "PENDING_SIGNATURE")
+    check("Aprobada por la suscriptora con prima ajustada", c["premium"] == 15_500, c["premium"])
+
+    c = wait(launch("property_injection"), "PENDING_REVIEW")
+    check("Un prompt injection nunca se auto-aprueba", "prompt injection" in reasons(c), reasons(c))
+    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Documento manipulado"))
+
+    c = wait(launch("property_high_sum"), "PENDING_REVIEW")
+    ok(decide("ana.underwriter", c["id"]))
+    r = decide("ana.underwriter", c["id"])
+    check("Alta suma: la misma persona no firma dos veces", r.status_code == 409, r.text)
+    ok(decide("carlos.qa", c["id"]))
+    wait(c["id"], "PENDING_SIGNATURE")
+    check("Alta suma: emitida con dos firmas distintas", True)
+
+    r = api(
+        "carlos.qa",
+        "POST",
+        f"/qa/samples/{qa_case}/review",
+        json={
+            "verdict": "DISAGREE",
+            "category": "RATING",
+            "correct_route": "HUMAN_REVIEW",
+            "comment": "Comprobación automática de la demo",
+        },
+    )
+    golden = ok(api("carlos.qa", "GET", "/qa/golden-candidates"))
+    check(
+        "Una discrepancia de QA pasa a candidata del Golden Dataset",
+        r.is_success and any(g["case_id"] == qa_case for g in golden),
+        r.text,
+    )
+    return signed_policy
+
+
+def endorsements() -> None:
+    section("3. Suplementos")
+    c = wait(launch("endorsement_auto"), "PENDING_SIGNATURE")
+    end = c["data"]["endorsement_id"]
+    check(
+        "Suplemento auto-aprobado con diff contra el PAS", len(c["data"]["diff"]) >= 1, c["data"].get("diff")
+    )
+    before = http.get(f"{PAS}/policies/POL-2026-1002").json()["terms"]["suma_asegurada"]
+    ok(api("ana.underwriter", "POST", f"/sim/sign/{end}", json={}))
+    after = http.get(f"{PAS}/policies/POL-2026-1002").json()["terms"]["suma_asegurada"]
+    check("La firma externa aplica el cambio a la póliza", after > before, (before, after))
+    c = wait(launch("endorsement_review"), "PENDING_REVIEW")
+    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Falta informe de tasación"))
+    wait(c["id"], "REJECTED")
+    check("Aumento del 90 % escalado y rechazado por la suscriptora", True)
+
+
+def claims() -> None:
+    section("4. Siniestros, fraude y pagos")
+    c = wait(launch("claim_unsigned"), "REJECTED")
+    check("Póliza sin firmar: siniestro detenido", "sin firmar" in reasons(c), reasons(c))
+    check("...sin llegar al motor de fraude", "fraud" not in c["data"])
+
+    ok(api("david.finance1", "POST", "/sim/lose-next-bank-response"))
+    c = wait(launch("claim_normal"), "PAID")
+    pay = wait(f"payout-{c['id']}", "PAID")
+    transfers = [
+        t
+        for t in ok(api("david.finance1", "GET", "/finance/transfers"))
+        if t["idempotency_key"] == f"payout-{c['id']}-v1"
+    ]
+    check(
+        "Respuesta bancaria perdida: se reintenta y hay una sola transferencia",
+        len(transfers) == 1 and transfers[0]["replays"] >= 1 and pay["route"] == "AUTO_APPROVE",
+        transfers,
+    )
+    c = wait(launch("claim_fraud", "SFTP"), "SIU")
+    check(
+        "Factura duplicada: semáforo rojo y derivación a SIU",
+        c["data"]["fraud"]["level"] == "RED",
+        c["data"].get("fraud"),
+    )
+    r = api("admin.arch", "GET", f"/cases/payout-{c['id']}")
+    check("...sin orden de pago", r.status_code == 404, r.status_code)
+
+    c = launch("claim_four_eyes")
+    pay = wait(f"payout-{c}", "PENDING_REVIEW")["id"]
+    ok(decide("david.finance1", pay))
+    r = decide("david.finance1", pay)
+    check("4 ojos: approver_2 != approver_1", r.status_code == 409 and "otra persona" in r.text, r.text)
+    ok(decide("elena.finance2", pay))
+    wait(c, "PAID")
+    check("4 ojos: pagado con dos firmantes", True)
+
+    c = wait(launch("claim_review"), "PENDING_REVIEW")
+    ok(decide("laura.claims", c["id"], "REJECT", justification="Daño excluido en la póliza"))
+    wait(c["id"], "REJECTED")
+    check("Importe alto resuelto por la tramitadora", True)
+
+
+def premiums(policy: str) -> None:
+    section("5. Conciliación de primas")
+    ok(api("ana.underwriter", "POST", f"/sim/sign/{policy}", json={}))
+    c = wait(launch("premium_confirmed"), "PREMIUM_PAID")
+    row = http.get(f"{PAS}/policies/{c['policy_id']}").json()
+    check("Cobro confirmado y PAS actualizado", row["premium_paid_at"] is not None, row["status"])
+
+    c = wait(launch("premium_in_transit", "API_JSON"), "IN_TRANSIT")
+    ok(api("david.finance1", "POST", f"/sim/confirm-transfer/{c['policy_id']}"))
+    wait(c["id"], "PREMIUM_PAID")
+    check("En tránsito: el workflow espera y despierta al confirmar el banco", True)
+
+    # Garantiza una prima con importe suficiente para simular el descuadre.
+    big = wait(launch("property_low_confidence"), "PENDING_REVIEW")
+    ok(decide("ana.underwriter", big["id"]))
+    big = wait(big["id"], "PENDING_SIGNATURE")
+    ok(api("ana.underwriter", "POST", f"/sim/sign/{big['policy_id']}", json={}))
+    c = wait(launch("premium_mismatch"), "PENDING_REVIEW")
+    check("Descuadre de -150 EUR a la cola de Finanzas", "-150.00" in reasons(c), reasons(c))
+    ok(decide("elena.finance2", c["id"], "REJECT", justification="Se reclama la diferencia al bróker"))
+    wait(c["id"], "REJECTED")
+
+
+def kill_switches() -> None:
+    section("6. Kill Switch en tiempo real")
+    try:
+        switch("property-uw-agent", True)
+        c = wait(launch("property_auto"), "PENDING_REVIEW")
+        check("Property en pausa: a cola manual y sin llamar al agente", c["llm_calls"] == [], c["llm_calls"])
+        fields = {"tomador": "Carga Manual SL", "suma_asegurada": "500.000 EUR"}
+        ok(api("ana.underwriter", "POST", f"/cases/{c['id']}/corrections", json={"fields": fields}))
+        c = poll(lambda: (x := case(c["id"]))["title"] == "Carga Manual SL" and x, "recálculo tras corregir")
+        r = decide("ana.underwriter", c["id"])
+        check("No se aprueba con datos críticos vacíos", r.status_code == 409, r.text)
+        ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de Kill Switch"))
+    finally:
+        switch("property-uw-agent", False)
+    try:
+        switch("finance-payout-agent", True)
+        pay = wait(f"payout-{launch('claim_normal')}", "PENDING_REVIEW")
+        check("Pagos en pausa: hasta el importe bajo pasa por 4 ojos", "Kill Switch" in reasons(pay))
+        ok(decide("david.finance1", pay["id"], "REJECT", justification="Prueba de Kill Switch"))
+    finally:
+        switch("finance-payout-agent", False)
+
+
+def security() -> None:
+    section("7. Seguridad y RGPD")
+    pdf = b"%PDF-1.4 falso"
+    form = {"sender": "ventas@desconocido.example", "message_id": "x", "spf": "pass", "dkim": "pass"}
+    r = api("ana.underwriter", "POST", "/ingest/email", data=form, files={"file": ("a.pdf", pdf)})
+    check("Correo sin DMARC rechazado", r.status_code == 403 and "DMARC" in r.text, r.text)
+    r = api(
+        "ana.underwriter",
+        "POST",
+        "/ingest/email",
+        data=form | {"dmarc": "pass"},
+        files={"file": ("a.pdf", pdf)},
+    )
+    check("Remitente no registrado rechazado", r.status_code == 403, r.text)
+    r = api(
+        "ana.underwriter",
+        "POST",
+        "/ingest/documents",
+        data={"broker_id": "BRK-ATLAS"},
+        files={"file": ("a.pdf", pdf)},
+    )
+    check("PDF dañado rechazado", r.status_code == 422, r.text)
+
+    nif = f"{random.randrange(10**8):08d}K"
+    body = {
+        "kind": "LIFE",
+        "broker_id": "BRK-ATLAS",
+        "data": {
+            "tomador": "Persona De Prueba", "nif": nif, "edad": 40, "profesion": "Docente",
+            "fumador": False, "imc": 22.0, "antecedentes": "Ninguno", "capital": 100000,
+        },
+    }  # fmt: skip
+    key = {"Idempotency-Key": f"demo-{nif}"}
+    headers = {"Authorization": f"Bearer {tokens['ana.underwriter']}"} | key
+    first = ok(http.post(f"{GATEWAY}/ingest/submissions", json=body, headers=headers))
+    again = ok(http.post(f"{GATEWAY}/ingest/submissions", json=body, headers=headers))
+    check("Reenvío con la misma Idempotency-Key: un solo expediente", first["case_id"] == again["case_id"])
+    c = wait(first["case_id"], "PENDING_SIGNATURE")
+    proof = ok(api("admin.arch", "GET", f"/governance/encryption/{c['id']}"))
+    check("Event History cifrado y legible con clave", proof["readable"] and nif in proof["plaintext"], proof)
+    r = api("laura.claims", "POST", f"/governance/customers/{c['customer_ref']}/shred")
+    check("Solo Gobierno puede borrar un cliente", r.status_code == 403, r.status_code)
+    poll(lambda: case(c["id"])["archived_at"], "archivo WORM")
+    check("Historial archivado en el bucket WORM", True)
+    ok(api("admin.arch", "POST", f"/governance/customers/{c['customer_ref']}/shred"))
+    proof = ok(api("admin.arch", "GET", f"/governance/encryption/{c['id']}"))
+    check("Crypto-shredding: el historial queda ilegible", not proof["readable"], proof)
+
+
+def governance() -> None:
+    section("8. Gobierno IA")
+    agent = next(
+        a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "property-uw-agent"
+    )
+    active = next(v for v in agent["versions"] if v["status"] == "active")
+    risky = {**active["thresholds"], "min_confidence": 0.5, "max_sum_auto": 9e6, "max_premium_auto": 9e6}
+    path = "/governance/agents/property-uw-agent"
+    draft = ok(
+        api(
+            "admin.arch",
+            "POST",
+            f"{path}/drafts",
+            json={
+                "thresholds": risky,
+                "prompt_template": active["prompt_template"],
+                "notes": "Borrador peligroso creado por make demo",
+            },
+        )
+    )
+    report = ok(api("admin.arch", "POST", f"{path}/versions/{draft['version']}/evaluate"))["evaluation"]
+    check("El Golden Dataset detecta un borrador que relaja umbrales", not report["passed"], report)
+    r = api("admin.arch", "POST", f"{path}/versions/{draft['version']}/promote")
+    check("...y bloquea su promoción", r.status_code == 409, r.text)
+
+
+def main() -> int:
+    started = time.monotonic()
+    try:
+        services()
+        policy = underwriting()
+        endorsements()
+        claims()
+        premiums(policy)
+        kill_switches()
+        security()
+        governance()
+    except (RuntimeError, httpx.HTTPError) as e:
+        failures.append(str(e))
+        print(f"\n\033[31mDemo interrumpida:\033[0m {e}")
+    print(
+        f"\n{passed} comprobaciones correctas, {len(failures)} fallidas, {time.monotonic() - started:.0f} s"
+    )
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

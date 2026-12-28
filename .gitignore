@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+node_modules/
+.next/
+.env
+data/samples/*
+!data/samples/.gitkeep
+data/sftp/*
+!data/sftp/.gitkeep
+*.tsbuildinfo

@@ -1,0 +1,166 @@
+"""Datos de referencia ficticios compartidos por semillas, mocks y generador de PDFs."""
+
+import re
+from dataclasses import dataclass
+
+BROKERS = [
+    ("BRK-ATLAS", "Atlas Correduría", "atlas-correduria.example"),
+    ("BRK-NORTE", "Norte Brokers", "nortebrokers.example"),
+    ("BRK-SUR", "Mediación Sur", "mediacionsur.example"),
+]
+BLOCKED_BROKER = ("BRK-GRIS", "Correduría Gris (autorización retirada)", "correduriagris.example")
+
+USERS = [
+    ("ana.underwriter", "Ana García", "Suscriptora Property / Life", ["underwriter"]),
+    (
+        "carlos.qa",
+        "Carlos Ruiz",
+        "Suscriptor sénior / QA",
+        ["underwriter", "senior_underwriter"],
+    ),
+    ("laura.claims", "Laura Medina", "Tramitadora de siniestros", ["claims_handler"]),
+    ("david.finance1", "David Soler", "Finanzas (firmante 1)", ["finance"]),
+    ("elena.finance2", "Elena Prat", "Finanzas (firmante 2)", ["finance"]),
+    ("admin.arch", "Alex Molina", "Gobierno IA / Arquitectura", ["ai_governance"]),
+]
+
+
+@dataclass(frozen=True)
+class Site:
+    """Ficha que devuelven las APIs internas para una dirección conocida."""
+
+    address: str
+    flood: str
+    fire: str
+    fire_station_km: float
+    covered: bool
+    building: str
+    year: int
+
+
+SITES = {
+    "guadalhorce": Site(
+        "Polígono Guadalhorce, Calle Hermanos Lumière 12, Málaga",
+        "medio", "medio", 3.1, True, "Industrial tipo B", 2004,
+    ),
+    "castellana": Site(
+        "Paseo de la Castellana 210, Madrid",
+        "bajo", "bajo", 1.8, True, "Oficinas", 2012,
+    ),
+    "gran via": Site(
+        "Gran Vía 45, Bilbao",
+        "bajo", "bajo", 1.2, True, "Comercial", 2009,
+    ),
+    "zuera": Site(
+        "Polígono El Campillo, Parcela 8, Zuera",
+        "bajo", "medio", 6.4, True, "Industrial tipo A", 2015,
+    ),
+    "ribera baixa": Site(
+        "Camí de la Ribera Baixa 3, Sueca",
+        "alto", "bajo", 7.9, True, "Residencial colectivo", 1998,
+    ),
+    "tajogaite": Site(
+        "Camino de Tajogaite s/n, Los Llanos de Aridane",
+        "bajo", "alto", 14.5, False, "Rural", 1986,
+    ),
+}  # fmt: skip
+
+
+def iban(bank: str, branch: str, account: str) -> str:
+    """IBAN español con dígitos de control válidos."""
+    bban = f"{bank}{branch}{_ccc_digit(bank + branch)}{_ccc_digit(account)}{account}"
+    check = 98 - int(bban + "142800") % 97
+    return f"ES{check:02d}{bban}"
+
+
+def _ccc_digit(digits: str) -> str:
+    weights = [1, 2, 4, 8, 5, 10, 9, 7, 3, 6]
+    r = 11 - sum(int(d) * w for d, w in zip(digits.zfill(10), weights, strict=True)) % 11
+    return {10: "1", 11: "0"}.get(r, str(r))
+
+
+# Titulares que el banco reconoce al verificar la cuenta.
+BENEFICIARIES = [
+    ("Talleres Sur SL", iban("9999", "0001", "0000004821")),
+    ("Reformas Norte SL", iban("9999", "0002", "0000001104")),
+    ("Fontanería Levante SL", iban("9999", "0003", "0000009920")),
+    ("Cristalería Moderna SL", iban("9999", "0004", "0000003377")),
+]
+FRAUD_BENEFICIARY = ("Comercial Equis SL", iban("9999", "0009", "0000007731"))
+
+SANCTIONED = ["Volkov Trading Ltd", "Shell Holdings Offshore"]
+
+# Factura ya liquidada en el sector: el motor de fraude la marca como duplicada.
+KNOWN_INVOICE = "F-2025-0099"
+
+EXCLUDED_ACTIVITIES = ["pirotecnia", "explosivos", "almacenamiento de residuos peligrosos"]
+EXCLUDED_PROFESSIONS = ["especialista de riesgo", "desactivación de explosivos"]
+
+SEED_POLICIES = [
+    dict(
+        id="POL-2026-1001", lob="PROPERTY", broker_id="BRK-ATLAS",
+        holder_name="Logística Guadalhorce SL", holder_nif="B29000011",
+        terms={"actividad": "Logística", "direccion": SITES["guadalhorce"].address,
+               "anio_construccion": 2004, "cubierta": "Hormigón", "proteccion": "BIEs",
+               "suma_asegurada": 1_800_000, "coberturas": ["Incendio", "Agua", "Robo", "Cristales"]},
+        premium=4600, deductible=150, signed=True, paid=True, days=(-150, 215),
+    ),
+    dict(
+        id="POL-2026-1002", lob="PROPERTY", broker_id="BRK-NORTE",
+        holder_name="Oficinas Castellana SA", holder_nif="A28000022",
+        terms={"actividad": "Oficinas", "direccion": SITES["castellana"].address,
+               "anio_construccion": 2012, "cubierta": "Hormigón", "proteccion": "Rociadores",
+               "suma_asegurada": 2_100_000, "coberturas": ["Incendio", "Agua"]},
+        premium=1478, deductible=300, signed=True, paid=True, days=(-90, 275),
+    ),
+    dict(
+        id="POL-2026-1003", lob="PROPERTY", broker_id="BRK-SUR",
+        holder_name="Panadería La Espiga SL", holder_nif="B41000033",
+        terms={"actividad": "Comercio", "direccion": SITES["gran via"].address,
+               "anio_construccion": 2009, "cubierta": "Teja", "proteccion": "Extintores",
+               "suma_asegurada": 350_000, "coberturas": ["Incendio", "Agua", "Robo"]},
+        premium=460, deductible=100, signed=False, paid=False, days=(-20, 345),
+    ),
+    dict(
+        id="POL-2026-1004", lob="PROPERTY", broker_id="BRK-SUR",
+        holder_name="Muebles Zuera SL", holder_nif="B50000044",
+        terms={"actividad": "Industrial", "direccion": SITES["zuera"].address,
+               "anio_construccion": 2015, "cubierta": "Hormigón", "proteccion": "Rociadores",
+               "suma_asegurada": 1_600_000, "coberturas": ["Incendio", "Agua", "Robo"]},
+        premium=3200, deductible=500, signed=True, paid=False, days=(-10, 355),
+    ),
+    dict(
+        id="POL-2026-1005", lob="LIFE", broker_id="BRK-ATLAS",
+        holder_name="Marta Ibáñez Soto", holder_nif="12345678Z",
+        terms={"edad": 38, "fumador": False, "capital": 150_000, "coberturas": ["Fallecimiento"]},
+        premium=310, deductible=0, signed=True, paid=False, days=(-60, 305),
+    ),
+    dict(
+        id="POL-2025-0900", lob="PROPERTY", broker_id="BRK-NORTE",
+        holder_name="Librería Central SL", holder_nif="B48000055",
+        terms={"actividad": "Comercio", "direccion": SITES["gran via"].address,
+               "anio_construccion": 2009, "cubierta": "Teja", "proteccion": "Extintores",
+               "suma_asegurada": 200_000, "coberturas": ["Incendio", "Agua"]},
+        premium=290, deductible=100, signed=True, paid=True, days=(-700, -335),
+    ),
+]  # fmt: skip
+
+
+def find_site(address: str) -> Site | None:
+    low = address.lower()
+    aliases = {
+        "lumière": "guadalhorce",
+        "gran vía": "gran via",
+        "campillo": "zuera",
+    }
+    for key, site in SITES.items():
+        if key in low:
+            return site
+    for alias, key in aliases.items():
+        if alias in low:
+            return SITES[key]
+    return None
+
+
+def is_nif(value: str) -> bool:
+    return bool(re.fullmatch(r"\d{8}[A-Z]|[XYZ]\d{7}[A-Z]|[A-HJNP-SUVW]\d{7}[0-9A-J]", value))

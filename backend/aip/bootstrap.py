@@ -1,0 +1,272 @@
+"""Preparación idempotente del entorno. Se ejecuta en cada arranque."""
+
+import asyncio
+import json
+import logging
+import random
+from collections.abc import Awaitable, Callable
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from google.protobuf.duration_pb2 import Duration
+from minio.commonconfig import COMPLIANCE
+from minio.objectlockconfig import DAYS, ObjectLockConfig
+from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert
+from temporalio.api.enums.v1 import IndexedValueType
+from temporalio.api.operatorservice.v1 import AddSearchAttributesRequest, ListSearchAttributesRequest
+from temporalio.api.workflowservice.v1 import DescribeNamespaceRequest, RegisterNamespaceRequest
+from temporalio.client import Client
+from temporalio.service import RPCError, RPCStatusCode
+
+from . import config, registry
+from .db import AgentVersion, BankAccount, Broker, Case, KillSwitch, Policy, QaReview, Session, User
+from .documents.generator import GENERATORS
+from .reference import BENEFICIARIES, BLOCKED_BROKER, BROKERS, FRAUD_BENEFICIARY, SEED_POLICIES, USERS
+from .samples import SAMPLE_FILES, SCENARIOS
+from .storage import client as minio_client
+from .temporal import SEARCH_ATTRIBUTES
+
+log = logging.getLogger("aip.bootstrap")
+RETENTION_DAYS = 30
+
+
+async def until_ready(what: str, fn: Callable[[], Awaitable[object]], attempts: int = 90) -> None:
+    for n in range(attempts):
+        try:
+            await fn()
+            return
+        except Exception as e:  # el servicio puede fallar de cualquier forma mientras arranca
+            if n == attempts - 1:
+                raise
+            if n % 10 == 0:
+                log.info("Esperando a %s (%s)", what, type(e).__name__)
+            await asyncio.sleep(1)
+
+
+# --- PostgreSQL ---------------------------------------------------------------
+def migrate() -> None:
+    root = Path(__file__).resolve().parent.parent
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "migrations"))
+    command.upgrade(cfg, "head")
+
+
+async def seed() -> None:
+    today = date.today()
+    async with Session() as s:
+
+        async def put(table: type, rows: list[dict]) -> None:
+            if rows:
+                await s.execute(insert(table).values(rows).on_conflict_do_nothing())
+
+        await put(
+            Broker,
+            [
+                {"id": i, "name": n, "email_domain": d, "authorized": (i, n, d) != BLOCKED_BROKER}
+                for i, n, d in [*BROKERS, BLOCKED_BROKER]
+            ],
+        )
+        await put(User, [{"username": u, "name": n, "title": t, "roles": r} for u, n, t, r in USERS])
+        await put(
+            AgentVersion,
+            [
+                {
+                    "agent_id": a["agent_id"],
+                    "version": "v1",
+                    "number": 1,
+                    "status": "active",
+                    "provider": registry.MODEL[0],
+                    "model": registry.MODEL[1],
+                    "fallback_provider": registry.FALLBACK[0],
+                    "fallback_model": registry.FALLBACK[1],
+                    "prompt_version": "p-1",
+                    "prompt_template": a["prompt_template"],
+                    "tool_allowlist": a["tool_allowlist"],
+                    "thresholds": a["thresholds"],
+                    "notes": "Versión inicial",
+                    "created_by": "bootstrap",
+                    "approved_by": "bootstrap",
+                }
+                for a in registry.AGENTS
+            ],
+        )
+        await put(
+            KillSwitch,
+            [{"agent_id": a["agent_id"], "label": a["label"], "engaged": False} for a in registry.AGENTS],
+        )
+        await put(
+            Policy,
+            [
+                {
+                    **{k: p[k] for k in ("id", "lob", "broker_id", "holder_name", "holder_nif", "terms")},
+                    "premium": Decimal(p["premium"]),
+                    "deductible": Decimal(p["deductible"]),
+                    "effective_from": today + timedelta(days=p["days"][0]),
+                    "effective_to": today + timedelta(days=p["days"][1]),
+                    "signed_at": _ago(-p["days"][0]) if p["signed"] else None,
+                    "premium_paid_at": _ago(-p["days"][0]) if p["paid"] else None,
+                    "status": "PREMIUM_PAID"
+                    if p["signed"] and p["paid"]
+                    else "SIGNED"
+                    if p["signed"]
+                    else "PENDING_SIGNATURE",
+                }
+                for p in SEED_POLICIES
+            ],
+        )
+        await put(BankAccount, [{"holder": h, "iban": i} for h, i in [*BENEFICIARIES, FRAUD_BENEFICIARY]])
+        cases, reviews = _history()
+        await put(Case, cases)
+        await put(QaReview, reviews)
+        await s.commit()
+
+
+def _ago(days: int) -> datetime:
+    return datetime.now(UTC) - timedelta(days=days)
+
+
+def _history() -> tuple[list[dict], list[dict]]:
+    """Actividad ficticia del último mes, para que los KPIs no empiecen a cero."""
+    rng = random.Random(2026)
+    cases, reviews = [], []
+    for n in range(60):
+        route = rng.choices(["AUTO_APPROVE", "AUTO_REJECT", "HUMAN_REVIEW"], [50, 14, 36])[0]
+        kind = rng.choice(["PROPERTY", "PROPERTY", "LIFE"])
+        at = _ago(rng.randrange(2, 28))
+        total = rng.randrange(20, 250) * 10_000 if kind == "PROPERTY" else rng.randrange(5, 30) * 10_000
+        sampled = route != "HUMAN_REVIEW" and rng.random() < 0.5
+        case_id = f"HIS-2026-{7000 + n}"
+        cases.append(
+            {
+                "id": case_id,
+                "kind": kind,
+                "namespace": config.NS_PROPERTY if kind == "PROPERTY" else config.NS_LIFE,
+                "channel": rng.choice(["EMAIL", "SFTP", "API_DOC", "API_JSON"]),
+                "broker_id": rng.choice(BROKERS)[0],
+                "title": f"Cliente histórico {n + 1}",
+                "status": "REJECTED" if route == "AUTO_REJECT" else "PENDING_SIGNATURE",
+                "route": route,
+                "amount": Decimal(total),
+                "premium": None if route == "AUTO_REJECT" else Decimal(total * 12 // 10_000),
+                "config_version": "v1",
+                "qa_sampled": sampled,
+                "data": {},
+                "created_at": at,
+                "updated_at": at,
+                "closed_at": at + timedelta(minutes=2),
+                "seeded": True,
+            }
+        )
+        if sampled and len(reviews) < 18:
+            bad = len(reviews) == 7
+            reviews.append(
+                {
+                    "case_id": case_id,
+                    "verdict": "DISAGREE" if bad else "AGREE",
+                    "category": "RATING" if bad else None,
+                    "correct_route": "HUMAN_REVIEW" if bad else None,
+                    "comment": "La prima no refleja la siniestralidad de la zona." if bad else "",
+                    "reviewer": "carlos.qa",
+                    "at": at + timedelta(days=1),
+                }
+            )
+    return cases, reviews
+
+
+# --- Temporal -----------------------------------------------------------------
+async def setup_temporal() -> None:
+    client = await Client.connect(config.TEMPORAL_ADDRESS)
+    types = {
+        "keyword": IndexedValueType.INDEXED_VALUE_TYPE_KEYWORD,
+        "float": IndexedValueType.INDEXED_VALUE_TYPE_DOUBLE,
+        "bool": IndexedValueType.INDEXED_VALUE_TYPE_BOOL,
+    }
+    wanted = {
+        k.name: types[k.indexed_value_type.name.lower().replace("double", "float")] for k in SEARCH_ATTRIBUTES
+    }
+    for ns in config.NAMESPACES:
+        try:
+            await client.workflow_service.register_namespace(
+                RegisterNamespaceRequest(
+                    namespace=ns,
+                    description="Creado por bootstrap",
+                    workflow_execution_retention_period=Duration(seconds=RETENTION_DAYS * 86400),
+                )
+            )
+            log.info("Namespace %s creado", ns)
+        except RPCError as e:
+            if e.status != RPCStatusCode.ALREADY_EXISTS:
+                raise
+
+        async def configure(ns: str = ns) -> None:
+            await client.workflow_service.describe_namespace(DescribeNamespaceRequest(namespace=ns))
+            op = client.operator_service
+            have = await op.list_search_attributes(ListSearchAttributesRequest(namespace=ns))
+            missing = {k: v for k, v in wanted.items() if k not in have.custom_attributes}
+            if missing:
+                await op.add_search_attributes(
+                    AddSearchAttributesRequest(namespace=ns, search_attributes=missing)
+                )
+                have = await op.list_search_attributes(ListSearchAttributesRequest(namespace=ns))
+                if not set(wanted) <= set(have.custom_attributes):
+                    raise RuntimeError("Search attributes todavía sin propagar")
+
+        await until_ready(f"namespace {ns}", configure)
+
+
+# --- MinIO --------------------------------------------------------------------
+def setup_buckets() -> None:
+    c = minio_client()
+    if not c.bucket_exists(config.BUCKET_DOCUMENTS):
+        c.make_bucket(config.BUCKET_DOCUMENTS)
+    if not c.bucket_exists(config.BUCKET_AUDIT):
+        c.make_bucket(config.BUCKET_AUDIT, object_lock=True)
+    c.set_object_lock_config(
+        config.BUCKET_AUDIT, ObjectLockConfig(COMPLIANCE, config.WORM_RETENTION_DAYS, DAYS)
+    )
+
+
+# --- PDFs ---------------------------------------------------------------------
+def write_samples() -> None:
+    folder = Path(config.SAMPLES_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, scenario_id in SAMPLE_FILES.items():
+        path = folder / name
+        if path.exists():
+            continue
+        sc = SCENARIOS[scenario_id]
+        path.write_bytes(GENERATORS[sc.kind](sc.build(random.Random(name))))
+        path.chmod(0o666)
+    example = folder / "api_property.json"
+    if not example.exists():
+        data = SCENARIOS["property_auto"].build(random.Random(1))
+        body = {"kind": "PROPERTY", "broker_id": "BRK-ATLAS", "data": data}
+        example.write_text(json.dumps(body, ensure_ascii=False, indent=2))
+        example.chmod(0o666)
+
+
+async def main() -> None:
+    async def ping() -> None:
+        async with Session() as s:
+            await s.execute(text("SELECT 1"))
+
+    async def buckets() -> None:
+        await asyncio.to_thread(setup_buckets)
+
+    await until_ready("PostgreSQL", ping)
+    await asyncio.to_thread(migrate)
+    await seed()
+    log.info("Base de datos lista")
+    await asyncio.gather(until_ready("Temporal", setup_temporal), until_ready("MinIO", buckets))
+    log.info("Namespaces, search attributes y buckets listos")
+    write_samples()
+    log.info("Bootstrap completado")
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    asyncio.run(main())

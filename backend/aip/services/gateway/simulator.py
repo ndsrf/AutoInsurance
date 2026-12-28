@@ -1,0 +1,166 @@
+"""Simulador Demo: sustituye a brókeres, firmantes y banco."""
+
+import random
+import secrets
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ... import config
+from ...contracts import Channel, Kind
+from ...db import Case, Endorsement, IncomingTransfer, Policy
+from ...documents.generator import GENERATORS
+from ...llm.schemas import SPECS
+from ...reference import BROKERS
+from ...samples import SCENARIOS
+from ...security.identity import STAFF, require
+from ...temporal import connect
+from ..common import Db
+from .deps import http
+from .ingest import submit, validate_structured
+
+router = APIRouter(prefix="/sim", tags=["Simulador"], dependencies=[Depends(require(*STAFF))])
+
+
+class Launch(BaseModel):
+    scenario: str
+    channel: Literal["EMAIL", "SFTP", "API_DOC", "API_JSON"] = "EMAIL"
+    force_qa: bool = False
+
+
+@router.get("/scenarios")
+async def scenarios() -> list[dict[str, str]]:
+    return [
+        {"id": s.id, "kind": s.kind, "label": s.label, "expected": s.expected} for s in SCENARIOS.values()
+    ]
+
+
+async def _pick_premium(s: AsyncSession) -> dict[str, Any]:
+    """Elige una prima pendiente que no se esté conciliando ya."""
+    busy = select(Case.policy_id).where(
+        Case.kind == "PREMIUM", Case.closed_at.is_(None), Case.policy_id.is_not(None)
+    )
+    p = await s.scalar(
+        select(Policy)
+        .where(Policy.premium_paid_at.is_(None), Policy.status != "REJECTED", Policy.id.not_in(busy))
+        .order_by(Policy.id != "POL-2026-1004", Policy.signed_at.is_(None), Policy.created_at.desc())
+        .limit(1)
+    )
+    if p is None:
+        raise HTTPException(409, "No quedan primas pendientes: emite antes una póliza nueva")
+    return {"referencia": p.id, "ordenante": p.holder_name, "importe": float(p.premium)}
+
+
+async def build(s: AsyncSession, scenario_id: str) -> tuple[str, dict[str, Any]]:
+    scenario = SCENARIOS.get(scenario_id)
+    if scenario is None:
+        raise HTTPException(404, "Escenario desconocido")
+    rng = random.Random(secrets.randbits(64))
+    data = scenario.build(rng)
+    if scenario.kind == "ENDORSEMENT":
+        # Parte del estado actual de la póliza, que cambia al firmar suplementos.
+        terms = (await s.get(Policy, data["poliza"])).terms
+        growth = 1.05 if scenario_id == "endorsement_auto" else 1.9
+        data["suma_asegurada"] = round(terms["suma_asegurada"] * growth, -3)
+        if data.get("cobertura") in terms["coberturas"]:
+            data["cobertura"] = None
+    if scenario.kind == "PREMIUM":
+        data |= await _pick_premium(s)
+        if scenario_id == "premium_mismatch":
+            data["importe"] = round(data["importe"] - 150, 2)
+            if data["importe"] <= 0:
+                raise HTTPException(409, "La prima pendiente es demasiado baja para simular el descuadre")
+        await http(
+            "POST",
+            f"{config.BANK_URL}/demo/incoming",
+            json={
+                "reference": data["referencia"],
+                "amount": data["importe"],
+                "status": "IN_TRANSIT" if scenario_id == "premium_in_transit" else "CONFIRMED",
+            },
+        )
+    return scenario.kind, data
+
+
+@router.post("/launch", status_code=202)
+async def launch(body: Launch, s: Db) -> dict[str, Any]:
+    kind, data = await build(s, body.scenario)
+    broker_id, name, _ = random.choice(BROKERS)
+    if body.channel == "API_JSON":
+        allowed = {f.name for f in SPECS[kind]}
+        clean = {k: v for k, v in data.items() if k in allowed and v is not None}
+        return await submit(
+            channel=Channel.API_JSON,
+            broker_id=broker_id,
+            kind=Kind(kind),
+            structured=validate_structured(kind, clean),
+            force_qa=body.force_qa,
+        )
+    pdf = GENERATORS[kind]({**data, "broker": name})
+    filename = f"{body.scenario}_{secrets.token_hex(3)}.pdf"
+    if body.channel == "SFTP":
+        folder = Path(config.SFTP_DIR) / broker_id
+        folder.mkdir(parents=True, exist_ok=True)
+        # Se escribe con otro nombre y se renombra: el vigilante nunca lee a medias.
+        tmp = folder / f".{filename}.part"
+        tmp.write_bytes(pdf)
+        tmp.rename(folder / filename)
+        return {"case_id": None, "kind": kind, "status": "QUEUED_SFTP", "filename": filename}
+    return await submit(
+        channel=Channel(body.channel),
+        broker_id=broker_id,
+        data=pdf,
+        filename=filename,
+        force_qa=body.force_qa,
+    )
+
+
+@router.get("/pending")
+async def pending(s: Db) -> dict[str, Any]:
+    """Acciones externas que esperan: firmas y transferencias en tránsito."""
+    policies = await s.scalars(
+        select(Policy).where(Policy.status == "PENDING_SIGNATURE").order_by(Policy.created_at.desc())
+    )
+    endorsements = await s.scalars(
+        select(Endorsement)
+        .where(Endorsement.status == "PENDING_SIGNATURE")
+        .order_by(Endorsement.created_at.desc())
+    )
+    transit = await s.scalars(select(IncomingTransfer).where(IncomingTransfer.status == "IN_TRANSIT"))
+    return {
+        "signatures": [
+            *({"reference": e.id, "label": f"Suplemento de {e.policy_id}"} for e in endorsements),
+            *({"reference": p.id, "label": p.holder_name} for p in policies),
+        ],
+        "transfers": [{"reference": t.reference, "amount": float(t.amount)} for t in transit],
+    }
+
+
+class Sign(BaseModel):
+    action: Literal["SIGN", "REJECT"] = "SIGN"
+
+
+@router.post("/sign/{reference}")
+async def sign(reference: str, body: Sign) -> dict[str, Any]:
+    return await http("POST", f"{config.PAS_URL}/demo/sign/{reference}", json=body.model_dump())
+
+
+@router.post("/confirm-transfer/{reference}")
+async def confirm(reference: str, s: Db) -> dict[str, Any]:
+    result = await http("POST", f"{config.BANK_URL}/demo/incoming/{reference}/confirm")
+    waiting = await s.scalars(
+        select(Case).where(Case.kind == "PREMIUM", Case.closed_at.is_(None), Case.policy_id == reference)
+    )
+    for case in waiting:
+        client = await connect(case.namespace)
+        await client.get_workflow_handle(case.id).signal("bank_movement")
+    return result
+
+
+@router.post("/lose-next-bank-response")
+async def lose_response() -> dict[str, Any]:
+    return await http("POST", f"{config.BANK_URL}/demo/lose-next-response")

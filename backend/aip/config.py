@@ -1,0 +1,59 @@
+"""Configuración. Todos los valores tienen un defecto funcional para la demo."""
+
+import os
+
+NS_PROPERTY = "uw-property"
+NS_LIFE = "uw-life"
+NS_CLAIMS = "claims"
+NS_FINANCE = "finance-prod"
+NAMESPACES = [NS_PROPERTY, NS_LIFE, NS_CLAIMS, NS_FINANCE]
+
+TQ_WORKFLOWS = "tq-workflows"
+TQ_INGESTION = "tq-ingestion"
+TQ_LLM = "tq-llm-agents"
+TQ_INTERNAL = "tq-internal-apis"
+TQ_FRAUD = "tq-claims-fraud"
+TQ_FINANCE = "tq-finance-payouts"
+TQ_PAS = "tq-pas-sync"
+
+
+def env(name: str, default: str = "") -> str:
+    # Compose pasa cadena vacía cuando la variable opcional no existe.
+    return os.environ.get(name) or default
+
+
+DATABASE_URL = env("DATABASE_URL", "postgresql+psycopg://aip:aip@localhost:5432/aip")
+TEMPORAL_ADDRESS = env("TEMPORAL_ADDRESS", "localhost:7233")
+
+AUTH_URL = env("AUTH_URL", "http://localhost:8001")
+CODEC_URL = env("CODEC_URL", "http://localhost:8002")
+PAS_URL = env("PAS_URL", "http://localhost:8003")
+EVALUATION_URL = env("EVALUATION_URL", "http://localhost:8004")
+FRAUD_URL = env("FRAUD_URL", "http://localhost:8005")
+BANK_URL = env("BANK_URL", "http://localhost:8006")
+GATEWAY_URL = env("GATEWAY_URL", "http://localhost:8000")
+
+JWT_ISSUER = "http://auth.aip.local"
+JWT_AUDIENCE = "aip"
+
+MINIO_ENDPOINT = env("MINIO_ENDPOINT", "localhost:9000")
+MINIO_ACCESS_KEY = env("MINIO_ACCESS_KEY", "aipadmin")
+MINIO_SECRET_KEY = env("MINIO_SECRET_KEY", "aipadmin-dev-only")
+BUCKET_DOCUMENTS = "documents-encrypted"
+BUCKET_AUDIT = "audit-worm"
+WORM_RETENTION_DAYS = int(env("WORM_RETENTION_DAYS", "365"))
+
+# Credenciales internas: cada contenedor recibe solo las que necesita.
+KMS_TOKEN = env("KMS_TOKEN")
+PAS_API_KEY = env("PAS_API_KEY")
+BANK_API_KEY = env("BANK_API_KEY")
+INGEST_TOKEN = env("INGEST_TOKEN")
+
+MOCK_LLM = env("MOCK_LLM", "true").lower() != "false"
+ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
+OPENAI_API_KEY = env("OPENAI_API_KEY")
+
+SAMPLES_DIR = env("SAMPLES_DIR", "data/samples")
+SFTP_DIR = env("SFTP_DIR", "data/sftp")
+KEYS_DIR = env("KEYS_DIR", "/keys")
+TIMEZONE = "Europe/Madrid"

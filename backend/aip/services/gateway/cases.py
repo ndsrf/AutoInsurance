@@ -1,0 +1,119 @@
+"""Expedientes: colas, evidencias y decisiones."""
+
+import asyncio
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel
+from sqlalchemy import select
+
+from ... import config
+from ...contracts import DocumentRef, Identity, ReviewAck, ReviewRequest
+from ...db import AuditEvent, Case, LlmCall, Notification, dump
+from ...documents.reader import InvalidDocument, render_page
+from ...llm.schemas import SPECS
+from ...security.crypto import KeyDestroyed
+from ...security.identity import STAFF, require
+from ...storage import load_document
+from ..common import Db
+from .deps import case_view, check_visible, http, visible_kinds, workflow_update
+
+router = APIRouter(tags=["Expedientes"])
+staff = require(*STAFF)
+
+
+@router.get("/me")
+async def me(ident: Identity = Depends(staff)) -> dict[str, Any]:
+    return ident.model_dump()
+
+
+@router.get("/cases")
+async def list_cases(
+    s: Db,
+    kind: str | None = None,
+    queue: str | None = None,
+    status: str | None = None,
+    limit: int = 100,
+    ident: Identity = Depends(staff),
+) -> list[dict[str, Any]]:
+    """`kind` admite varios valores separados por comas."""
+    kinds = [k for k in visible_kinds(ident) if kind is None or k in kind.split(",")]
+    q = select(Case).where(Case.kind.in_(kinds))
+    if queue:
+        # Cola priorizada: primero lo que antes vence y, a igualdad, la prima mayor.
+        q = q.where(Case.queue == queue).order_by(Case.sla_due_at, Case.premium.desc().nulls_last())
+    else:
+        q = q.order_by(Case.created_at.desc())
+    if status:
+        q = q.where(Case.status == status)
+    return [case_view(c) for c in await s.scalars(q.limit(min(limit, 500)))]
+
+
+@router.get("/cases/{case_id}")
+async def get_case(case_id: str, s: Db, ident: Identity = Depends(staff)) -> dict[str, Any]:
+    case = check_visible(await s.get(Case, case_id), ident)
+    out = case_view(case, full=True)
+    out["field_specs"] = [
+        {"name": f.name, "label": f.label, "type": f.type, "critical": f.critical}
+        for f in SPECS.get(case.kind, [])
+    ]
+    events = await s.scalars(select(AuditEvent).where(AuditEvent.case_id == case_id).order_by(AuditEvent.id))
+    out["audit"] = [dump(e, "dedupe_key", "case_id") for e in events]
+    out["llm_calls"] = [
+        dump(c) for c in await s.scalars(select(LlmCall).where(LlmCall.workflow_id == case_id))
+    ]
+    out["notifications"] = [
+        dump(n) for n in await s.scalars(select(Notification).where(Notification.case_id == case_id))
+    ]
+    return out
+
+
+async def _document(case: Case) -> bytes:
+    if not case.document:
+        raise HTTPException(404, "Este expediente no tiene documento")
+    try:
+        return await load_document(DocumentRef(**case.document))
+    except KeyDestroyed as e:
+        raise HTTPException(410, "Documento ilegible: la clave del cliente se destruyó") from e
+
+
+@router.get("/cases/{case_id}/document.pdf")
+async def document(case_id: str, s: Db, ident: Identity = Depends(staff)) -> Response:
+    data = await _document(check_visible(await s.get(Case, case_id), ident))
+    return Response(data, media_type="application/pdf")
+
+
+@router.get("/cases/{case_id}/pages/{number}.png")
+async def page(
+    case_id: str, number: int, s: Db, quote: str | None = None, ident: Identity = Depends(staff)
+) -> Response:
+    """Página renderizada con la cita del agente resaltada."""
+    data = await _document(check_visible(await s.get(Case, case_id), ident))
+    try:
+        png = await asyncio.to_thread(render_page, data, number, quote)
+    except InvalidDocument as e:
+        raise HTTPException(404, str(e)) from e
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/cases/{case_id}/decision")
+async def decide(case_id: str, body: ReviewRequest, s: Db, ident: Identity = Depends(staff)) -> ReviewAck:
+    """El workflow valida rol, 4 ojos y justificación; aquí solo se transporta la petición."""
+    case = check_visible(await s.get(Case, case_id), ident)
+    return await workflow_update(case, "submit_decision", body, ReviewAck)
+
+
+class Corrections(BaseModel):
+    fields: dict[str, str]
+
+
+@router.post("/cases/{case_id}/corrections", status_code=202)
+async def correct(case_id: str, body: Corrections, s: Db, ident: Identity = Depends(staff)) -> dict[str, str]:
+    case = check_visible(await s.get(Case, case_id), ident)
+    await workflow_update(case, "correct_fields", body.fields)
+    return {"status": "recalculando"}
+
+
+@router.get("/pas/policies")
+async def policies(_: Identity = Depends(staff)) -> list[dict[str, Any]]:
+    return await http("GET", f"{config.PAS_URL}/policies")

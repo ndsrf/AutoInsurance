@@ -1,0 +1,194 @@
+"""Activities de tq-ingestion: registro de agentes, proyección para el portal y avisos."""
+
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from temporalio import activity
+from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
+
+from .. import config
+from ..contracts import AgentConfig, CasePatch, PayoutInput
+from ..db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, Notification, Session
+from ..security.crypto import customer_ref, key_id_for
+from ..security.identity import current_identity
+from ..temporal import connect
+from .http import call
+
+
+@activity.defn
+async def load_agent_config(agent_id: str) -> AgentConfig:
+    """Fija la versión activa. El workflow la conserva aunque después se promocione otra."""
+    async with Session() as s:
+        rows = list(
+            await s.scalars(
+                select(AgentVersion).where(
+                    AgentVersion.agent_id == agent_id,
+                    AgentVersion.status.in_(["active", "shadow"]),
+                )
+            )
+        )
+    active = next(r for r in rows if r.status == "active")
+    shadow = next((r for r in rows if r.status == "shadow"), None)
+    return AgentConfig(
+        agent_id=agent_id,
+        version=active.version,
+        prompt_version=active.prompt_version,
+        provider=active.provider,
+        model=active.model,
+        fallback_provider=active.fallback_provider,
+        fallback_model=active.fallback_model,
+        prompt_template=active.prompt_template,
+        tool_allowlist=active.tool_allowlist,
+        thresholds=active.thresholds,
+        shadow_version=shadow.version if shadow else None,
+        shadow_thresholds=shadow.thresholds if shadow else None,
+    )
+
+
+async def kill_switch_engaged(agent_id: str) -> bool:
+    async with Session() as s:
+        return bool(await s.scalar(select(KillSwitch.engaged).where(KillSwitch.agent_id == agent_id)))
+
+
+@activity.defn
+async def is_kill_switch_engaged(agent_id: str) -> bool:
+    return await kill_switch_engaged(agent_id)
+
+
+@activity.defn
+async def bind_customer(case_id: str, name: str, nif: str) -> str:
+    """Asocia el expediente y su clave de cifrado al cliente (seudónimo del NIF)."""
+    ref = customer_ref(nif)
+    await call(
+        "POST",
+        f"{config.CODEC_URL}/kms/keys/{key_id_for(case_id)}/bind",
+        json={"customer_ref": ref},
+        headers={"x-kms-token": config.KMS_TOKEN},
+    )
+    async with Session() as s:
+        stmt = insert(Customer).values(ref=ref, display_name=name)
+        await s.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[Customer.ref],
+                set_={"display_name": name, "shredded_at": None, "shredded_by": None},
+            )
+        )
+        if case := await s.get(Case, case_id, with_for_update=True):
+            case.customer_ref = ref
+        await s.commit()
+    return ref
+
+
+@activity.defn
+async def project_case(patch: CasePatch) -> None:
+    """Aplica un cambio a la vista del portal y lo anota en auditoría, una sola vez."""
+    info = activity.info()
+    actor = current_identity.get()
+    async with Session() as s:
+        # El registro de auditoría hace de guarda: un reintento no se aplica dos veces.
+        fresh = await s.scalar(
+            insert(AuditEvent)
+            .values(
+                case_id=patch.case_id,
+                workflow_id=info.workflow_id,
+                actor=actor.sub,
+                event=patch.event,
+                details=patch.details,
+                dedupe_key=f"{info.workflow_run_id}:{info.activity_id}",
+            )
+            .on_conflict_do_nothing()
+            .returning(AuditEvent.id)
+        )
+        if fresh is None:
+            return
+        case = await s.get(Case, patch.case_id, with_for_update=True)
+        if case is None:
+            raise RuntimeError(f"Expediente {patch.case_id} inexistente")
+        for name in ("status", "route", "policy_id", "config_version", "title"):
+            if (v := getattr(patch, name)) is not None:
+                setattr(case, name, v)
+        for name in ("amount", "premium"):
+            if (v := getattr(patch, name)) is not None:
+                setattr(case, name, Decimal(str(v)))
+        if patch.qa_sampled is not None:
+            case.qa_sampled = patch.qa_sampled
+        if patch.clear_queue:
+            case.queue, case.sla_due_at = None, None
+        if patch.queue:
+            case.queue = patch.queue
+        if patch.sla_due_at:
+            case.sla_due_at = datetime.fromisoformat(patch.sla_due_at)
+        if patch.data:
+            case.data = {**case.data, **patch.data}
+        if patch.closed:
+            case.closed_at = datetime.now(UTC)
+        await s.commit()
+
+
+@activity.defn
+async def notify_broker(case_id: str, step: str, subject: str, body: str) -> None:
+    """Respuesta al bróker. La clave liga el aviso al workflow y al paso."""
+    async with Session() as s:
+        case = await s.get(Case, case_id)
+        await s.execute(
+            insert(Notification)
+            .values(
+                idempotency_key=f"{activity.info().workflow_id}:notify:{step}",
+                case_id=case_id,
+                broker_id=case.broker_id,
+                channel="API" if case.channel.startswith("API") else "EMAIL",
+                subject=subject,
+                body=body,
+            )
+            .on_conflict_do_nothing()
+        )
+        await s.commit()
+
+
+@activity.defn
+async def start_payout(order: PayoutInput) -> str:
+    """Cruza al namespace de Finanzas. El workflow_id determinista evita duplicados."""
+    workflow_id = f"payout-{order.claim_id}"
+    async with Session() as s:
+        claim = await s.get(Case, order.claim_id)
+        await s.execute(
+            insert(Case)
+            .values(
+                id=workflow_id,
+                kind="PAYOUT",
+                namespace=config.NS_FINANCE,
+                channel="INTERNAL",
+                broker_id=order.broker_id,
+                customer_ref=claim.customer_ref,
+                policy_id=order.policy_id,
+                amount=Decimal(str(order.amount)),
+                title=f"Pago a {order.beneficiary}",
+                status="RECEIVED",
+                data={},
+                qa_sampled=False,
+                seeded=False,
+            )
+            .on_conflict_do_nothing()
+        )
+        await s.commit()
+    client = await connect(config.NS_FINANCE)
+    await client.start_workflow(
+        "LowValuePayoutWorkflow",
+        order,
+        id=workflow_id,
+        task_queue=config.TQ_WORKFLOWS,
+        id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+        id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY,
+    )
+    return workflow_id
+
+
+ACTIVITIES = [
+    load_agent_config,
+    is_kill_switch_engaged,
+    bind_customer,
+    project_case,
+    notify_broker,
+]

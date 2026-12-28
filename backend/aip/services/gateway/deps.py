@@ -1,0 +1,79 @@
+"""Permisos y utilidades del gateway."""
+
+from typing import Any
+
+import httpx
+from fastapi import HTTPException
+from temporalio.client import WorkflowUpdateFailedError
+from temporalio.exceptions import ApplicationError
+from temporalio.service import RPCError, RPCStatusCode
+
+from ...contracts import Identity, Role
+from ...db import Case, dump
+from ...temporal import connect
+
+UW = {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE}
+OPS = {Role.CLAIMS, Role.FINANCE, Role.GOVERNANCE}
+VIEW: dict[str, set[Role]] = {
+    "PROPERTY": UW,
+    "LIFE": UW,
+    "ENDORSEMENT": UW,
+    "CLAIM": OPS,
+    "PAYOUT": OPS,
+    "PREMIUM": OPS,
+}
+
+
+def visible_kinds(ident: Identity) -> list[str]:
+    return [k for k, roles in VIEW.items() if roles & set(ident.roles)]
+
+
+def check_visible(case: Case | None, ident: Identity) -> Case:
+    if case is None:
+        raise HTTPException(404, "Expediente inexistente")
+    if case.kind not in visible_kinds(ident):
+        raise HTTPException(403, "Tu rol no da acceso a este expediente")
+    return case
+
+
+def case_view(case: Case, full: bool = False) -> dict[str, Any]:
+    out = dump(case)
+    if not full:
+        data = out.pop("data") or {}
+        out["reasons"] = (data.get("decision") or {}).get("reasons", [])
+        out["review"] = data.get("review")
+        out["fraud"] = data.get("fraud")
+        out["payout"] = data.get("payout")
+        out["reconciliation"] = data.get("reconciliation")
+        out["pas_status"] = data.get("pas_status")
+        out["sla_breached"] = data.get("sla_breached", False)
+    return out
+
+
+async def workflow_update(case: Case, name: str, arg: Any, result_type: type | None = None) -> Any:
+    """Envía un Update. Un rechazo del validador vuelve como 409 con su mensaje."""
+    client = await connect(case.namespace)
+    try:
+        return await client.get_workflow_handle(case.id).execute_update(name, arg, result_type=result_type)
+    except WorkflowUpdateFailedError as e:
+        cause = e.cause
+        raise HTTPException(409, cause.message if isinstance(cause, ApplicationError) else str(cause)) from e
+    except RPCError as e:
+        if e.status == RPCStatusCode.NOT_FOUND:
+            raise HTTPException(409, "El expediente ya está cerrado") from e
+        raise HTTPException(503, "Temporal no está disponible") from e
+
+
+async def http(method: str, url: str, **kw: Any) -> Any:
+    try:
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.request(method, url, **kw)
+    except httpx.HTTPError as e:
+        raise HTTPException(503, f"Servicio no disponible: {url.split('/')[2]}") from e
+    if r.is_error:
+        try:
+            detail = r.json().get("detail", r.text)
+        except ValueError:
+            detail = r.text
+        raise HTTPException(r.status_code if r.status_code < 500 else 502, detail)
+    return r.json()

@@ -1,0 +1,300 @@
+"""Gobierno IA: versiones, evaluación, promoción, Kill Switch y borrado RGPD."""
+
+import base64
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from temporalio.client import Client
+
+from ... import config, registry
+from ...contracts import Identity, Role
+from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
+from ...evals.runner import run_evals
+from ...security.codec import EncryptionCodec
+from ...security.crypto import KeyDestroyed, KmsKeys
+from ...security.identity import STAFF, require
+from ...storage import client as minio_client
+from ..common import Db
+from .deps import http
+
+router = APIRouter(prefix="/governance", tags=["Gobierno IA"])
+admin = require(Role.GOVERNANCE)
+# Quien opera un ramo puede pararlo; volver a activarlo es cosa de Gobierno.
+STOPPERS = {
+    "property-uw-agent": Role.SENIOR_UNDERWRITER,
+    "life-uw-agent": Role.SENIOR_UNDERWRITER,
+    "endorsement-agent": Role.SENIOR_UNDERWRITER,
+    "claims-agent": Role.CLAIMS,
+    "finance-payout-agent": Role.FINANCE,
+    "premium-recon-agent": Role.FINANCE,
+}
+
+
+async def _audit(s: AsyncSession, who: Identity, event: str, details: dict[str, Any]) -> None:
+    s.add(AuditEvent(actor=who.sub, event=event, details=details))
+
+
+@router.get("/kill-switches")
+async def switches(s: Db, _: Identity = Depends(require(*STAFF))) -> list[dict[str, Any]]:
+    return [dump(k) for k in await s.scalars(select(KillSwitch).order_by(KillSwitch.agent_id))]
+
+
+class SwitchState(BaseModel):
+    engaged: bool
+
+
+@router.put("/kill-switches/{agent_id}")
+async def set_switch(
+    agent_id: str, body: SwitchState, s: Db, ident: Identity = Depends(require(*STAFF))
+) -> dict[str, Any]:
+    """Efecto inmediato: las activities lo consultan antes de cada acción automática."""
+    row = await s.get(KillSwitch, agent_id, with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "Agente desconocido")
+    can_stop = STOPPERS.get(agent_id) in ident.roles and body.engaged
+    if Role.GOVERNANCE not in ident.roles and not can_stop:
+        raise HTTPException(403, "Tu rol no permite cambiar este Kill Switch")
+    row.engaged, row.changed_by, row.changed_at = body.engaged, ident.sub, datetime.now(UTC)
+    await _audit(s, ident, "KILL_SWITCH", {"agent": agent_id, "engaged": body.engaged})
+    await s.commit()
+    return dump(row)
+
+
+@router.get("/agents")
+async def agents(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]:
+    versions = list(
+        await s.scalars(select(AgentVersion).order_by(AgentVersion.agent_id, AgentVersion.number.desc()))
+    )
+    stats = {
+        r.agent_id: r
+        for r in await s.execute(
+            select(
+                LlmCall.agent_id,
+                func.count().label("calls"),
+                func.sum(LlmCall.tokens_in).label("tin"),
+                func.sum(LlmCall.tokens_out).label("tout"),
+                func.avg(LlmCall.latency_ms).label("latency"),
+            ).group_by(LlmCall.agent_id)
+        )
+    }
+    out = []
+    for sw in await s.scalars(select(KillSwitch).order_by(KillSwitch.agent_id)):
+        mine = [v for v in versions if v.agent_id == sw.agent_id]
+        st = stats.get(sw.agent_id)
+        active = next(v for v in mine if v.status == "active")
+        pin, pout = registry.PRICES.get(active.model, (0, 0))
+        tin, tout = (int(st.tin), int(st.tout)) if st else (0, 0)
+        out.append(
+            {
+                "agent_id": sw.agent_id,
+                "label": sw.label,
+                "kill_switch": dump(sw),
+                "versions": [dump(v) for v in mine],
+                "usage": {
+                    "calls": st.calls if st else 0,
+                    "tokens": tin + tout,
+                    "latency_ms": round(float(st.latency)) if st else 0,
+                    "cost_usd": round((tin * pin + tout * pout) / 1e6, 4),
+                },
+            }
+        )
+    return out
+
+
+@router.get("/runtime")
+async def runtime(_: Identity = Depends(admin)) -> dict[str, Any]:
+    return {"mock_llm": config.MOCK_LLM}
+
+
+class Draft(BaseModel):
+    thresholds: dict[str, float]
+    prompt_template: str
+    notes: str = ""
+
+
+async def _version(s: AsyncSession, agent_id: str, version: str) -> AgentVersion:
+    row = await s.get(AgentVersion, (agent_id, version), with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "Versión inexistente")
+    return row
+
+
+@router.post("/agents/{agent_id}/drafts", status_code=201)
+async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+    rows = list(
+        await s.scalars(
+            select(AgentVersion)
+            .where(AgentVersion.agent_id == agent_id)
+            .order_by(AgentVersion.number.desc())
+            .with_for_update()
+        )
+    )
+    active = next((r for r in rows if r.status == "active"), None)
+    if active is None:
+        raise HTTPException(404, "Agente desconocido")
+    if set(body.thresholds) != set(active.thresholds):
+        raise HTTPException(422, "Los umbrales deben ser los mismos que en la versión activa")
+    if any(v < 0 for v in body.thresholds.values()) or not body.prompt_template.strip():
+        raise HTTPException(422, "Umbral negativo o prompt vacío")
+    n = rows[0].number + 1
+    changed = body.prompt_template != active.prompt_template
+    draft = AgentVersion(
+        agent_id=agent_id,
+        version=f"v{n}",
+        number=n,
+        status="draft",
+        provider=active.provider,
+        model=active.model,
+        fallback_provider=active.fallback_provider,
+        fallback_model=active.fallback_model,
+        prompt_version=f"p-{n}" if changed else active.prompt_version,
+        prompt_template=body.prompt_template,
+        tool_allowlist=active.tool_allowlist,
+        thresholds=body.thresholds,
+        notes=body.notes,
+        created_by=ident.sub,
+    )
+    s.add(draft)
+    await _audit(s, ident, "CONFIG_DRAFT", {"agent": agent_id, "version": draft.version})
+    await s.commit()
+    await s.refresh(draft)
+    return dump(draft)
+
+
+@router.post("/agents/{agent_id}/versions/{version}/evaluate")
+async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+    """Puerta de calidad: ejecuta el Golden Dataset con los umbrales y el prompt del borrador."""
+    row = await _version(s, agent_id, version)
+    report = await run_evals({agent_id: (row.thresholds, row.prompt_template)})
+    row.evaluation = report
+    await _audit(
+        s, ident, "CONFIG_EVALUATED", {"agent": agent_id, "version": version, "passed": report["passed"]}
+    )
+    await s.commit()
+    return dump(row)
+
+
+async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, who: Identity) -> dict:
+    row = await _version(s, agent_id, version)
+    if row.status not in ("draft", "shadow"):
+        raise HTTPException(409, f"La versión está en estado {row.status}")
+    if not row.evaluation or not row.evaluation["passed"]:
+        raise HTTPException(409, "Bloqueado: la versión no ha superado el Golden Dataset")
+    demoted = "retired" if status == "active" else "draft"
+    await s.execute(
+        update(AgentVersion)
+        .where(AgentVersion.agent_id == agent_id, AgentVersion.status == status)
+        .values(status=demoted)
+    )
+    row.status, row.approved_by, row.approved_at = status, who.sub, datetime.now(UTC)
+    await _audit(s, who, f"CONFIG_{status.upper()}", {"agent": agent_id, "version": version})
+    await s.commit()
+    return dump(row)
+
+
+@router.post("/agents/{agent_id}/versions/{version}/shadow")
+async def shadow(agent_id: str, version: str, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+    """La versión calcula su decisión en paralelo, sin afectar a la real (Property y Life)."""
+    return await _activate(agent_id, version, "shadow", s, ident)
+
+
+@router.post("/agents/{agent_id}/versions/{version}/promote")
+async def promote(agent_id: str, version: str, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+    return await _activate(agent_id, version, "active", s, ident)
+
+
+@router.get("/audit")
+async def audit(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]:
+    rows = await s.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(100))
+    return [dump(r, "dedupe_key") for r in rows]
+
+
+@router.get("/worm")
+async def worm(_: Identity = Depends(admin)) -> list[dict[str, Any]]:
+    """Últimos expedientes archivados en el bucket inmutable."""
+    c = minio_client()
+    objects = sorted(
+        c.list_objects(config.BUCKET_AUDIT, recursive=True),
+        key=lambda o: o.last_modified,
+        reverse=True,
+    )[:20]
+    out = []
+    for o in objects:
+        lock = c.get_object_retention(config.BUCKET_AUDIT, o.object_name)
+        out.append(
+            {
+                "name": o.object_name,
+                "size": o.size,
+                "at": o.last_modified.isoformat(),
+                "mode": lock.mode if lock else None,
+                "retain_until": lock.retain_until_date.isoformat() if lock else None,
+            }
+        )
+    return out
+
+
+# --- Crypto-shredding ---------------------------------------------------------
+@router.get("/customers")
+async def customers(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]:
+    out = []
+    for c in await s.scalars(select(Customer).order_by(Customer.created_at.desc())):
+        cases = await s.scalars(select(Case).where(Case.customer_ref == c.ref).order_by(Case.created_at))
+        out.append(
+            dump(c)
+            | {"cases": [{"id": k.id, "namespace": k.namespace, "open": k.closed_at is None} for k in cases]}
+        )
+    return out
+
+
+@router.get("/encryption/{case_id}")
+async def encryption_proof(case_id: str, s: Db, _: Identity = Depends(admin)) -> dict[str, Any]:
+    """Compara lo que guarda Temporal con lo que se puede leer teniendo la clave."""
+    case = await s.get(Case, case_id)
+    if case is None or case.seeded:
+        raise HTTPException(404, "Expediente sin historial en Temporal")
+    raw = await Client.connect(config.TEMPORAL_ADDRESS, namespace=case.namespace)
+    async for event in raw.get_workflow_handle(case_id).fetch_history_events():
+        payload = event.workflow_execution_started_event_attributes.input.payloads[0]
+        break
+    try:
+        plain = (await EncryptionCodec(KmsKeys(ttl=0)).decode([payload]))[0].data.decode()
+    except KeyDestroyed:
+        plain = None
+    return {
+        "case_id": case_id,
+        "key_id": payload.metadata["encryption-key-id"].decode(),
+        "cipher": payload.metadata["encryption-cipher"].decode(),
+        "ciphertext": base64.b64encode(payload.data).decode()[:400],
+        "plaintext": plain[:400] if plain else None,
+        "readable": plain is not None,
+    }
+
+
+@router.post("/customers/{ref}/shred")
+async def shred(ref: str, request: Request, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+    """Derecho de supresión. Destruye las claves y limpia las vistas del portal. Irreversible."""
+    customer = await s.get(Customer, ref, with_for_update=True)
+    if customer is None:
+        raise HTTPException(404, "Cliente desconocido")
+    if customer.shredded_at:
+        raise HTTPException(409, "El cliente ya está borrado")
+    cases = list(await s.scalars(select(Case).where(Case.customer_ref == ref).with_for_update()))
+    if pending := [c.id for c in cases if c.closed_at is None]:
+        raise HTTPException(409, f"Cierra antes los expedientes abiertos: {', '.join(pending)}")
+    result = await http(
+        "POST",
+        f"{config.CODEC_URL}/kms/customers/{ref}/shred",
+        headers={"authorization": request.headers["authorization"]},
+    )
+    for c in cases:
+        c.title = "[Cliente borrado]"
+        c.data = {"shredded": True}
+    customer.display_name = "[Cliente borrado]"
+    customer.shredded_at, customer.shredded_by = datetime.now(UTC), ident.sub
+    await _audit(s, ident, "CRYPTO_SHREDDING", {"customer": ref, "keys": result["destroyed"]})
+    await s.commit()
+    return {"customer_ref": ref, "destroyed_keys": result["destroyed"]}

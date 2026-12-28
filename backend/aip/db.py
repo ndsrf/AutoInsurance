@@ -1,0 +1,406 @@
+"""Modelo relacional. Un esquema PostgreSQL por sistema."""
+
+import hashlib
+import json
+from collections.abc import Awaitable, Callable
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import DateTime, ForeignKey, Identity, Numeric, String, Text, func, select
+from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from . import config
+
+SCHEMAS = ["core", "pas", "bank", "fraud", "kms"]
+
+engine = create_async_engine(config.DATABASE_URL, pool_size=5, max_overflow=5, pool_pre_ping=True)
+Session = async_sessionmaker(engine, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {
+        dict[str, Any]: JSONB,
+        list[str]: JSONB,
+        datetime: DateTime(timezone=True),
+        Decimal: Numeric(14, 2),
+    }
+
+
+def created() -> Mapped[datetime]:
+    return mapped_column(server_default=func.now())
+
+
+# --- core -------------------------------------------------------------------
+class Broker(Base):
+    __tablename__ = "brokers"
+    __table_args__ = {"schema": "core"}
+    id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    email_domain: Mapped[str] = mapped_column(unique=True)
+    authorized: Mapped[bool] = mapped_column(default=True)
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = {"schema": "core"}
+    username: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    title: Mapped[str]
+    roles: Mapped[list[str]]
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+    __table_args__ = {"schema": "core"}
+    ref: Mapped[str] = mapped_column(primary_key=True)
+    display_name: Mapped[str]
+    created_at: Mapped[datetime] = created()
+    shredded_at: Mapped[datetime | None]
+    shredded_by: Mapped[str | None]
+
+
+class Case(Base):
+    __tablename__ = "cases"
+    __table_args__ = {"schema": "core"}
+    id: Mapped[str] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(index=True)
+    namespace: Mapped[str]
+    channel: Mapped[str]
+    broker_id: Mapped[str]
+    customer_ref: Mapped[str | None] = mapped_column(index=True)
+    title: Mapped[str] = mapped_column(default="")
+    status: Mapped[str] = mapped_column(default="RECEIVED", index=True)
+    queue: Mapped[str | None] = mapped_column(index=True)
+    route: Mapped[str | None]
+    policy_id: Mapped[str | None] = mapped_column(index=True)
+    amount: Mapped[Decimal | None]
+    premium: Mapped[Decimal | None]
+    config_version: Mapped[str | None]
+    qa_sampled: Mapped[bool] = mapped_column(default=False)
+    document: Mapped[dict[str, Any] | None]
+    data: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    sla_due_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+    closed_at: Mapped[datetime | None]
+    archived_at: Mapped[datetime | None]
+    seeded: Mapped[bool] = mapped_column(default=False)
+
+
+class CaseSequence(Base):
+    """Numeración de expedientes."""
+
+    __tablename__ = "case_sequence"
+    __table_args__ = {"schema": "core"}
+    id: Mapped[int] = mapped_column(Identity(start=8800), primary_key=True)
+    created_at: Mapped[datetime] = created()
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_log"
+    __table_args__ = {"schema": "core"}
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[str | None] = mapped_column(index=True)
+    workflow_id: Mapped[str | None]
+    actor: Mapped[str]
+    event: Mapped[str]
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    dedupe_key: Mapped[str | None] = mapped_column(unique=True)
+    at: Mapped[datetime] = created()
+
+
+class AgentVersion(Base):
+    __tablename__ = "agent_versions"
+    __table_args__ = {"schema": "core"}
+    agent_id: Mapped[str] = mapped_column(primary_key=True)
+    version: Mapped[str] = mapped_column(primary_key=True)
+    number: Mapped[int]
+    status: Mapped[str]  # draft | shadow | active | retired
+    provider: Mapped[str]
+    model: Mapped[str]
+    fallback_provider: Mapped[str | None]
+    fallback_model: Mapped[str | None]
+    prompt_version: Mapped[str]
+    prompt_template: Mapped[str] = mapped_column(Text)
+    tool_allowlist: Mapped[list[str]]
+    thresholds: Mapped[dict[str, Any]]
+    notes: Mapped[str] = mapped_column(default="")
+    created_by: Mapped[str]
+    created_at: Mapped[datetime] = created()
+    evaluation: Mapped[dict[str, Any] | None]
+    approved_by: Mapped[str | None]
+    approved_at: Mapped[datetime | None]
+
+
+class KillSwitch(Base):
+    __tablename__ = "kill_switches"
+    __table_args__ = {"schema": "core"}
+    agent_id: Mapped[str] = mapped_column(primary_key=True)
+    label: Mapped[str]
+    engaged: Mapped[bool] = mapped_column(default=False)
+    changed_by: Mapped[str | None]
+    changed_at: Mapped[datetime] = created()
+
+
+class LlmCall(Base):
+    __tablename__ = "llm_calls"
+    __table_args__ = {"schema": "core"}
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workflow_id: Mapped[str] = mapped_column(index=True)
+    agent_id: Mapped[str]
+    config_version: Mapped[str]
+    prompt_version: Mapped[str]
+    provider: Mapped[str]
+    model: Mapped[str]
+    document_sha256: Mapped[str | None]
+    tokens_in: Mapped[int]
+    tokens_out: Mapped[int]
+    latency_ms: Mapped[int]
+    at: Mapped[datetime] = created()
+
+
+class QaReview(Base):
+    __tablename__ = "qa_reviews"
+    __table_args__ = {"schema": "core"}
+    case_id: Mapped[str] = mapped_column(ForeignKey("core.cases.id"), primary_key=True)
+    verdict: Mapped[str]  # AGREE | DISAGREE
+    category: Mapped[str | None]
+    correct_route: Mapped[str | None]
+    comment: Mapped[str] = mapped_column(default="")
+    reviewer: Mapped[str]
+    at: Mapped[datetime] = created()
+
+
+class GoldenCandidate(Base):
+    """Discrepancias de QA pendientes de incorporar al Golden Dataset."""
+
+    __tablename__ = "golden_candidates"
+    __table_args__ = {"schema": "core"}
+    case_id: Mapped[str] = mapped_column(primary_key=True)
+    kind: Mapped[str]
+    automatic_route: Mapped[str]
+    correct_route: Mapped[str]
+    category: Mapped[str]
+    comment: Mapped[str]
+    added_by: Mapped[str]
+    at: Mapped[datetime] = created()
+
+
+class Notification(Base):
+    """Buzón de salida hacia los brókeres."""
+
+    __tablename__ = "notifications"
+    __table_args__ = {"schema": "core"}
+    idempotency_key: Mapped[str] = mapped_column(primary_key=True)
+    case_id: Mapped[str] = mapped_column(index=True)
+    broker_id: Mapped[str]
+    channel: Mapped[str]
+    subject: Mapped[str]
+    body: Mapped[str] = mapped_column(Text)
+    at: Mapped[datetime] = created()
+
+
+class DailyPayout(Base):
+    """Reservas contra el tope diario de pagos desatendidos."""
+
+    __tablename__ = "daily_payouts"
+    __table_args__ = {"schema": "core"}
+    workflow_id: Mapped[str] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(index=True)
+    amount: Mapped[Decimal]
+    at: Mapped[datetime] = created()
+
+
+class IngestKey(Base):
+    __tablename__ = "ingest_keys"
+    __table_args__ = {"schema": "core"}
+    key: Mapped[str] = mapped_column(primary_key=True)
+    request_hash: Mapped[str]
+    response: Mapped[dict[str, Any] | None]
+    at: Mapped[datetime] = created()
+
+
+# --- pas --------------------------------------------------------------------
+class Policy(Base):
+    __tablename__ = "policies"
+    __table_args__ = {"schema": "pas"}
+    id: Mapped[str] = mapped_column(primary_key=True)
+    lob: Mapped[str]
+    broker_id: Mapped[str]
+    holder_name: Mapped[str]
+    holder_nif: Mapped[str]
+    status: Mapped[str]
+    terms: Mapped[dict[str, Any]]
+    premium: Mapped[Decimal]
+    deductible: Mapped[Decimal] = mapped_column(default=Decimal(0))
+    effective_from: Mapped[date]
+    effective_to: Mapped[date]
+    signed_at: Mapped[datetime | None]
+    premium_paid_at: Mapped[datetime | None]
+    source_case: Mapped[str | None]
+    created_at: Mapped[datetime] = created()
+
+
+class PolicySequence(Base):
+    __tablename__ = "policy_sequence"
+    __table_args__ = {"schema": "pas"}
+    id: Mapped[int] = mapped_column(Identity(start=8800), primary_key=True)
+    created_at: Mapped[datetime] = created()
+
+
+class Endorsement(Base):
+    __tablename__ = "endorsements"
+    __table_args__ = {"schema": "pas"}
+    id: Mapped[str] = mapped_column(primary_key=True)
+    policy_id: Mapped[str] = mapped_column(ForeignKey("pas.policies.id"), index=True)
+    status: Mapped[str]
+    changes: Mapped[dict[str, Any]]
+    premium_delta: Mapped[Decimal]
+    signed_at: Mapped[datetime | None]
+    premium_paid_at: Mapped[datetime | None]
+    source_case: Mapped[str | None]
+    created_at: Mapped[datetime] = created()
+
+
+class PasIdempotency(Base):
+    __tablename__ = "idempotency_keys"
+    __table_args__ = {"schema": "pas"}
+    key: Mapped[str] = mapped_column(primary_key=True)
+    request_hash: Mapped[str]
+    response: Mapped[dict[str, Any] | None]
+    at: Mapped[datetime] = created()
+
+
+# --- bank / erp -------------------------------------------------------------
+class BankAccount(Base):
+    __tablename__ = "accounts"
+    __table_args__ = {"schema": "bank"}
+    iban: Mapped[str] = mapped_column(primary_key=True)
+    holder: Mapped[str]
+
+
+class Transfer(Base):
+    __tablename__ = "transfers"
+    __table_args__ = {"schema": "bank"}
+    id: Mapped[str] = mapped_column(primary_key=True)
+    idempotency_key: Mapped[str] = mapped_column(unique=True)
+    beneficiary: Mapped[str]
+    iban: Mapped[str]
+    amount: Mapped[Decimal]
+    concept: Mapped[str]
+    status: Mapped[str]
+    at: Mapped[datetime] = created()
+
+
+class BankIdempotency(Base):
+    __tablename__ = "idempotency_keys"
+    __table_args__ = {"schema": "bank"}
+    key: Mapped[str] = mapped_column(primary_key=True)
+    request_hash: Mapped[str]
+    response: Mapped[dict[str, Any] | None]
+    replays: Mapped[int] = mapped_column(default=0)
+    at: Mapped[datetime] = created()
+
+
+class IncomingTransfer(Base):
+    __tablename__ = "incoming"
+    __table_args__ = {"schema": "bank"}
+    reference: Mapped[str] = mapped_column(primary_key=True)
+    amount: Mapped[Decimal]
+    status: Mapped[str]  # IN_TRANSIT | CONFIRMED
+    at: Mapped[datetime] = created()
+
+
+class ErpEntry(Base):
+    __tablename__ = "erp_entries"
+    __table_args__ = {"schema": "bank"}
+    id: Mapped[int] = mapped_column(primary_key=True)
+    idempotency_key: Mapped[str] = mapped_column(unique=True)
+    account: Mapped[str]
+    reference: Mapped[str]
+    amount: Mapped[Decimal]
+    at: Mapped[datetime] = created()
+
+
+class BankChaos(Base):
+    """Fallos de red programados: el banco ejecuta, pero la respuesta se pierde."""
+
+    __tablename__ = "chaos"
+    __table_args__ = {"schema": "bank"}
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lose_next_responses: Mapped[int] = mapped_column(default=0)
+
+
+# --- fraud ------------------------------------------------------------------
+class FraudCheck(Base):
+    __tablename__ = "checks"
+    __table_args__ = {"schema": "fraud"}
+    claim_id: Mapped[str] = mapped_column(primary_key=True)
+    invoice: Mapped[str | None] = mapped_column(index=True)
+    policy_id: Mapped[str | None]
+    amount: Mapped[Decimal]
+    result: Mapped[dict[str, Any]]
+    at: Mapped[datetime] = created()
+
+
+# --- kms --------------------------------------------------------------------
+class DataKey(Base):
+    __tablename__ = "data_keys"
+    __table_args__ = {"schema": "kms"}
+    key_id: Mapped[str] = mapped_column(primary_key=True)
+    wrapped: Mapped[str | None] = mapped_column(String)
+    customer_ref: Mapped[str | None] = mapped_column(index=True)
+    created_at: Mapped[datetime] = created()
+    destroyed_at: Mapped[datetime | None]
+
+
+class IdempotencyConflict(Exception):
+    """La misma clave llegó con un cuerpo distinto."""
+
+
+async def idempotent(
+    s: AsyncSession,
+    table: type,
+    key: str,
+    body: dict[str, Any],
+    execute: Callable[[], Awaitable[dict[str, Any]]],
+) -> tuple[dict[str, Any], bool]:
+    """Ejecuta una vez por clave. Devuelve (respuesta, es_repetición).
+
+    El INSERT bloquea a los concurrentes hasta el commit, de modo que la clave
+    y el efecto se confirman en la misma transacción.
+    """
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+    claimed = await s.scalar(
+        insert(table).values(key=key, request_hash=digest).on_conflict_do_nothing().returning(table.key)
+    )
+    if claimed is None:
+        row = await s.scalar(select(table).where(table.key == key))
+        if row.request_hash != digest:
+            raise IdempotencyConflict(key)
+        if hasattr(row, "replays"):
+            row.replays += 1
+            await s.commit()
+        return row.response, True
+    response = await execute()
+    row = await s.get(table, key)
+    row.response = response
+    await s.commit()
+    return response, False
+
+
+def dump(row: Base, *exclude: str) -> dict[str, Any]:
+    out = {}
+    for col in row.__table__.columns:
+        if col.key in exclude:
+            continue
+        v = getattr(row, col.key)
+        if isinstance(v, Decimal):
+            v = float(v)
+        elif isinstance(v, date | datetime):
+            v = v.isoformat()
+        out[col.key] = v
+    return out

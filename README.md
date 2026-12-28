@@ -6,6 +6,11 @@ y todo funciona en tu máquina, sin claves ni configuración.
 
 El principio que la ordena: **el modelo propone, el código determinista decide.**
 
+![Un expediente en la cola de Ana García: frase dudosa resaltada en el PDF, motivos, decisión y simulador](docs/capturas/suscripcion-confianza-baja.webp)
+
+La lectura de la cubierta es dudosa, así que el caso espera a una persona, con la frase resaltada y los motivos.
+Hay más imágenes en [Así se ve](#así-se-ve).
+
 ## Arrancar
 
 Necesitas Docker con una versión reciente de Compose v2.
@@ -56,6 +61,75 @@ Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de br
 
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
 
+## Así se ve
+
+Capturas de la demo en marcha, con datos ficticios. Pulsa una imagen para ampliarla.
+
+### Cada persona, su panel
+
+**Ana García, suscriptora.** Un caso aprobado sin intervención. Al pulsar un dato se resalta su cita en el PDF.
+
+![Expediente auto-aprobado con la suma asegurada resaltada en el PDF](docs/capturas/auto-aprobado.webp)
+
+**Carlos Ruiz, suscriptor sénior y QA.** Revisa una muestra de lo que se decidió solo y vigila la tasa de desacuerdo.
+
+![Inspección aleatoria: indicadores, Kill Switch y expedientes en la muestra](docs/capturas/calidad.webp)
+
+**Laura Medina, tramitadora de siniestros.** Cinco partes con cinco finales: a decidir, pago en curso, rechazado, SIU y pagado.
+
+![Tabla de siniestros con el semáforo de fraude y el estado de cada uno](docs/capturas/siniestros.webp)
+
+**David Soler y Elena Prat, Finanzas.** Los pagos, con su tope diario. El banco perdió una respuesta y el reintento no pagó
+dos veces.
+
+![Órdenes de pago, tope diario y un reintento deduplicado](docs/capturas/pagos.webp)
+
+Y las primas: una con descuadre, otra en tránsito y otra cobrada.
+
+![Cobro de primas con un descuadre de 150 euros, una en tránsito y una cobrada](docs/capturas/primas.webp)
+
+**Alex Molina, Gobierno IA.** Versiones, consumo y Kill Switch de cada agente. Aquí Property está en pausa.
+
+![Paneles de los agentes, con el de Property en pausa](docs/capturas/gobierno-kill-switch.webp)
+
+### Lo que se rechaza o se desvía
+
+| **Correo suplantado**. Falla DMARC y no se crea ningún expediente. | **Remitente desconocido**. Solo entran los brókeres registrados. |
+| --- | --- |
+| ![Aviso: correo rechazado, falla DMARC](docs/capturas/correo-suplantado.webp) | ![Aviso: el remitente no es un bróker registrado](docs/capturas/remitente-desconocido.webp) |
+| **Prompt injection**. El PDF pide que lo aprueben. Lo decide una persona. | **Fuera de apetito**. Una regla rechaza la actividad excluida. |
+| ![Texto malicioso en el PDF y tres avisos de posible prompt injection](docs/capturas/prompt-injection.webp) | ![Solicitud de una pirotecnia rechazada automáticamente](docs/capturas/fuera-de-apetito.webp) |
+| **Factura duplicada**. El motor de fraude la reconoce y el siniestro va a SIU. | **Póliza sin firmar**. El PAS dice que no está en vigor y se rechaza. |
+| ![Siniestro derivado a SIU por una factura ya presentada](docs/capturas/siniestro-siu.webp) | ![Siniestro rechazado porque la póliza está sin firmar](docs/capturas/poliza-sin-firmar.webp) |
+
+### Lo que una persona no puede saltarse
+
+| **Rechazar sin explicar**. La justificación es obligatoria. | **Rol sin acceso**. Laura no puede entrar en Gobierno IA. |
+| --- | --- |
+| ![Aviso: la justificación es obligatoria](docs/capturas/rechazo-sin-justificar.webp) | ![Laura Medina no tiene acceso a este módulo](docs/capturas/rol-sin-acceso.webp) |
+| **4 ojos en suscripción**. Ana ya ha firmado y falta otra persona. | **4 ojos en pagos**. David no puede firmar dos veces: falta Elena. |
+| ![Decisión con dos firmas: Ana García ha firmado y falta Carlos Ruiz](docs/capturas/suscripcion-4-ojos.webp) | ![Pago con dos firmas: David Soler ha firmado y falta Elena Prat](docs/capturas/pago-4-ojos.webp) |
+| **Suplemento con mucho aumento**. Compara la póliza vigente con lo pedido. | **Kill Switch**. Con el agente en pausa, el caso llega sin leer y no se aprueba hasta completar los datos. |
+| ![Suma asegurada antes y después, con el cambio de prima](docs/capturas/suplemento-cambios.webp) | ![Expediente en la cola humana porque el agente está en pausa](docs/capturas/kill-switch-cola.webp) |
+
+### Gobierno y trazabilidad
+
+**Un borrador peligroso no se promociona.** Con la confianza mínima a 0 aprobaría una oficina que debía ver una persona.
+
+![Borrador v2 con la evaluación no superada y una aprobación indebida](docs/capturas/borrador-no-superado.webp)
+
+**Derecho al olvido.** Destruida la clave, el historial sigue ahí pero no se puede leer.
+
+![Datos cifrados en Temporal, ilegibles porque la clave se destruyó](docs/capturas/derecho-al-olvido.webp)
+
+**Auditoría.** Quién hizo qué, cuándo y en qué expediente.
+
+![Registro de auditoría con fecha, actor, evento y detalles](docs/capturas/auditoria.webp)
+
+**Temporal.** Cada expediente es un proceso que se puede seguir paso a paso.
+
+![Línea de tiempo de un expediente en Temporal UI](docs/capturas/temporal.webp)
+
 ## Probar desde la terminal, o con una IA
 
 `./seguros` hace lo mismo sin navegador. Responde en JSON y sale con 0 si el resultado es el esperado, así que sirve
@@ -73,6 +147,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros lanzar property_low_confidence --canal SFTP
 ./seguros cola
 ./seguros ver SOL-2026-8800
+./seguros versiones      # qué versiones de workflow quedan con Expedientes abiertos
 
 # Hacer de persona, de firmante y de banco
 ./seguros corregir SOL-2026-8800 cubierta=Hormigón
@@ -91,15 +166,67 @@ lector simulado. Si envías dos veces el mismo parte, el motor de fraude detecta
 
 Para una IA basta con pedírselo: [AGENTS.md](AGENTS.md) le explica las normas del proyecto y cómo usar el CLI.
 
+## Ampliar cuando hay más trabajo
+
+Cada tipo de worker es un contenedor aparte y Temporal reparte las tareas entre sus copias. Para añadir copias basta con
+arrancarlas, sin tocar código:
+
+```bash
+docker compose up -d --scale worker-workflows=2 --scale worker-core=2   # ampliar
+docker compose up -d --scale worker-workflows=1 --scale worker-core=1   # reducir
+```
+
+El comando deja en una copia los workers que no nombres, y `make up` los deja todos en una.
+
+**Qué ampliar.** Amplía un worker si se cumplen las dos cosas: su cola crece y su CPU está cerca del 100 % de un núcleo.
+`make load` envía 100 Expedientes y dice la cola máxima de cada Task Queue; tarda de uno a cuatro minutos.
+`docker stats` enseña la CPU.
+
+| Task Queue | Worker |
+| --- | --- |
+| `tq-workflows` | `worker-workflows` |
+| `tq-ingestion` | `worker-core` |
+| `tq-llm-agents` | `worker-llm` |
+| `tq-internal-apis`, `tq-claims-fraud` | `worker-internal` |
+| `tq-pas-sync` | `worker-pas` |
+| `tq-finance-payouts` | `worker-finance` |
+
+Para ver una cola concreta con la plataforma en marcha:
+
+```bash
+docker compose exec temporal temporal task-queue describe --address temporal:7233 -n claims -t tq-llm-agents
+```
+
+**Lo que se mantiene con varias copias.** El tope diario de pagos se controla con un bloqueo en la base de datos y cada
+transferencia lleva su clave de idempotencia. `archiver`, que guarda los historiales cerrados, también admite copias:
+se reparten los Expedientes. `make load` comprueba las tres cosas y sale con 1 si alguna falla.
+
+**Hasta dónde llega.** Medido con el lector simulado en una máquina de 4 núcleos:
+
+- **El techo lo ponen Temporal y PostgreSQL.** Salen entre 100 y 145 Expedientes por minuto, sin mejora clara
+  con dos o tres copias de `worker-workflows` y `worker-core`. Las copias reducen su cola, pero no suben el ritmo, porque
+  cada worker usa de media menos de medio núcleo. Para pasar de ahí hace falta una máquina mayor o llevar Temporal y PostgreSQL a otra.
+- **`worker-llm` rara vez necesita copias.** Casi todo su tiempo es espera, y cada copia atiende 100 lecturas a la vez por
+  namespace. Con respuestas simuladas de 10 segundos, una copia y cuatro dieron el mismo ritmo. Con un modelo real
+  mandarán los límites de tu proveedor.
+- **Conexiones.** PostgreSQL admite 300. Cada copia de `worker-core`, `worker-llm`, `worker-finance` y `archiver` abre hasta 5
+  (`DB_POOL_SIZE`); los demás workers, ninguna. Caben unas 35 copias. Para más, sube `max_connections` en
+  `docker-compose.yml` o pon un pooler.
+- **Reintentos lentos.** Con Temporal saturado, algún Expediente suelto puede tardar más de tres minutos: su lectura se
+  pierde y se repite cuando vence el plazo. No se pierde el Expediente.
+- **Es manual y en una sola máquina.** En producción lo habitual sería Kubernetes con KEDA, que añade y quita workers según
+  la cola de Temporal. La demo no lo incluye.
+
 ## Controles
 
 | Comando | Qué comprueba |
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 10 casos del Golden Dataset. Una aprobación indebida lo bloquea |
+| `make eval` | Los 11 casos del Golden Dataset. Una aprobación indebida lo bloquea |
 | `make gates` | Rompe diez reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
+| `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |
 | `make e2e` | El recorrido de arriba en un navegador, con capturas en `data/evidence` |
 
 `make down` para la plataforma y `make reset` borra además sus datos.
@@ -110,6 +237,12 @@ El proyecto sigue los principios de [CalculatorApp](https://github.com/ndsrf/Cal
 especificación en [openspec/specs](openspec/specs/) y cada escenario cita la prueba que lo demuestra. Para un cambio
 nuevo, pide a tu agente que use la skill `grill-with-docs`: te entrevista, anota las respuestas en el glosario y las
 decisiones, y deja una propuesta en `openspec/changes/`. El proceso completo está en [AGENTS.md](AGENTS.md).
+
+## Cambiar un workflow con Expedientes abiertos
+
+Cada Expediente conserva la versión de workflow con la que arrancó, así que `make up` actualiza una instalación sin
+perder los que esperan a una persona o a unos fondos. No se puede volver a una imagen anterior a una versión mientras
+queden Expedientes de esa versión abiertos. Ver [ADR 005](docs/adr/005-versiones-de-workflow.md).
 
 ## Usar un modelo real
 

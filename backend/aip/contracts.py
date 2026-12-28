@@ -165,6 +165,7 @@ class CasePatch(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
     sla_due_at: str | None = None
     config_version: str | None = None
+    workflow_version: int | None = None
     route: str | None = None
     qa_sampled: bool | None = None
     policy_id: str | None = None
@@ -194,7 +195,8 @@ class PayoutInput(BaseModel):
 
 
 class PremiumInput(CaseInput):
-    """`polls` y `waited_seconds` solo se rellenan en Continue-As-New."""
+    """`version`, `polls` y `waited_seconds` solo se rellenan en Continue-As-New."""
 
+    version: int | None = None
     polls: int = 0
     waited_seconds: float = 0

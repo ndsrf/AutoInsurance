@@ -1,9 +1,11 @@
 """Entorno de tests: Temporal real de desarrollo, sistemas externos en memoria."""
 
+import contextlib
 import os
 import shutil
 import uuid
 from collections import Counter
+from collections.abc import AsyncIterator
 from datetime import date, timedelta
 from typing import Any
 
@@ -259,24 +261,36 @@ class Harness:
         return await handle.execute_update(name, arg)
 
 
-@pytest_asyncio.fixture(loop_scope="session")
-async def harness(temporal):
-    world = World()
-    client_config = temporal.client.config()
+@contextlib.asynccontextmanager
+async def running(
+    env: WorkflowEnvironment, world: World, identity: str | None = None
+) -> AsyncIterator[Harness]:
+    """Cliente y workers de producción sobre `env`, con los sistemas externos de `world`."""
+    client_config = env.client.config()
     client_config["data_converter"] = data_converter(world.keys)
     client_config["interceptors"] = [IdentityPropagator()]
-    client = type(temporal.client)(**client_config)
+    client = type(env.client)(**client_config)
     workflows = list({w for ws in WORKFLOWS.values() for w in ws})
     activities = world.activities()
     workers = [
-        Worker(client, task_queue=config.TQ_WORKFLOWS, workflows=workflows, workflow_runner=RUNNER)
-    ] + [Worker(client, task_queue=q, activities=activities) for q in QUEUES]
-    tasks = [w.__aenter__() for w in workers]
-    for t in tasks:
-        await t
-    yield Harness(client, world)
-    for w in workers:
-        await w.__aexit__(None, None, None)
+        Worker(
+            client,
+            task_queue=config.TQ_WORKFLOWS,
+            workflows=workflows,
+            workflow_runner=RUNNER,
+            identity=identity,
+        )
+    ] + [Worker(client, task_queue=q, activities=activities, identity=identity) for q in QUEUES]
+    async with contextlib.AsyncExitStack() as stack:
+        for w in workers:
+            await stack.enter_async_context(w)
+        yield Harness(client, world)
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def harness(temporal):
+    async with running(temporal, World()) as h:
+        yield h
 
 
 def case_input(kind: str, prefix: str, data: dict[str, Any], **kw: Any) -> CaseInput:

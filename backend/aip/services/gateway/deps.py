@@ -8,6 +8,7 @@ from temporalio.client import WorkflowUpdateFailedError
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
+from ... import workflow_versions
 from ...contracts import Identity, Role
 from ...db import Case, dump
 from ...temporal import connect
@@ -38,6 +39,9 @@ def check_visible(case: Case | None, ident: Identity) -> Case:
 
 def case_view(case: Case, full: bool = False) -> dict[str, Any]:
     out = dump(case)
+    out["workflow_version"] = workflow_versions.of_case(
+        case.workflow_version, case.config_version, case.seeded
+    )
     if not full:
         data = out.pop("data") or {}
         out["reasons"] = (data.get("decision") or {}).get("reasons", [])

@@ -58,6 +58,7 @@ export interface CaseRow {
   amount: number | null;
   premium: number | null;
   config_version: string | null;
+  workflow_version: number | null;
   qa_sampled: boolean;
   document: { filename: string; sha256: string; pages: number } | null;
   sla_due_at: string | null;

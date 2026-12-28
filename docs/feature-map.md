@@ -6,7 +6,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/broker-intake/spec.md](../openspec/specs/broker-intake/spec.md)  
 **Pantalla:** Simulador Demo, visible en todas  
-**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `scripts/cli.py`
+**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `scripts/cli.py`, `scripts/load.py`
 
 ## `underwriting` · Suscripción
 
@@ -89,3 +89,10 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/privacy/spec.md](../openspec/specs/privacy/spec.md)  
 **Pantalla:** `/governance`  
 **Código:** `backend/aip/llm/redaction.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`
+
+## `workflow-versions` · Versiones de workflow
+
+**Especificación:** [openspec/specs/workflow-versions/spec.md](../openspec/specs/workflow-versions/spec.md)  
+**Pantalla:** `/qa`, junto a la versión del agente  
+**Workflow:** todos  
+**Código:** `backend/aip/workflow_versions.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/cases.py`, `backend/tests/test_versions.py`, `backend/tests/record_histories.py`, `scripts/cli.py`, `frontend/app/qa/page.tsx`

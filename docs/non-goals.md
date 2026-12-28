@@ -2,10 +2,10 @@
 
 | No objetivo | Qué hay en su lugar |
 | --- | --- |
-| Kubernetes | Todo se levanta con Docker Compose (`docker-compose.yml`), con un contenedor por pool de workers. |
+| Kubernetes | Todo se levanta con Docker Compose (`docker-compose.yml`), con un contenedor por pool de workers. Las copias se añaden a mano con `--scale`; no hay escalado automático. |
 | mTLS | Las conexiones internas van en claro (HTTP, Temporal sin TLS, MinIO con `secure=False`). Los puertos publicados escuchan solo en `127.0.0.1`. |
 | OpenTelemetry y Grafana | Hay logs de cada contenedor, el registro de auditoría, la tabla de llamadas al modelo y Temporal UI. |
-| Temporal Worker Versioning | Los workers no declaran versión. Cambiar el código de un workflow con ejecuciones abiertas puede romper su replay. |
+| Temporal Worker Versioning | Una sola imagen de worker lleva todas las Versiones de workflow admitidas ([ADR 005](adr/005-versiones-de-workflow.md)). No se mantienen contenedores antiguos, no se migra un Expediente abierto a otra versión y no se puede volver a una imagen anterior con Expedientes de una versión nueva abiertos. |
 | Servidor de correo real | El canal de correo es un endpoint que recibe los resultados SPF, DKIM y DMARC como campos del formulario. El simulador y el CLI envían por ese mismo endpoint, así que pasan los mismos controles. |
 | Banco, ERP, PAS o proveedor de firma reales | Son mocks en `backend/aip/services/`. La firma y la confirmación de transferencias se simulan desde el portal. |
 | Motor de fraude y APIs de evaluación reales | Reglas fijas sobre datos ficticios (`backend/aip/reference.py`). |

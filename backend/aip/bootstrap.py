@@ -191,16 +191,21 @@ def _history() -> tuple[list[dict], list[dict]]:
 
 
 # --- Temporal -----------------------------------------------------------------
-async def setup_temporal() -> None:
-    client = await Client.connect(config.TEMPORAL_ADDRESS)
+def search_attribute_types() -> dict[str, IndexedValueType.ValueType]:
     types = {
         "keyword": IndexedValueType.INDEXED_VALUE_TYPE_KEYWORD,
         "float": IndexedValueType.INDEXED_VALUE_TYPE_DOUBLE,
         "bool": IndexedValueType.INDEXED_VALUE_TYPE_BOOL,
+        "int": IndexedValueType.INDEXED_VALUE_TYPE_INT,
     }
-    wanted = {
+    return {
         k.name: types[k.indexed_value_type.name.lower().replace("double", "float")] for k in SEARCH_ATTRIBUTES
     }
+
+
+async def setup_temporal() -> None:
+    client = await Client.connect(config.TEMPORAL_ADDRESS)
+    wanted = search_attribute_types()
     for ns in config.NAMESPACES:
         try:
             await client.workflow_service.register_namespace(

@@ -1,4 +1,4 @@
-.PHONY: up down reset logs ps check lint test eval spec portal gates demo e2e tools
+.PHONY: up down reset logs ps check lint test eval spec portal gates demo load e2e tools histories
 
 TESTS = docker compose run --rm --no-deps tests
 
@@ -33,7 +33,7 @@ lint: tools ## Estilo, eval prohibido y formato
 test: tools ## Reglas, seguridad, workflows, arquitectura y documentación
 	$(TESTS)
 
-eval: tools ## Golden Dataset de 10 casos
+eval: tools ## Golden Dataset de 11 casos
 	$(TESTS) python -m aip.evals.runner
 
 spec: ## Valida las especificaciones y los cambios de OpenSpec
@@ -45,8 +45,15 @@ portal: ## Tipos y compilación del portal
 gates: tools ## Rompe cada regla a propósito y exige que su control falle
 	$(TESTS) python ../scripts/test_gates.py
 
+histories: tools ## Graba los historiales de la versión de workflow actual (una vez por versión)
+	docker compose run --rm --no-deps --user "$$(id -u):$$(id -g)" -e PYTHONPATH=.:tests \
+		-v "$(CURDIR)/backend/tests/histories:/out" tests python tests/record_histories.py /out
+
 demo: ## Recorre todos los flujos por API (requiere make up)
 	docker compose run --rm --no-deps demo
+
+load: ## Envía 100 expedientes a la vez y mide colas, ritmo y conexiones (requiere make up)
+	docker compose run --rm --no-deps load
 
 e2e: ## Recorre el guion en un navegador y guarda capturas en data/evidence (requiere make up)
 	docker compose build e2e

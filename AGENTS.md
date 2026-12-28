@@ -19,7 +19,9 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 | Solo una parte | `make lint`, `make test`, `make eval`, `make spec`, `make portal` |
 | Comprobar que los controles fallan cuando deben | `make gates` |
 | Recorrer todos los flujos por API | `make demo` |
+| Medir con 100 Expedientes a la vez | `make load` |
 | Recorrer el guion en un navegador, con capturas | `make e2e` |
+| Grabar historiales tras añadir una versión de workflow | `make histories` |
 | Empezar de cero | `make reset` y `make up` |
 
 ## 3. Mira lo que has construido
@@ -34,6 +36,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros cola                           # lo que espera a una persona
 ./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter
 ./seguros ver SOL-2026-8800
+./seguros versiones                      # versiones de workflow y Expedientes abiertos en cada una
 ```
 
 «Compila» no es «funciona». Antes de dar por hecho un cambio de comportamiento, enséñalo con `./seguros` y,
@@ -64,6 +67,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
 - **Las reglas son funciones puras** en `backend/aip/rules/`. Los workflows no hacen E/S: eso va en activities.
 - **Los controles de dinero viven en el workflow y en el banco,** no en la pantalla: 4 ojos, tope diario,
   Kill Switch y Clave de idempotencia.
+- **Cambiar el comportamiento de un workflow** es añadir una versión en `backend/aip/workflow_versions.py` y ramificar
+  con `self.version`; la rama anterior se queda. Después `make histories` graba la versión nueva ([ADR 005](docs/adr/005-versiones-de-workflow.md)).
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en
   `backend/`. Una base de datos ya sembrada conserva la versión anterior hasta `make reset` o hasta que se
   promocione un borrador.

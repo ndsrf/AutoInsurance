@@ -16,7 +16,9 @@ from . import config
 
 SCHEMAS = ["core", "pas", "bank", "fraud", "kms"]
 
-engine = create_async_engine(config.DATABASE_URL, pool_size=5, max_overflow=5, pool_pre_ping=True)
+engine = create_async_engine(
+    config.DATABASE_URL, pool_size=config.DB_POOL_SIZE, max_overflow=0, pool_pre_ping=True
+)
 Session = async_sessionmaker(engine, expire_on_commit=False)
 
 
@@ -79,6 +81,7 @@ class Case(Base):
     amount: Mapped[Decimal | None]
     premium: Mapped[Decimal | None]
     config_version: Mapped[str | None]
+    workflow_version: Mapped[int | None]  # ver `workflow_versions.of_case`
     qa_sampled: Mapped[bool] = mapped_column(default=False)
     document: Mapped[dict[str, Any] | None]
     data: Mapped[dict[str, Any]] = mapped_column(default=dict)

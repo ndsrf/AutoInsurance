@@ -26,6 +26,8 @@ x-env: &env
   WORM_RETENTION_DAYS: ${WORM_RETENTION_DAYS:-365}
 
 x-kms: &kms { KMS_TOKEN: dev-kms-token }
+# Conexiones de cada copia de un worker. Los demás procesos usan el valor por defecto, 10.
+x-pool: &pool { DB_POOL_SIZE: "5" }
 x-llm: &llm { MOCK_LLM: "${MOCK_LLM:-true}" }
 
 x-health: &health
@@ -42,6 +44,8 @@ services:
   # --- Infraestructura -------------------------------------------------------
   postgres:
     image: postgres:16-alpine
+    # Con las 100 por defecto no caben Temporal, los servicios y varias copias de workers.
+    command: postgres -c max_connections=300
     environment: { POSTGRES_USER: aip, POSTGRES_PASSWORD: aip-dev-only, POSTGRES_DB: aip }
     volumes: ["postgres-data:/var/lib/postgresql/data"]
     healthcheck:
@@ -161,14 +165,14 @@ services:
   worker-core:
     <<: *backend
     command: python -m aip.worker core
-    environment: { <<: [*env, *kms] }
+    environment: { <<: [*env, *kms, *pool] }
     depends_on: { <<: *after-bootstrap }
 
   worker-llm:
     <<: *backend
     command: python -m aip.worker llm
     environment:
-      <<: [*env, *kms, *llm]
+      <<: [*env, *kms, *llm, *pool]
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     depends_on: { <<: *after-bootstrap }
@@ -188,8 +192,15 @@ services:
   worker-finance:
     <<: *backend
     command: python -m aip.worker finance
-    environment: { <<: [*env, *kms], BANK_API_KEY: dev-bank-key }
+    environment: { <<: [*env, *kms, *pool], BANK_API_KEY: dev-bank-key }
     depends_on: { <<: *after-bootstrap }
+
+  # Copia los historiales cerrados, ya cifrados, al bucket WORM. No necesita claves.
+  archiver:
+    <<: *backend
+    command: python -m aip.archiver
+    environment: { <<: [*env, *pool] }
+    depends_on: { bootstrap: { condition: service_completed_successfully } }
 
   # --- Ingesta y portal ---------------------------------------------------------
   gateway:
@@ -268,6 +279,14 @@ services:
       BANK_URL: http://bank:8006
       PORTAL_URL: http://portal:3000
       TEMPORAL_UI_URL: http://temporal-ui:8080
+    volumes: ["./scripts:/scripts:ro"]
+
+  load:
+    <<: *backend
+    profiles: [tools]
+    restart: "no"
+    command: python /scripts/load.py
+    environment: { <<: *env, PYTHONPATH: /app }
     volumes: ["./scripts:/scripts:ro"]
 
 volumes:

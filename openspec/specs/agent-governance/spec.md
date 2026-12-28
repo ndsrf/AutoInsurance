@@ -69,10 +69,18 @@ Una versión que no supere el Golden Dataset (95 % de campos, 90 % de decisiones
 #### Scenario: Umbrales relajados
 
 - **GIVEN** umbrales de Property rebajados
-- **WHEN** se evalúan los 10 casos
-- **THEN** no supera la evaluación por aprobar solo el caso G02
+- **WHEN** se evalúan los 11 casos
+- **THEN** no supera la evaluación por aprobar sin revisión los casos G02 y G11
 
 Prueba: `backend/tests/test_agent.py::test_golden_dataset_passes_and_blocks_unsafe_thresholds`
+
+#### Scenario: Solo baja la confianza mínima
+
+- **GIVEN** un borrador de Property con la confianza mínima a 0 y el resto de umbrales intactos
+- **WHEN** se evalúan los 11 casos
+- **THEN** no supera la evaluación por aprobar sin revisión el caso G11
+
+Prueba: `backend/tests/test_agent.py::test_golden_dataset_blocks_lowering_only_the_confidence`
 
 #### Scenario: Promoción bloqueada
 

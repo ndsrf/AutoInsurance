@@ -114,6 +114,7 @@ async def build(s: AsyncSession, scenario_id: str) -> tuple[str, dict[str, Any]]
 @router.post("/launch", status_code=202)
 async def launch(body: Launch, s: Db) -> dict[str, Any]:
     kind, data = await build(s, body.scenario)
+    await s.close()  # devuelve la conexión: el envío abre las suyas
     broker_id, name, domain = random.choice(BROKERS)
     if body.channel == "API_JSON":
         allowed = {f.name for f in SPECS[kind]}

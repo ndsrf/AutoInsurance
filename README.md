@@ -92,6 +92,57 @@ lector simulado. Si envías dos veces el mismo parte, el motor de fraude detecta
 
 Para una IA basta con pedírselo: [AGENTS.md](AGENTS.md) le explica las normas del proyecto y cómo usar el CLI.
 
+## Ampliar cuando hay más trabajo
+
+Cada tipo de worker es un contenedor aparte y Temporal reparte las tareas entre sus copias. Para añadir copias basta con
+arrancarlas, sin tocar código:
+
+```bash
+docker compose up -d --scale worker-workflows=2 --scale worker-core=2   # ampliar
+docker compose up -d --scale worker-workflows=1 --scale worker-core=1   # reducir
+```
+
+El comando deja en una copia los workers que no nombres, y `make up` los deja todos en una.
+
+**Qué ampliar.** Amplía un worker si se cumplen las dos cosas: su cola crece y su CPU está cerca del 100 % de un núcleo.
+`make load` envía 100 Expedientes y dice la cola máxima de cada Task Queue; tarda de uno a cuatro minutos.
+`docker stats` enseña la CPU.
+
+| Task Queue | Worker |
+| --- | --- |
+| `tq-workflows` | `worker-workflows` |
+| `tq-ingestion` | `worker-core` |
+| `tq-llm-agents` | `worker-llm` |
+| `tq-internal-apis`, `tq-claims-fraud` | `worker-internal` |
+| `tq-pas-sync` | `worker-pas` |
+| `tq-finance-payouts` | `worker-finance` |
+
+Para ver una cola concreta con la plataforma en marcha:
+
+```bash
+docker compose exec temporal temporal task-queue describe --address temporal:7233 -n claims -t tq-llm-agents
+```
+
+**Lo que se mantiene con varias copias.** El tope diario de pagos se controla con un bloqueo en la base de datos y cada
+transferencia lleva su clave de idempotencia. `archiver`, que guarda los historiales cerrados, también admite copias:
+se reparten los Expedientes. `make load` comprueba las tres cosas y sale con 1 si alguna falla.
+
+**Hasta dónde llega.** Medido con el lector simulado en una máquina de 4 núcleos:
+
+- **El techo lo ponen Temporal y PostgreSQL.** Salen entre 100 y 145 Expedientes por minuto, sin mejora clara
+  con dos o tres copias de `worker-workflows` y `worker-core`. Las copias reducen su cola, pero no suben el ritmo, porque
+  cada worker usa de media menos de medio núcleo. Para pasar de ahí hace falta una máquina mayor o llevar Temporal y PostgreSQL a otra.
+- **`worker-llm` rara vez necesita copias.** Casi todo su tiempo es espera, y cada copia atiende 100 lecturas a la vez por
+  namespace. Con respuestas simuladas de 10 segundos, una copia y cuatro dieron el mismo ritmo. Con un modelo real
+  mandarán los límites de tu proveedor.
+- **Conexiones.** PostgreSQL admite 300. Cada copia de `worker-core`, `worker-llm`, `worker-finance` y `archiver` abre hasta 5
+  (`DB_POOL_SIZE`); los demás workers, ninguna. Caben unas 35 copias. Para más, sube `max_connections` en
+  `docker-compose.yml` o pon un pooler.
+- **Reintentos lentos.** Con Temporal saturado, algún Expediente suelto puede tardar más de tres minutos: su lectura se
+  pierde y se repite cuando vence el plazo. No se pierde el Expediente.
+- **Es manual y en una sola máquina.** En producción lo habitual sería Kubernetes con KEDA, que añade y quita workers según
+  la cola de Temporal. La demo no lo incluye.
+
 ## Controles
 
 | Comando | Qué comprueba |
@@ -101,6 +152,7 @@ Para una IA basta con pedírselo: [AGENTS.md](AGENTS.md) le explica las normas d
 | `make eval` | Los 10 casos del Golden Dataset. Una aprobación indebida lo bloquea |
 | `make gates` | Rompe diez reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
+| `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |
 | `make e2e` | El recorrido de arriba en un navegador, con capturas en `data/evidence` |
 
 `make down` para la plataforma y `make reset` borra además sus datos.

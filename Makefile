@@ -1,4 +1,4 @@
-.PHONY: up down reset logs ps check lint test eval spec portal gates demo e2e tools histories
+.PHONY: up down reset logs ps check lint test eval spec portal gates demo load e2e tools histories
 
 TESTS = docker compose run --rm --no-deps tests
 
@@ -51,6 +51,9 @@ histories: tools ## Graba los historiales de la versión de workflow actual (una
 
 demo: ## Recorre todos los flujos por API (requiere make up)
 	docker compose run --rm --no-deps demo
+
+load: ## Envía 100 expedientes a la vez y mide colas, ritmo y conexiones (requiere make up)
+	docker compose run --rm --no-deps load
 
 e2e: ## Recorre el guion en un navegador y guarda capturas en data/evidence (requiere make up)
 	docker compose build e2e

@@ -16,7 +16,9 @@ from . import config
 
 SCHEMAS = ["core", "pas", "bank", "fraud", "kms"]
 
-engine = create_async_engine(config.DATABASE_URL, pool_size=5, max_overflow=5, pool_pre_ping=True)
+engine = create_async_engine(
+    config.DATABASE_URL, pool_size=config.DB_POOL_SIZE, max_overflow=0, pool_pre_ping=True
+)
 Session = async_sessionmaker(engine, expire_on_commit=False)
 
 

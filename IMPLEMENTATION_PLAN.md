@@ -12,7 +12,7 @@ Orden de construcción: cada bloque solo depende de los anteriores.
 | 4 | Agente IA | Motor determinista, proveedores reales opcionales, redacción de PII, verificación de citas, presupuesto de tokens | `backend/aip/llm` |
 | 5 | Reglas | Rating, umbrales, cobertura, IBAN, 4 ojos y tolerancias. Funciones puras | `backend/aip/rules` |
 | 6 | Mocks de negocio | Auth, Codec/KMS, PAS, evaluación, fraude, banco/ERP | `backend/aip/services` |
-| 7 | Plano de control | 6 workflows, activities y 6 pools de workers con credenciales separadas | `backend/aip/workflows`, `activities`, `worker.py` |
+| 7 | Plano de control | 6 workflows, activities y 6 pools de workers con credenciales separadas, y el archivador | `backend/aip/workflows`, `activities`, `worker.py` |
 | 8 | Ingesta y API | Email, SFTP vigilado, documentos, JSON estructurado; API del portal y simulador | `backend/aip/services/gateway`, `watcher.py` |
 | 9 | Bootstrap | Migraciones, semillas, namespaces, search attributes, buckets y PDFs de ejemplo. Idempotente | `backend/aip/bootstrap.py` |
 | 10 | Portal | 4 módulos, selector de usuario y panel Simulador Demo | `frontend/` |

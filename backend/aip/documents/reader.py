@@ -2,12 +2,15 @@
 
 import io
 import re
+import threading
 
 import pypdfium2 as pdfium
 from PIL import Image, ImageChops, ImageDraw
 
 MAX_BYTES = 15 * 1024 * 1024
 MAX_PAGES = 60
+# PDFium no admite hilos: dos lecturas a la vez tumban el proceso entero.
+PDFIUM = threading.Lock()
 
 
 class InvalidDocument(ValueError):
@@ -23,7 +26,7 @@ def inspect(data: bytes) -> int:
     if not data.startswith(b"%PDF-"):
         raise InvalidDocument("El adjunto no es un PDF")
     try:
-        with pdfium.PdfDocument(data) as doc:
+        with PDFIUM, pdfium.PdfDocument(data) as doc:
             n = len(doc)
     except pdfium.PdfiumError as e:
         raise InvalidDocument("PDF dañado o cifrado") from e
@@ -33,7 +36,7 @@ def inspect(data: bytes) -> int:
 
 
 def pages_text(data: bytes) -> list[str]:
-    with pdfium.PdfDocument(data) as doc:
+    with PDFIUM, pdfium.PdfDocument(data) as doc:
         return [p.get_textpage().get_text_range().replace("\r\n", "\n") for p in doc]
 
 
@@ -51,7 +54,7 @@ def contains_quote(page_text: str, quote: str) -> bool:
 
 
 def render_page(data: bytes, number: int, quote: str | None = None, scale: float = 1.6) -> bytes:
-    with pdfium.PdfDocument(data) as doc:
+    with PDFIUM, pdfium.PdfDocument(data) as doc:
         if not 1 <= number <= len(doc):
             raise InvalidDocument("Página inexistente")
         page = doc[number - 1]

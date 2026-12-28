@@ -13,7 +13,6 @@ from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxR
 
 from . import config
 from .activities import core, finance, internal, llm, pas
-from .archiver import archive_loop
 from .temporal import connect
 from .workflows.claims import ClaimsProcessingWorkflow
 from .workflows.finance import LowValuePayoutWorkflow, PremiumReconciliationWorkflow
@@ -72,8 +71,6 @@ async def main(pool: str) -> None:
             )
             tasks.append(tg.create_task(worker.run()))
             log.info("Worker %s en %s/%s", pool, namespace, queue)
-        if pool == "core":
-            tasks.append(tg.create_task(archive_loop()))
         await stop.wait()
         for t in tasks:
             t.cancel()

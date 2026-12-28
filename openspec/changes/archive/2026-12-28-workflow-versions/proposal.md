@@ -10,7 +10,7 @@ historial con el código actual, así que cambiar un workflow con Expedientes ab
 
 - Cada Expediente tiene una versión de workflow entera, fijada al arrancar y conservada hasta que se cierra,
   también a través de `continue_as_new`. Una sola imagen de worker lleva todas las versiones admitidas
-  (`workflow.patched`, [ADR 005](../../../docs/adr/005-versiones-de-workflow.md)).
+  (`workflow.patched`, [ADR 005](../../../../docs/adr/005-versiones-de-workflow.md)).
 - La versión 1 es el comportamiento actual, comando a comando. La versión 2 añade el search attribute
   `WorkflowVersion` y anota la versión en el Expediente.
 - La versión se ve en `./seguros ver`, en `./seguros versiones` y en el portal junto a la versión del agente.

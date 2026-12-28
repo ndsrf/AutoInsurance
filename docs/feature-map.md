@@ -89,3 +89,10 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/privacy/spec.md](../openspec/specs/privacy/spec.md)  
 **Pantalla:** `/governance`  
 **Código:** `backend/aip/llm/redaction.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`
+
+## `workflow-versions` · Versiones de workflow
+
+**Especificación:** [openspec/specs/workflow-versions/spec.md](../openspec/specs/workflow-versions/spec.md)  
+**Pantalla:** `/qa`, junto a la versión del agente  
+**Workflow:** todos  
+**Código:** `backend/aip/workflow_versions.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/cases.py`, `backend/tests/test_versions.py`, `backend/tests/record_histories.py`, `scripts/cli.py`, `frontend/app/qa/page.tsx`

@@ -6,6 +6,11 @@ y todo funciona en tu máquina, sin claves ni configuración.
 
 El principio que la ordena: **el modelo propone, el código determinista decide.**
 
+![Un expediente en la cola de Ana García: frase dudosa resaltada en el PDF, motivos, decisión y simulador](docs/capturas/suscripcion-confianza-baja.webp)
+
+La lectura de la cubierta es dudosa, así que el caso espera a una persona, con la frase resaltada y los motivos.
+Hay más imágenes en [Así se ve](#así-se-ve).
+
 ## Arrancar
 
 Necesitas Docker con una versión reciente de Compose v2.
@@ -55,6 +60,75 @@ Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de br
    historial sigue ahí, pero nadie puede leerlo.
 
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
+
+## Así se ve
+
+Capturas de la demo en marcha, con datos ficticios. Pulsa una imagen para ampliarla.
+
+### Cada persona, su panel
+
+**Ana García, suscriptora.** Un caso aprobado sin intervención. Al pulsar un dato se resalta su cita en el PDF.
+
+![Expediente auto-aprobado con la suma asegurada resaltada en el PDF](docs/capturas/auto-aprobado.webp)
+
+**Carlos Ruiz, suscriptor sénior y QA.** Revisa una muestra de lo que se decidió solo y vigila la tasa de desacuerdo.
+
+![Inspección aleatoria: indicadores, Kill Switch y expedientes en la muestra](docs/capturas/calidad.webp)
+
+**Laura Medina, tramitadora de siniestros.** Cinco partes con cinco finales: a decidir, pago en curso, rechazado, SIU y pagado.
+
+![Tabla de siniestros con el semáforo de fraude y el estado de cada uno](docs/capturas/siniestros.webp)
+
+**David Soler y Elena Prat, Finanzas.** Los pagos, con su tope diario. El banco perdió una respuesta y el reintento no pagó
+dos veces.
+
+![Órdenes de pago, tope diario y un reintento deduplicado](docs/capturas/pagos.webp)
+
+Y las primas: una con descuadre, otra en tránsito y otra cobrada.
+
+![Cobro de primas con un descuadre de 150 euros, una en tránsito y una cobrada](docs/capturas/primas.webp)
+
+**Alex Molina, Gobierno IA.** Versiones, consumo y Kill Switch de cada agente. Aquí Property está en pausa.
+
+![Paneles de los agentes, con el de Property en pausa](docs/capturas/gobierno-kill-switch.webp)
+
+### Lo que se rechaza o se desvía
+
+| **Correo suplantado**. Falla DMARC y no se crea ningún expediente. | **Remitente desconocido**. Solo entran los brókeres registrados. |
+| --- | --- |
+| ![Aviso: correo rechazado, falla DMARC](docs/capturas/correo-suplantado.webp) | ![Aviso: el remitente no es un bróker registrado](docs/capturas/remitente-desconocido.webp) |
+| **Prompt injection**. El PDF pide que lo aprueben. Lo decide una persona. | **Fuera de apetito**. Una regla rechaza la actividad excluida. |
+| ![Texto malicioso en el PDF y tres avisos de posible prompt injection](docs/capturas/prompt-injection.webp) | ![Solicitud de una pirotecnia rechazada automáticamente](docs/capturas/fuera-de-apetito.webp) |
+| **Factura duplicada**. El motor de fraude la reconoce y el siniestro va a SIU. | **Póliza sin firmar**. El PAS dice que no está en vigor y se rechaza. |
+| ![Siniestro derivado a SIU por una factura ya presentada](docs/capturas/siniestro-siu.webp) | ![Siniestro rechazado porque la póliza está sin firmar](docs/capturas/poliza-sin-firmar.webp) |
+
+### Lo que una persona no puede saltarse
+
+| **Rechazar sin explicar**. La justificación es obligatoria. | **Rol sin acceso**. Laura no puede entrar en Gobierno IA. |
+| --- | --- |
+| ![Aviso: la justificación es obligatoria](docs/capturas/rechazo-sin-justificar.webp) | ![Laura Medina no tiene acceso a este módulo](docs/capturas/rol-sin-acceso.webp) |
+| **4 ojos en suscripción**. Ana ya ha firmado y falta otra persona. | **4 ojos en pagos**. David no puede firmar dos veces: falta Elena. |
+| ![Decisión con dos firmas: Ana García ha firmado y falta Carlos Ruiz](docs/capturas/suscripcion-4-ojos.webp) | ![Pago con dos firmas: David Soler ha firmado y falta Elena Prat](docs/capturas/pago-4-ojos.webp) |
+| **Suplemento con mucho aumento**. Compara la póliza vigente con lo pedido. | **Kill Switch**. Con el agente en pausa, el caso llega sin leer y no se aprueba hasta completar los datos. |
+| ![Suma asegurada antes y después, con el cambio de prima](docs/capturas/suplemento-cambios.webp) | ![Expediente en la cola humana porque el agente está en pausa](docs/capturas/kill-switch-cola.webp) |
+
+### Gobierno y trazabilidad
+
+**Un borrador peligroso no se promociona.** Con límites más laxos aprobaría una nave que debía ver una persona.
+
+![Borrador v2 con la evaluación no superada y una aprobación indebida](docs/capturas/borrador-no-superado.webp)
+
+**Derecho al olvido.** Destruida la clave, el historial sigue ahí pero no se puede leer.
+
+![Datos cifrados en Temporal, ilegibles porque la clave se destruyó](docs/capturas/derecho-al-olvido.webp)
+
+**Auditoría.** Quién hizo qué, cuándo y en qué expediente.
+
+![Registro de auditoría con fecha, actor, evento y detalles](docs/capturas/auditoria.webp)
+
+**Temporal.** Cada expediente es un proceso que se puede seguir paso a paso.
+
+![Línea de tiempo de un expediente en Temporal UI](docs/capturas/temporal.webp)
 
 ## Probar desde la terminal, o con una IA
 

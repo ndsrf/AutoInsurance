@@ -9,10 +9,11 @@ from temporalio.exceptions import ApplicationError
 from test_agent import CFG, pages
 from test_model_support import Database
 
-from aip import config
+from aip import archiver, config, telemetry
 from aip.activities import budget
-from aip.db import Case
+from aip.db import AuditEvent, Case
 from aip.llm import client
+from aip.reference import USERS
 from aip.services.gateway import governance
 
 with mock.patch.object(config, "KEYS_DIR", tempfile.mkdtemp()):
@@ -116,3 +117,30 @@ async def test_shadow_disagreements_are_counted():
     )
     async with db.session() as s:
         assert await governance._shadow_stats(s, "life-uw-agent", "v2") == {"compared": 2, "differ": 1}
+
+
+async def test_the_audit_log_is_copied_to_worm_in_segments(monkeypatch):
+    db = Database()
+    db.seed(*[AuditEvent(actor="a", event="E", chain_seq=n, hash=f"h{n}") for n in (1, 2, 3)])
+    written: dict[str, bytes] = {}
+
+    async def worm(name: str, data: bytes) -> None:
+        written[name] = data
+
+    monkeypatch.setattr(archiver, "Session", db.session)
+    monkeypatch.setattr(archiver, "archive", worm)
+    assert await archiver.archive_audit() == 3
+    assert await archiver.archive_audit() == 0
+    assert list(written) == ["audit/000000000001-000000000003.json"]
+
+
+def test_every_control_that_needs_a_second_person_has_one():
+    """4 ojos al promocionar tarifas y al reactivar un agente: tiene que haber al menos dos por rol."""
+    for role in ("senior_underwriter", "ai_governance"):
+        assert sum(role in roles for *_, roles in USERS) >= 2, role
+
+
+def test_traces_are_named_after_the_process():
+    uvicorn = ["/venv/bin/uvicorn", "aip.services.gateway.app:app"]
+    assert telemetry.service_name(uvicorn) == "gateway"
+    assert telemetry.service_name(["/app/aip/worker.py", "llm"]) == "worker-llm"

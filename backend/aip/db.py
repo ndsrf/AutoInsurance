@@ -7,7 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Identity, Numeric, String, Text, func, select
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, Numeric, String, Text, func, select
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -113,6 +113,9 @@ class AuditEvent(Base):
     details: Mapped[dict[str, Any]] = mapped_column(default=dict)
     dedupe_key: Mapped[str | None] = mapped_column(unique=True)
     at: Mapped[datetime] = created()
+    # Los rellena PostgreSQL al insertar (migración 0006): orden y hash encadenado.
+    chain_seq: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    hash: Mapped[str | None]
 
 
 class ArchiveMark(Base):

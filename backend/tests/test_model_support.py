@@ -57,6 +57,9 @@ class AsyncFacade:
     async def execute(self, *a: Any) -> Any:
         return self.s.execute(*a)
 
+    async def merge(self, row: Any) -> Any:
+        return self.s.merge(row)
+
     async def commit(self) -> None:
         self.s.commit()
 

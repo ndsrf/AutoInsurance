@@ -4,6 +4,7 @@ Los spans llevan identificadores, modelo y consumo. Nunca llevan el texto del do
 """
 
 import logging
+import sys
 from functools import cache
 
 from . import config
@@ -11,10 +12,21 @@ from . import config
 log = logging.getLogger("aip.telemetry")
 
 
+def service_name(argv: list[str]) -> str:
+    """El proceso es el servicio: un gateway que importa otra API no cambia de nombre."""
+    target = next((a for a in argv if a.startswith("aip.services.")), None)
+    if target:
+        return target.removeprefix("aip.services.").split(":")[0].removesuffix(".app")
+    if argv and argv[0].endswith("worker.py"):
+        return f"worker-{argv[-1]}"
+    return "aip"
+
+
 @cache
-def setup(service: str) -> bool:
+def setup() -> bool:
     if not config.OTEL_ENDPOINT:
         return False
+    service = service_name(sys.orig_argv[1:] if "uvicorn" in " ".join(sys.orig_argv) else sys.argv)
     from opentelemetry import trace
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
     from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor

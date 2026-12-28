@@ -14,7 +14,7 @@ from ..db import IdempotencyConflict, Session
 
 def make_app(title: str, description: str) -> FastAPI:
     app = FastAPI(title=title, description=description, version="1.0")
-    if telemetry.setup(title):
+    if telemetry.setup():
         from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
         FastAPIInstrumentor.instrument_app(app, excluded_urls="health")

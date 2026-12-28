@@ -55,7 +55,7 @@ def plan(pool: str) -> list[tuple[str, str, list, list]]:
 
 
 async def main(pool: str) -> None:
-    telemetry.setup(f"worker-{pool}")
+    telemetry.setup()
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

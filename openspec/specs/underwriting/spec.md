@@ -1,0 +1,119 @@
+# Especificación: Suscripción de Property y Life
+
+## Purpose
+
+Decidir con el Motor de reglas si una solicitud de Property o Life se emite, se rechaza o pasa a una persona, y emitir en el PAS una Póliza sin firmar.
+
+## Requirements
+
+### Requirement: Aprobación y rechazo automáticos
+
+El Motor de reglas DEBE (SHALL) emitir sin intervención solo las solicitudes dentro de apetito y con datos fiables, y rechazar las excluidas.
+
+#### Scenario: Property dentro de apetito
+
+- **GIVEN** una oficina con todos los datos verificados y suma inferior a 3.000.000 EUR
+- **WHEN** el workflow termina
+- **THEN** el PAS recibe la póliza y el Expediente queda en `PENDING_SIGNATURE`
+
+Prueba: `backend/tests/test_workflows.py::test_property_auto_approval_goes_to_pas_pending_signature`
+
+#### Scenario: Actividad excluida
+
+- **GIVEN** una solicitud de fabricación de pirotecnia
+- **WHEN** el workflow la evalúa
+- **THEN** queda en `REJECTED`, se avisa al bróker y no se crea póliza
+
+Prueba: `backend/tests/test_workflows.py::test_auto_reject_notifies_and_never_reaches_pas`
+
+#### Scenario: Zona sin cobertura
+
+- **GIVEN** una dirección marcada sin cobertura
+- **WHEN** se evalúa
+- **THEN** la decisión es rechazo automático
+
+Prueba: `backend/tests/test_rules.py::test_property_routes`
+
+### Requirement: Límites que obligan a revisar
+
+Una solicitud DEBE (SHALL) pasar a la Cola humana si supera 3.000.000 EUR en Property o 300.000 EUR de capital en Life, o si presenta una señal de riesgo que las reglas no resuelven.
+
+#### Scenario: Señales en Property
+
+- **GIVEN** una suma de 3.000.001 EUR, un año que difiere de Catastro en más de dos, una dirección desconocida o riesgo alto de inundación
+- **WHEN** se evalúa
+- **THEN** pasa a revisión humana
+
+Prueba: `backend/tests/test_rules.py::test_property_routes`
+
+#### Scenario: Señales en Life
+
+- **GIVEN** un capital de 300.001 EUR, antecedentes médicos o un índice de masa corporal de 30
+- **WHEN** se evalúa
+- **THEN** pasa a revisión humana; con 71 años se rechaza
+
+Prueba: `backend/tests/test_rules.py::test_life_routes`
+
+### Requirement: Confianza mínima en datos críticos
+
+Un dato crítico con confianza inferior a la mínima (0,90 en Property) DEBE (SHALL) impedir la decisión automática, incluida la de rechazo.
+
+#### Scenario: Límite inclusivo
+
+- **GIVEN** la cubierta leída con 0,90 o con 0,89
+- **WHEN** se evalúa
+- **THEN** con 0,90 se aprueba y con 0,89 va a revisión
+
+Prueba: `backend/tests/test_rules.py::test_confidence_threshold_is_inclusive`
+
+#### Scenario: Exclusión dudosa
+
+- **GIVEN** una actividad excluida leída con 0,6
+- **WHEN** se evalúa
+- **THEN** va a revisión y no se rechaza sola
+
+Prueba: `backend/tests/test_rules.py::test_doubtful_exclusion_is_not_auto_rejected`
+
+### Requirement: Cita verificada
+
+Un valor sin Cita verificada en la página indicada DEBE (SHALL) quedar con confianza 0.
+
+#### Scenario: Cifra inventada
+
+- **GIVEN** un modelo que devuelve una suma asegurada que la cita no respalda
+- **WHEN** se verifica la respuesta
+- **THEN** el campo queda sin verificar y con confianza 0
+
+Prueba: `backend/tests/test_agent.py::test_invented_figures_are_discarded`
+
+### Requirement: Decisión humana
+
+El workflow DEBE (SHALL) validar rol, justificación y firmas antes de aceptar una decisión, y exigir 4 ojos cuando la suma supere 10.000.000 EUR en Property.
+
+#### Scenario: Aprobación con prima ajustada
+
+- **GIVEN** una solicitud de Life en la Cola humana
+- **WHEN** una suscriptora aprueba con otra prima y justificación
+- **THEN** la póliza se emite con esa prima y actuando en su nombre; un rol de siniestros o un rechazo sin justificar se rechazan
+
+Prueba: `backend/tests/test_workflows.py::test_human_approval_acts_on_behalf_of_the_underwriter`
+
+#### Scenario: Alta suma
+
+- **GIVEN** una solicitud de 12.500.000 EUR
+- **WHEN** la misma persona intenta firmar dos veces
+- **THEN** la segunda firma se rechaza y la póliza solo se emite con otra persona
+
+Prueba: `backend/tests/test_workflows.py::test_high_sum_needs_two_different_underwriters`
+
+### Requirement: Plazo de la revisión
+
+Al vencer el SLA (4 h en Property, 8 h en Life) el sistema DEBE (SHALL) registrar el incumplimiento y mantener abierto el Expediente.
+
+#### Scenario: SLA vencido
+
+- **GIVEN** un Expediente en cola con un SLA de prueba de 1 segundo
+- **WHEN** vence el plazo
+- **THEN** se registra `SLA_BREACHED` y todavía se puede aprobar
+
+Prueba: `backend/tests/test_workflows.py::test_sla_breach_is_recorded_and_the_case_stays_open`

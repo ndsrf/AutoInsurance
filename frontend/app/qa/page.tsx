@@ -283,7 +283,9 @@ function Detail({
   const [focus, setFocus] = useFocus(c);
   const ref = useRef<HTMLElement>(null);
   const loaded = !!c;
-  useEffect(() => ref.current?.scrollIntoView({ block: "start" }), [loaded]);
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "start" });
+  }, [loaded]);
   const qa = sample.qa;
 
   return (

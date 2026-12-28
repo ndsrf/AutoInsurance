@@ -1,0 +1,91 @@
+# Mapa de funcionalidades
+
+Une cada funcionalidad con su especificación, la pantalla del portal, el workflow de Temporal y el código. Los escenarios de demo salen de `backend/aip/samples.py`; la columna "Estado esperado" es el estado del Expediente que ese escenario debe alcanzar.
+
+## `broker-intake` · Entrada del bróker
+
+**Especificación:** [openspec/specs/broker-intake/spec.md](../openspec/specs/broker-intake/spec.md)  
+**Pantalla:** Simulador Demo, visible en todas  
+**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `scripts/cli.py`
+
+## `underwriting` · Suscripción
+
+**Especificación:** [openspec/specs/underwriting/spec.md](../openspec/specs/underwriting/spec.md)  
+**Pantalla:** `/underwriting`  
+**Workflow:** `PropertyUnderwritingWorkflow`, `LifeUnderwritingWorkflow`  
+**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `frontend/app/underwriting/page.tsx`
+
+| Escenario | Etiqueta | Estado esperado |
+| --- | --- | --- |
+| `property_auto` | Property auto-aprobable | `PENDING_SIGNATURE` |
+| `property_low_confidence` | Property con confianza baja | `PENDING_REVIEW` |
+| `property_reject` | Property fuera de apetito | `REJECTED` |
+| `property_high_sum` | Property de alta suma (4 ojos) | `PENDING_REVIEW` |
+| `property_injection` | Property con prompt injection | `PENDING_REVIEW` |
+| `life_auto` | Life auto-aprobable | `PENDING_SIGNATURE` |
+| `life_review` | Life con antecedentes médicos | `PENDING_REVIEW` |
+
+## `endorsements` · Suplementos
+
+**Especificación:** [openspec/specs/endorsements/spec.md](../openspec/specs/endorsements/spec.md)  
+**Pantalla:** `/underwriting`  
+**Workflow:** `EndorsementWorkflow`  
+**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/rules/underwriting.py`, `backend/aip/services/pas.py`
+
+| Escenario | Etiqueta | Estado esperado |
+| --- | --- | --- |
+| `endorsement_auto` | Suplemento auto-aprobable | `PENDING_SIGNATURE` |
+| `endorsement_review` | Suplemento con aumento del 90 % | `PENDING_REVIEW` |
+
+## `claims` · Siniestros
+
+**Especificación:** [openspec/specs/claims/spec.md](../openspec/specs/claims/spec.md)  
+**Pantalla:** `/operations`  
+**Workflow:** `ClaimsProcessingWorkflow`  
+**Código:** `backend/aip/workflows/claims.py`, `backend/aip/rules/claims.py`, `backend/aip/services/fraud.py`, `frontend/app/operations/page.tsx`
+
+| Escenario | Etiqueta | Estado esperado |
+| --- | --- | --- |
+| `claim_normal` | Siniestro con pago automático | `PAID` |
+| `claim_four_eyes` | Siniestro con pago a 4 ojos | `PAYMENT_PENDING` |
+| `claim_review` | Siniestro a tramitador | `PENDING_REVIEW` |
+| `claim_fraud` | Siniestro fraudulento (SIU) | `SIU` |
+| `claim_unsigned` | Siniestro sobre póliza sin firmar | `REJECTED` |
+
+## `payouts` · Pagos
+
+**Especificación:** [openspec/specs/payouts/spec.md](../openspec/specs/payouts/spec.md)  
+**Pantalla:** `/operations`  
+**Workflow:** `LowValuePayoutWorkflow`  
+**Código:** `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/activities/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/gateway/treasury.py`
+
+## `premiums` · Conciliación de primas
+
+**Especificación:** [openspec/specs/premiums/spec.md](../openspec/specs/premiums/spec.md)  
+**Pantalla:** `/operations`  
+**Workflow:** `PremiumReconciliationWorkflow`  
+**Código:** `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/pas.py`
+
+| Escenario | Etiqueta | Estado esperado |
+| --- | --- | --- |
+| `premium_confirmed` | Prima cobrada | `PREMIUM_PAID` |
+| `premium_in_transit` | Prima en tránsito | `IN_TRANSIT` |
+| `premium_mismatch` | Prima con descuadre (-150 EUR) | `PENDING_REVIEW` |
+
+## `qa-sampling` · QA Sampling
+
+**Especificación:** [openspec/specs/qa-sampling/spec.md](../openspec/specs/qa-sampling/spec.md)  
+**Pantalla:** `/qa`  
+**Código:** `backend/aip/services/gateway/quality.py`, `backend/aip/workflows/underwriting.py`, `frontend/app/qa/page.tsx`
+
+## `agent-governance` · Gobierno de agentes
+
+**Especificación:** [openspec/specs/agent-governance/spec.md](../openspec/specs/agent-governance/spec.md)  
+**Pantalla:** `/governance`  
+**Código:** `backend/aip/registry.py`, `backend/aip/services/gateway/governance.py`, `backend/aip/evals/runner.py`, `backend/aip/activities/llm.py`, `frontend/app/governance/page.tsx`
+
+## `privacy` · Privacidad
+
+**Especificación:** [openspec/specs/privacy/spec.md](../openspec/specs/privacy/spec.md)  
+**Pantalla:** `/governance`  
+**Código:** `backend/aip/llm/redaction.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`

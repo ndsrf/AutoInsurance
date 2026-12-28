@@ -1,0 +1,312 @@
+"""CLI para probar la plataforma como lo haría una persona, o un agente de IA.
+
+Usa solo las APIs públicas. Escribe JSON en la salida estándar y los errores en JSON
+en la salida de error. Códigos de salida: 0 correcto, 1 la plataforma rechazó la
+operación o el resultado no es el esperado, 2 uso incorrecto.
+"""
+
+import argparse
+import json
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+import httpx
+from client import ApiError, api, case, decide, launch, ok, poll, send_email, wait
+
+PORTAL = "http://localhost:3000"
+# Estados en los que el expediente ya no avanza sin una persona o un tercero.
+SETTLED = (
+    "PENDING_REVIEW", "PENDING_SIGNATURE", "REJECTED", "PAID", "SIU", "PREMIUM_PAID", "IN_TRANSIT",
+    "BLOCKED", "PAYMENT_BLOCKED",
+)  # fmt: skip
+ACTIONS = {
+    "aprobar": "APPROVE",
+    "rechazar": "REJECT",
+    "pedir-informacion": "REQUEST_INFO",
+    "derivar-siu": "SEND_TO_SIU",
+}
+REVIEWER = {"UNDERWRITING": "ana.underwriter", "CLAIMS": "laura.claims", "FINANCE": "david.finance1"}
+SCREEN = {"CLAIM": "/operations", "PAYOUT": "/operations?tab=payouts", "PREMIUM": "/operations?tab=premiums"}
+
+
+class Mismatch(Exception):
+    """El flujo terminó, pero no como debía."""
+
+    def __init__(self, evidence: Any) -> None:
+        super().__init__("El resultado no es el esperado")
+        self.evidence = evidence
+
+
+def evidence(c: dict[str, Any]) -> dict[str, Any]:
+    """Lo que una persona vería en el portal, en una estructura estable."""
+    d = c["data"]
+    decision, review, extraction = d.get("decision") or {}, d.get("review"), d.get("extraction") or {}
+    payout = payout_of(c["id"]) if c["kind"] == "CLAIM" else None
+    return {
+        "id": c["id"],
+        "tipo": c["kind"],
+        "titulo": c["title"],
+        "estado": c["status"],
+        "ruta": c["route"],
+        "motivos": decision.get("reasons", []),
+        "canal": c["channel"],
+        "broker": c["broker_id"],
+        "importe": c["amount"],
+        "prima": c["premium"],
+        "poliza": c["policy_id"],
+        "fraude": (d.get("fraud") or {}).get("level"),
+        "pago": {"id": payout["id"], "estado": payout["status"]} if payout else None,
+        "firmas": {"requeridas": review["required"], "de": [a["sub"] for a in review["approvals"]]}
+        if review
+        else None,
+        "campos": {
+            k: {"valor": f["value"], "confianza": f["confidence"], "pagina": f["page"], "cita": f["quote"]}
+            for k, f in extraction.get("fields", {}).items()
+        },
+        "eventos": [f"{e['event']} ({e['actor']})" for e in c["audit"]],
+        "portal": PORTAL + SCREEN.get(c["kind"], "/underwriting"),
+    }
+
+
+def payout_of(claim_id: str) -> dict[str, Any] | None:
+    r = api("admin.arch", "GET", f"/cases/payout-{claim_id}")
+    return None if r.status_code == 404 else ok(r)
+
+
+def settle(case_id: str, args: argparse.Namespace) -> dict[str, Any]:
+    if args.no_esperar:
+        return {"id": case_id, "estado": "RECEIVED"}
+
+    def stopped() -> bool:
+        c = case(case_id)
+        if c["status"] == "PAYMENT_PENDING":
+            return (payout_of(case_id) or {}).get("status") == "PENDING_REVIEW"
+        return c["status"] in SETTLED
+
+    poll(stopped, f"{case_id} sigue en curso", args.espera)
+    return evidence(case(case_id))
+
+
+def cmd_escenarios(args: argparse.Namespace) -> Any:
+    return ok(api("admin.arch", "GET", "/sim/scenarios"))
+
+
+def cmd_lanzar(args: argparse.Namespace) -> Any:
+    return settle(launch(args.escenario, args.canal, force_qa=args.qa), args)
+
+
+def cmd_remitentes(args: argparse.Namespace) -> Any:
+    return ok(api("admin.arch", "GET", "/sim/mailbox"))
+
+
+def cmd_correo(args: argparse.Namespace) -> Any:
+    path = Path(args.pdf)
+    r = send_email(
+        args.de,
+        args.message_id or uuid.uuid4().hex,
+        path.name,
+        path.read_bytes(),
+        "fail" if args.suplantado else "pass",
+    )
+    return settle(ok(r)["case_id"], args)
+
+
+def cmd_ver(args: argparse.Namespace) -> Any:
+    return evidence(case(args.expediente))
+
+
+def cmd_cola(args: argparse.Namespace) -> Any:
+    rows = ok(api("admin.arch", "GET", "/cases?status=PENDING_REVIEW&limit=500"))
+    return [
+        {"id": c["id"], "cola": c["queue"], "titulo": c["title"], "motivo": (c["reasons"] or [""])[0]}
+        for c in rows
+    ]
+
+
+def cmd_decidir(args: argparse.Namespace) -> Any:
+    before = case(args.expediente)
+    who = args.como or REVIEWER.get(before["queue"] or "", "ana.underwriter")
+    body = {"justification": args.motivo, "adjusted_premium": args.prima}
+    ack = ok(decide(who, args.expediente, ACTIONS[args.accion], **body))
+    complete = (
+        args.accion == "rechazar" or args.accion == "derivar-siu" or ack["approvals"] >= ack["required"]
+    )
+    if complete and args.accion != "pedir-informacion":
+        poll(lambda: case(args.expediente)["status"] not in ("PENDING_REVIEW", "PROCESSING"), "decisión", 30)
+    return evidence(case(args.expediente))
+
+
+def cmd_corregir(args: argparse.Namespace) -> Any:
+    before = case(args.expediente)
+    who = args.como or REVIEWER.get(before["queue"] or "", "ana.underwriter")
+    fields = dict(f.split("=", 1) for f in args.campo)
+    seen = len(before["audit"])
+    ok(api(who, "POST", f"/cases/{args.expediente}/corrections", json={"fields": fields}))
+
+    def recalculated() -> bool:
+        return any(e["event"] == "FIELDS_CORRECTED" for e in case(args.expediente)["audit"][seen:])
+
+    poll(recalculated, "recálculo", 30)
+    return evidence(case(args.expediente))
+
+
+def cmd_pendiente(args: argparse.Namespace) -> Any:
+    return ok(api("admin.arch", "GET", "/sim/pending"))
+
+
+def cmd_firmar(args: argparse.Namespace) -> Any:
+    action = "REJECT" if args.rechazar else "SIGN"
+    return ok(api("admin.arch", "POST", f"/sim/sign/{args.referencia}", json={"action": action}))
+
+
+def cmd_banco(args: argparse.Namespace) -> Any:
+    if args.operacion == "perder-respuesta":
+        return ok(api("admin.arch", "POST", "/sim/lose-next-bank-response"))
+    return ok(api("admin.arch", "POST", f"/sim/confirm-transfer/{args.referencia}"))
+
+
+def cmd_agente(args: argparse.Namespace) -> Any:
+    if args.agente:
+        body = {"engaged": args.operacion == "pausar"}
+        ok(api("admin.arch", "PUT", f"/governance/kill-switches/{args.agente}", json=body))
+    return ok(api("admin.arch", "GET", "/governance/kill-switches"))
+
+
+def cmd_verificar(args: argparse.Namespace) -> Any:
+    """Lanza escenarios y compara el estado final con el que declara el catálogo."""
+    catalogue = {s["id"]: s for s in ok(api("admin.arch", "GET", "/sim/scenarios"))}
+    wanted = args.escenario or list(catalogue)
+    if unknown := set(wanted) - set(catalogue):
+        raise ApiError(404, f"Escenarios desconocidos: {', '.join(sorted(unknown))}")
+    results = []
+    for name in wanted:
+        expected = catalogue[name]["expected"]
+        result: dict[str, Any] = {"escenario": name, "esperado": expected}
+        try:
+            c = wait(launch(name), *SETTLED, "PAYMENT_PENDING", timeout=args.espera)
+            if c["status"] != expected:
+                c = wait(c["id"], expected, timeout=args.espera)
+            result |= {"id": c["id"], "estado": c["status"], "correcto": True}
+        except (ApiError, TimeoutError) as e:
+            result |= {"correcto": False, "error": str(e)}
+        results.append(result)
+    report = {"correcto": all(r["correcto"] for r in results), "resultados": results}
+    if not report["correcto"]:
+        raise Mismatch(report)
+    return report
+
+
+# Datos personales: un caso del Golden Dataset vive en el repositorio.
+PERSONAL = {"tomador", "nif", "asegurado", "beneficiario", "iban", "ordenante"}
+BASE = {"PROPERTY": "property_auto", "LIFE": "life_auto"}
+
+
+def cmd_cosechar(args: argparse.Namespace) -> Any:
+    """Convierte una discrepancia de QA en un borrador de caso para el Golden Dataset."""
+    found = ok(api("admin.arch", "GET", "/qa/golden-candidates"))
+    candidate = next((g for g in found if g["case_id"] == args.expediente), None)
+    if candidate is None:
+        raise ApiError(404, "Ese expediente no es candidato: márcalo antes como discrepancia en QA")
+    if candidate["kind"] not in BASE:
+        raise ApiError(422, "Solo se cosechan expedientes de Property y Life")
+    fields = (case(args.expediente)["data"].get("extraction") or {}).get("fields", {})
+    data = {k: f["value"] for k, f in fields.items() if k not in PERSONAL and f["value"] is not None}
+    return {
+        "id": "G??",
+        "agent": f"{candidate['kind'].lower()}-uw-agent",
+        "kind": candidate["kind"],
+        "title": candidate["comment"],
+        "scenario": BASE[candidate["kind"]],
+        "data": data,
+        "expected": {"route": candidate["correct_route"], "fields": data},
+    }
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="./seguros", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
+    sub = p.add_subparsers(dest="comando", required=True, metavar="comando")
+
+    def add(name: str, fn: Any, text: str) -> argparse.ArgumentParser:
+        s = sub.add_parser(name, help=text, description=text)
+        s.set_defaults(fn=fn)
+        return s
+
+    def waits(s: argparse.ArgumentParser) -> None:
+        s.add_argument("--no-esperar", action="store_true", help="no esperar a que el expediente se pare")
+        s.add_argument("--espera", type=float, default=60, metavar="SEGUNDOS")
+
+    add("escenarios", cmd_escenarios, "Casos preparados y el estado en el que deben acabar")
+    s = add("lanzar", cmd_lanzar, "Envía un caso preparado por cualquier canal")
+    s.add_argument("escenario")
+    s.add_argument("--canal", default="EMAIL", choices=["EMAIL", "SFTP", "API_DOC", "API_JSON"])
+    s.add_argument("--qa", action="store_true", help="forzar que entre en la muestra de QA")
+    waits(s)
+    add("remitentes", cmd_remitentes, "Brókeres y PDF de ejemplo para simular un correo")
+    s = add("correo", cmd_correo, "Envía un PDF como correo de un bróker")
+    s.add_argument("pdf")
+    s.add_argument("--de", default="produccion@atlas-correduria.example", metavar="REMITENTE")
+    s.add_argument("--suplantado", action="store_true", help="el correo no supera DMARC")
+    s.add_argument("--message-id", help="repetirlo simula una entrega duplicada")
+    waits(s)
+    s = add("ver", cmd_ver, "Estado, motivos, citas y eventos de un expediente")
+    s.add_argument("expediente")
+    add("cola", cmd_cola, "Expedientes que esperan a una persona")
+    s = add("decidir", cmd_decidir, "Toma la decisión de una persona")
+    s.add_argument("expediente")
+    s.add_argument("accion", choices=ACTIONS)
+    s.add_argument("--como", metavar="USUARIO", help="por defecto, quien atiende esa cola")
+    s.add_argument("--motivo", default="")
+    s.add_argument("--prima", type=float, help="ajuste de prima en EUR")
+    s = add("corregir", cmd_corregir, "Corrige datos extraídos y espera al recálculo")
+    s.add_argument("expediente")
+    s.add_argument("campo", nargs="+", metavar="campo=valor")
+    s.add_argument("--como", metavar="USUARIO")
+    add("pendiente", cmd_pendiente, "Firmas y transferencias que esperan a un tercero")
+    s = add("firmar", cmd_firmar, "Firma una póliza o un suplemento en el PAS")
+    s.add_argument("referencia")
+    s.add_argument("--rechazar", action="store_true")
+    s = add("banco", cmd_banco, "Confirma un cobro o pierde la próxima respuesta del banco")
+    s.add_argument("operacion", choices=["confirmar", "perder-respuesta"])
+    s.add_argument("referencia", nargs="?")
+    s = add("agente", cmd_agente, "Consulta, pausa o reactiva un agente (Kill Switch)")
+    s.add_argument("operacion", choices=["estado", "pausar", "reactivar"])
+    s.add_argument("agente", nargs="?")
+    s = add("verificar", cmd_verificar, "Lanza escenarios y comprueba en qué estado acaban")
+    s.add_argument("escenario", nargs="*")
+    s.add_argument("--espera", type=float, default=30, metavar="SEGUNDOS")
+    s = add("cosechar", cmd_cosechar, "Borrador de caso de regresión a partir de una discrepancia de QA")
+    s.add_argument("expediente")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = parser()
+    args = p.parse_args(argv)
+    if args.comando == "corregir" and any("=" not in f for f in args.campo):
+        p.error("cada corrección se escribe como campo=valor")
+    if args.comando == "banco" and args.operacion == "confirmar" and not args.referencia:
+        p.error("indica la referencia del cobro: ./seguros pendiente")
+    if args.comando == "agente" and (args.operacion != "estado") != bool(args.agente):
+        p.error("pausar y reactivar necesitan un agente; estado no lleva ninguno")
+    try:
+        result, code = args.fn(args), 0
+    except Mismatch as e:
+        result, code = e.evidence, 1
+    except (ApiError, TimeoutError, OSError) as e:
+        error = {"error": e.detail, "http": e.status} if isinstance(e, ApiError) else {"error": str(e)}
+        print(json.dumps(error, ensure_ascii=False), file=sys.stderr)
+        return 1
+    except httpx.HTTPError as e:
+        hint = "¿Está arrancada la plataforma? Ejecuta make up"
+        print(json.dumps({"error": f"{type(e).__name__}. {hint}"}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

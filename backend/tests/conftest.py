@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from typing import Any
 
 import pytest_asyncio
+from hypothesis import settings
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
@@ -23,6 +24,10 @@ from aip.security.identity import SYSTEM, current_identity
 from aip.services import evaluation
 from aip.temporal import SEARCH_ATTRIBUTES, IdentityPropagator, data_converter
 from aip.worker import RUNNER, WORKFLOWS
+
+# Sin base de ejemplos: los tests corren sobre el repositorio en solo lectura.
+settings.register_profile("aip", database=None, deadline=None)
+settings.load_profile("aip")
 
 ANA = Identity(sub="ana.underwriter", name="Ana", roles=["underwriter"])
 CARLOS = Identity(sub="carlos.qa", name="Carlos", roles=["underwriter", "senior_underwriter"])

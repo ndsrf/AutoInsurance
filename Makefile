@@ -1,4 +1,6 @@
-.PHONY: up down reset logs ps test eval demo
+.PHONY: up down reset logs ps check lint test eval spec portal gates demo e2e tools
+
+TESTS = docker compose run --rm --no-deps tests
 
 up: ## Construye y arranca todo; termina cuando está listo
 	docker compose up --build -d --wait
@@ -20,13 +22,32 @@ logs:
 ps:
 	docker compose ps
 
-test: ## Reglas, seguridad y workflows (no necesita la plataforma arrancada)
-	docker compose build tests
-	docker compose run --rm --no-deps tests
+check: lint test eval spec portal ## Todos los controles, los mismos que CI
 
-eval: ## Golden Dataset de 10 casos
+tools:
 	docker compose build tests
-	docker compose run --rm --no-deps tests python -m aip.evals.runner
 
-demo: ## Recorre todos los flujos sobre la plataforma arrancada (requiere make up)
+lint: tools ## Estilo, eval prohibido y formato
+	$(TESTS) sh -c "ruff check --no-cache . ../scripts && ruff format --no-cache --check . ../scripts"
+
+test: tools ## Reglas, seguridad, workflows, arquitectura y documentación
+	$(TESTS)
+
+eval: tools ## Golden Dataset de 10 casos
+	$(TESTS) python -m aip.evals.runner
+
+spec: ## Valida las especificaciones y los cambios de OpenSpec
+	docker compose run --rm spec
+
+portal: ## Tipos y compilación del portal
+	docker compose build portal
+
+gates: tools ## Rompe cada regla a propósito y exige que su control falle
+	$(TESTS) python ../scripts/test_gates.py
+
+demo: ## Recorre todos los flujos por API (requiere make up)
 	docker compose run --rm --no-deps demo
+
+e2e: ## Recorre el guion en un navegador y guarda capturas en data/evidence (requiere make up)
+	docker compose build e2e
+	docker compose run --rm --no-deps e2e

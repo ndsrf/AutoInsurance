@@ -5,7 +5,7 @@ import secrets
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,15 +13,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ... import config
 from ...contracts import Channel, Kind
 from ...db import Case, Endorsement, IncomingTransfer, Policy
-from ...documents.generator import GENERATORS
+from ...documents.generator import GENERATORS, sample_pdf
 from ...llm.schemas import SPECS
-from ...reference import BROKERS
-from ...samples import SCENARIOS
+from ...reference import BLOCKED_BROKER, BROKERS
+from ...samples import SAMPLE_FILES, SCENARIOS
 from ...security.identity import STAFF, require
 from ...temporal import connect
 from ..common import Db
 from .deps import http
-from .ingest import submit, validate_structured
+from .ingest import receive_email, submit, validate_structured
 
 router = APIRouter(prefix="/sim", tags=["Simulador"], dependencies=[Depends(require(*STAFF))])
 
@@ -37,6 +37,31 @@ async def scenarios() -> list[dict[str, str]]:
     return [
         {"id": s.id, "kind": s.kind, "label": s.label, "expected": s.expected} for s in SCENARIOS.values()
     ]
+
+
+@router.get("/mailbox")
+async def mailbox() -> dict[str, Any]:
+    """Remitentes y adjuntos para escribir un correo como bróker. El envío va a `POST /ingest/email`."""
+    senders = [{"address": f"produccion@{d}", "name": n} for _, n, d in [*BROKERS, BLOCKED_BROKER]]
+    senders.append({"address": "ventas@desconocido.example", "name": "Remitente desconocido"})
+    samples = [
+        {
+            "name": name,
+            "scenario": scenario,
+            "label": SCENARIOS[scenario].label,
+            "expected": SCENARIOS[scenario].expected,
+        }
+        for name, scenario in SAMPLE_FILES.items()
+    ]
+    return {"senders": senders, "samples": samples}
+
+
+@router.get("/samples/{name}")
+async def sample(name: str) -> Response:
+    """El mismo PDF que el arranque deja en `data/samples`."""
+    if name not in SAMPLE_FILES:
+        raise HTTPException(404, "PDF de ejemplo desconocido")
+    return Response(sample_pdf(name), media_type="application/pdf")
 
 
 async def _pick_premium(s: AsyncSession) -> dict[str, Any]:
@@ -89,7 +114,7 @@ async def build(s: AsyncSession, scenario_id: str) -> tuple[str, dict[str, Any]]
 @router.post("/launch", status_code=202)
 async def launch(body: Launch, s: Db) -> dict[str, Any]:
     kind, data = await build(s, body.scenario)
-    broker_id, name, _ = random.choice(BROKERS)
+    broker_id, name, domain = random.choice(BROKERS)
     if body.channel == "API_JSON":
         allowed = {f.name for f in SPECS[kind]}
         clean = {k: v for k, v in data.items() if k in allowed and v is not None}
@@ -110,6 +135,15 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
         tmp.write_bytes(pdf)
         tmp.rename(folder / filename)
         return {"case_id": None, "kind": kind, "status": "QUEUED_SFTP", "filename": filename}
+    if body.channel == "EMAIL":
+        return await receive_email(
+            sender=f"produccion@{domain}",
+            message_id=secrets.token_hex(8),
+            checks={"SPF": "pass", "DKIM": "pass", "DMARC": "pass"},
+            data=pdf,
+            filename=filename,
+            force_qa=body.force_qa,
+        )
     return await submit(
         channel=Channel(body.channel),
         broker_id=broker_id,

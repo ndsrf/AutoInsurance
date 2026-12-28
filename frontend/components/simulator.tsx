@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CHANNEL, KIND, eur } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
+import { BrokerMail } from "./broker-mail";
 import { Button } from "./ui";
 
 interface Scenario {
@@ -32,6 +33,20 @@ export function Simulator() {
   const [channel, setChannel] = useState("EMAIL");
   const [forceQa, setForceQa] = useState(false);
 
+  const announce = (text: string, group: (typeof GROUPS)[number]) => {
+    const owner = users.find((u) => u.username === group.user);
+    const roles = group.title === "Underwriting" ? ["underwriter"] : ["claims_handler", "finance"];
+    const canSee = [...roles, "ai_governance"].some((x) => user.roles.includes(x));
+    notify(text, "ok", {
+      label: canSee ? "Ver" : `Ver como ${owner?.name}`,
+      run: async () => {
+        if (!canSee) await switchTo(group.user);
+        router.push(group.href);
+      },
+    });
+    pending.reload();
+  };
+
   const launch = (s: Scenario, group: (typeof GROUPS)[number]) =>
     run(async () => {
       const r = await call<{ case_id: string | null }>("/sim/launch", "POST", {
@@ -39,25 +54,28 @@ export function Simulator() {
         channel,
         force_qa: forceQa,
       });
-      const owner = users.find((u) => u.username === group.user);
-      const roles = group.kinds.includes("CLAIM") || group.kinds.includes("PREMIUM") ? ["claims_handler", "finance"] : ["underwriter"];
-      const canSee = [...roles, "ai_governance"].some((x) => user.roles.includes(x));
-      notify(r.case_id ? `${r.case_id} enviado: ${s.label}` : `PDF en la carpeta SFTP: ${s.label}`, "ok", {
-        label: canSee ? "Ver" : `Ver como ${owner?.name}`,
-        run: async () => {
-          if (!canSee) await switchTo(group.user);
-          router.push(group.href);
-        },
-      });
-      pending.reload();
+      announce(r.case_id ? `${r.case_id} enviado: ${s.label}` : `PDF en la carpeta SFTP: ${s.label}`, group);
     });
+
+  // El prefijo del expediente dice qué ha reconocido la plataforma en el PDF.
+  const mailed = (id: string) =>
+    announce(
+      `Correo aceptado: ${id}`,
+      GROUPS[id.startsWith("CLM") ? 1 : id.startsWith("PRI") ? 2 : 0],
+    );
 
   return (
     <aside aria-label="Simulador Demo" className="shrink-0 border-line bg-surface p-4 text-sm lg:w-80 lg:border-l">
       <h2 className="text-base font-semibold">Simulador Demo</h2>
       <p className="mt-0.5 text-muted">Hace de bróker, firmante y banco.</p>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <section className="mt-3">
+        <h3 className="font-semibold">Correo de un bróker</h3>
+        <BrokerMail onSent={mailed} />
+      </section>
+
+      <h3 className="mt-4 font-semibold">Casos preparados</h3>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-2">
         <label className="flex items-center gap-2">
           Canal
           <select
@@ -85,8 +103,8 @@ export function Simulator() {
       </div>
 
       {GROUPS.map((g) => (
-        <section key={g.title} className="mt-4">
-          <h3 className="font-semibold">{g.title}</h3>
+        <section key={g.title} className="mt-3">
+          <h4 className="font-medium text-muted">{g.title}</h4>
           <ul className="mt-1.5 divide-y divide-line rounded-md border border-line">
             {scenarios.data
               ?.filter((s) => g.kinds.includes(s.kind))

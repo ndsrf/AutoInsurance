@@ -13,7 +13,7 @@ from temporalio.client import Client
 from ... import config, registry
 from ...contracts import Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
-from ...evals.runner import run_evals
+from ...evals.runner import cases_for, run_evals
 from ...security.codec import EncryptionCodec
 from ...security.crypto import KeyDestroyed, KmsKeys
 from ...security.identity import STAFF, require
@@ -151,7 +151,7 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
         model=active.model,
         fallback_provider=active.fallback_provider,
         fallback_model=active.fallback_model,
-        prompt_version=f"p-{n}" if changed else active.prompt_version,
+        prompt_version=f"borrador-{n}" if changed else active.prompt_version,
         prompt_template=body.prompt_template,
         tool_allowlist=active.tool_allowlist,
         thresholds=body.thresholds,
@@ -170,6 +170,9 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
     """Puerta de calidad: ejecuta el Golden Dataset con los umbrales y el prompt del borrador."""
     row = await _version(s, agent_id, version)
     report = await run_evals({agent_id: (row.thresholds, row.prompt_template)})
+    if not cases_for(agent_id):
+        # Aprobar sin un solo caso propio sería dar por probado lo que nadie ha probado.
+        report |= {"passed": False, "note": "El Golden Dataset no tiene casos de este agente"}
     row.evaluation = report
     await _audit(
         s, ident, "CONFIG_EVALUATED", {"agent": agent_id, "version": version, "passed": report["passed"]}

@@ -5,6 +5,7 @@ from typing import Any
 
 from ..contracts import Decision, Evidence, Extraction, Rating, Route
 from ..llm.schemas import SPECS
+from ..money import euros
 from ..reference import EXCLUDED_ACTIVITIES, EXCLUDED_PROFESSIONS
 
 ACTIVITY_RATES = [  # (palabra clave, tasa por mil)
@@ -122,9 +123,9 @@ def decide_property(
     reasons += critical_doubts("PROPERTY", ex, minimum)
     total = float(risk.get("suma_asegurada") or 0)
     if total > t["max_sum_auto"]:
-        reasons.append(f"Suma asegurada por encima del límite automático ({t['max_sum_auto']:,.0f} EUR)")
+        reasons.append(f"Suma asegurada por encima del límite automático ({euros(t['max_sum_auto'], 0)})")
     if rating.premium > t["max_premium_auto"]:
-        reasons.append(f"Prima por encima del límite automático ({t['max_premium_auto']:,.0f} EUR)")
+        reasons.append(f"Prima por encima del límite automático ({euros(t['max_premium_auto'], 0)})")
     if not geo.get("found"):
         reasons.append("La API de geolocalización no reconoce la dirección")
     elif "alto" in (geo.get("flood"), geo.get("fire")):
@@ -154,7 +155,7 @@ def decide_life(ex: Extraction, enrichment: dict[str, Any], rating: Rating, t: d
     reasons = [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]
     reasons += critical_doubts("LIFE", ex, minimum)
     if float(risk.get("capital") or 0) > t["max_sum_auto"]:
-        reasons.append(f"Capital por encima del límite automático ({t['max_sum_auto']:,.0f} EUR)")
+        reasons.append(f"Capital por encima del límite automático ({euros(t['max_sum_auto'], 0)})")
     if str(risk.get("antecedentes") or "").lower() not in ("", "ninguno", "ninguna"):
         reasons.append("Antecedentes médicos: requiere suscripción médica")
     if float(risk.get("imc") or 0) >= 30:

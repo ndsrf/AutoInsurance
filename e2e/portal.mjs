@@ -1,0 +1,235 @@
+// Recorre en un navegador el guion del README y guarda capturas en data/evidence.
+// Falla si un paso no llega a su resultado o si la página lanza algún error.
+import { chromium } from "playwright";
+
+const PORTAL = "http://localhost:3000";
+const OUT = process.env.EVIDENCE_DIR ?? "/evidence";
+const rules = process.env.HOST_RULES;
+
+const browser = await chromium.launch({ args: rules ? [`--host-resolver-rules=${rules}`] : [] });
+const context = await browser.newContext({
+  viewport: { width: 1600, height: 1000 },
+  deviceScaleFactor: 2,
+  locale: "es-ES",
+});
+const page = await context.newPage();
+page.setDefaultTimeout(20_000);
+
+const failures = [];
+let current = "";
+page.on("pageerror", (e) => failures.push(`${current}: error en la página: ${e.message}`));
+
+const main = page.locator("main");
+const simulator = page.getByRole("complementary", { name: "Simulador Demo" });
+const toast = (text) => page.locator("[aria-live] p", { hasText: text }).last();
+const button = (name) => main.getByRole("button", { name }).first();
+const row = (id) => main.locator("tr", { hasText: id }).first();
+const item = (id) => main.locator("li", { hasText: id });
+const module = (name) => page.getByRole("navigation", { name: "Módulos" }).getByText(name, { exact: true }).click();
+const as = async (username) => {
+  await page.locator("header select").selectOption(username);
+  await page.waitForLoadState("networkidle").catch(() => {});
+};
+const shot = async (name) => {
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
+};
+const caseId = async (text) => {
+  const notice = toast(text);
+  const id = (await notice.innerText()).match(/[A-Z]{3}-\d{4}-\d+/)?.[0];
+  await page.locator("[aria-live] > div", { hasText: text }).last().getByRole("button", { name: "Cerrar aviso" }).click();
+  return id;
+};
+const launch = async (label) => {
+  await simulator.getByRole("button", { name: label, exact: true }).click();
+  return caseId(label);
+};
+const mail = async (sample, sender) => {
+  if (sender) await simulator.getByLabel("De", { exact: false }).first().selectOption({ label: sender });
+  await simulator.getByLabel("PDF adjunto").selectOption(sample);
+  await simulator.getByRole("button", { name: "Enviar correo" }).click();
+};
+const gone = (locator) => locator.waitFor({ state: "detached" });
+
+async function step(name, run) {
+  current = name;
+  const started = Date.now();
+  try {
+    await run();
+    console.log(`OK     ${name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+  } catch (e) {
+    failures.push(`${name}: ${e.message.split("\n").slice(0, 3).join(" ")}`);
+    console.log(`FALLO  ${name}`);
+    await shot(`fallo-${failures.length}`);
+  }
+}
+
+await page.goto(PORTAL);
+await as("ana.underwriter");
+let issued;
+
+await step("Correo de un bróker: auto-aprobado, emitido y firmado", async () => {
+  await mail("01_property_auto_aprobable.pdf", "Norte Brokers");
+  issued = await caseId("Correo aceptado");
+  await main.getByText("Todos", { exact: true }).first().click();
+  await item(issued).getByText("Pendiente de firma").waitFor();
+  await item(issued).click();
+  await main.getByText("Riesgo dentro de apetito y datos verificados").waitFor();
+  await shot("01-correo-auto-aprobado");
+  await simulator.getByRole("button", { name: "Firmar", exact: true }).first().click();
+  await toast("firmada en el PAS").waitFor();
+});
+
+await step("Un correo suplantado y un remitente desconocido se rechazan", async () => {
+  await simulator.getByLabel("Suplantado").check();
+  await mail("01_property_auto_aprobable.pdf");
+  await toast("falla DMARC").waitFor();
+  await simulator.getByLabel("Suplantado").uncheck();
+  await mail("01_property_auto_aprobable.pdf", "Remitente desconocido");
+  await toast("no es un bróker registrado").waitFor();
+  await simulator.getByLabel("De", { exact: false }).first().selectOption({ label: "Atlas Correduría" });
+});
+
+await step("Confianza baja: la suscriptora corrige y aprueba", async () => {
+  await main.getByText(/^Mi cola/).first().click();
+  await mail("02_property_baja_confianza.pdf");
+  const id = await caseId("Correo aceptado");
+  await item(id).click();
+  await button("Corregir datos").waitFor();
+  await shot("02-confianza-baja");
+  await button("Corregir datos").click();
+  await main.getByLabel("Material de cubierta").fill("Hormigón");
+  await button(/Guardar/).click();
+  await gone(item(id).getByText("Material de cubierta: confianza"));
+  await button("Aprobar").click();
+  await gone(item(id));
+});
+
+await step("Alta suma: dos firmas de personas distintas", async () => {
+  const id = await launch("Property de alta suma (4 ojos)");
+  await item(id).click();
+  await button("Aprobar").click();
+  await main.getByText("Ya has firmado").waitFor();
+  await button("Carlos Ruiz").click();
+  await item(id).click();
+  await button("Aprobar").click();
+  await gone(item(id));
+});
+
+await step("QA: una discrepancia pasa a candidata del Golden Dataset", async () => {
+  await simulator.getByLabel("Forzar muestra QA").check();
+  const id = await launch("Property auto-aprobable");
+  await simulator.getByLabel("Forzar muestra QA").uncheck();
+  await module("Inspección aleatoria");
+  await button(`Inspeccionar ${id}`).click();
+  await main.getByLabel("Discrepancia").check();
+  await main.getByLabel("Categoría").selectOption("RATING");
+  await main.getByLabel("Decisión correcta").selectOption("HUMAN_REVIEW");
+  await main.locator("form textarea").fill(`Pedía inspección previa (${id})`);
+  await shot("03-qa-sampling");
+  await main.locator("form button[type=submit]").click();
+  await main.locator("tr", { hasText: `Pedía inspección previa (${id})` }).waitFor();
+});
+
+await step("Siniestro de bajo importe pagado sin intervención", async () => {
+  await as("laura.claims");
+  await module("Claims y Finanzas");
+  const id = await launch("Siniestro con pago automático");
+  await row(id).getByText("Pagado").waitFor();
+});
+
+await step("Factura duplicada a SIU y póliza sin firmar rechazada", async () => {
+  const fraud = await launch("Siniestro fraudulento (SIU)");
+  const unsigned = await launch("Siniestro sobre póliza sin firmar");
+  await row(unsigned).getByText("Rechazado").waitFor();
+  await row(fraud).getByText(/SIU/).waitFor();
+  await button(`Abrir ${fraud}`).click();
+  await main.getByText(/ya presentada|duplicada/i).first().waitFor();
+  await shot("04-siniestro-siu");
+});
+
+await step("Pago a 4 ojos con dos firmantes de Finanzas", async () => {
+  const id = await launch("Siniestro con pago a 4 ojos");
+  await as("david.finance1");
+  await main.getByText(/^Pagos/).first().click();
+  await row(id).getByText("0 de 2 firmas").waitFor();
+  await row(id).getByRole("button").click();
+  await button("Firmar pago").click();
+  await main.getByText("Ya has firmado").waitFor();
+  await shot("05-pago-4-ojos");
+  await button("Elena Prat").click();
+  await button("Firmar pago").click();
+  await row(id).getByText("Pagado").waitFor();
+});
+
+await step("El banco pierde la respuesta y no paga dos veces", async () => {
+  await simulator.getByRole("button", { name: "Perder la próxima respuesta" }).click();
+  const id = await launch("Siniestro con pago automático");
+  const transfer = main.locator("tr", { hasText: "TRX-" }).filter({ hasText: id });
+  await transfer.waitFor();
+  if ((await transfer.count()) !== 1) throw new Error("hay más de una transferencia");
+});
+
+await step("Prima en tránsito confirmada y descuadre a Finanzas", async () => {
+  await main.getByText(/^Primas/).first().click();
+  const transit = await launch("Prima en tránsito");
+  await row(transit).getByText("En tránsito").first().waitFor();
+  const amount = (await row(transit).innerText()).match(/[\d.]+,\d{2}/)[0];
+  const credit = simulator.locator("li", { hasText: amount });
+  await credit.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await row(transit).getByText("Cobro confirmado").waitFor();
+  const mismatch = await launch("Prima con descuadre (-150 EUR)");
+  await row(mismatch).getByText("Descuadre").waitFor();
+  await row(mismatch).getByRole("button").click();
+  await shot("06-prima-descuadre");
+});
+
+await step("Kill Switch: Property pasa a cola humana al instante", async () => {
+  await as("admin.arch");
+  await module("Gobierno IA");
+  const panel = main.locator("section", { hasText: "property-uw-agent" }).last();
+  await panel.getByRole("button", { name: "Pausar" }).click();
+  await panel.getByText("En pausa").waitFor();
+  await shot("07-kill-switch");
+  const id = await launch("Property auto-aprobable");
+  await as("ana.underwriter");
+  await module("Underwriter Workbench");
+  await item(id).getByText(/Kill Switch/).waitFor();
+  await as("admin.arch");
+  await module("Gobierno IA");
+  await panel.getByRole("button", { name: "Reactivar" }).click();
+  await panel.getByRole("button", { name: "Pausar" }).waitFor();
+});
+
+await step("Temporal UI descifra el historial con la sesión del portal", async () => {
+  const temporal = await context.newPage();
+  await temporal.goto(`http://localhost:8233/namespaces/uw-property/workflows/${issued}`);
+  await temporal.getByText("BRK-NORTE").first().waitFor({ timeout: 20_000 });
+  await temporal.screenshot({ path: `${OUT}/08-temporal-descifrado.png` });
+  await temporal.close();
+});
+
+await step("Crypto-shredding: el historial queda ilegible", async () => {
+  await main.getByText("Privacidad", { exact: true }).click();
+  await main.getByRole("button", { name: "Borrar datos", disabled: false }).first().click();
+  await button("Confirmar borrado").click();
+  await main.getByText("Ilegible: la clave se destruyó").first().waitFor();
+  await shot("09-crypto-shredding");
+});
+
+await step("Las pantallas caben en un móvil", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ["/underwriting", "/qa", "/operations", "/governance"]) {
+    await page.goto(PORTAL + path);
+    await main.locator("h1").waitFor();
+    await page.waitForTimeout(800);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (width > 390) throw new Error(`${path} se desborda: ${width} px`);
+  }
+});
+
+await browser.close();
+for (const f of failures) console.error(`\n${f}`);
+console.log(failures.length ? `\n${failures.length} fallos` : "\nRecorrido completo sin fallos. Capturas en data/evidence");
+process.exit(failures.length ? 1 : 0);

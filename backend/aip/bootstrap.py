@@ -23,8 +23,19 @@ from temporalio.client import Client
 from temporalio.service import RPCError, RPCStatusCode
 
 from . import config, registry
-from .db import AgentVersion, BankAccount, Broker, Case, KillSwitch, Policy, QaReview, Session, User
-from .documents.generator import GENERATORS
+from .db import (
+    AgentVersion,
+    BankAccount,
+    Broker,
+    Case,
+    IncomingTransfer,
+    KillSwitch,
+    Policy,
+    QaReview,
+    Session,
+    User,
+)
+from .documents.generator import sample_pdf
 from .reference import BENEFICIARIES, BLOCKED_BROKER, BROKERS, FRAUD_BENEFICIARY, SEED_POLICIES, USERS
 from .samples import SAMPLE_FILES, SCENARIOS
 from .storage import client as minio_client
@@ -83,7 +94,7 @@ async def seed() -> None:
                     "model": registry.MODEL[1],
                     "fallback_provider": registry.FALLBACK[0],
                     "fallback_model": registry.FALLBACK[1],
-                    "prompt_version": "p-1",
+                    "prompt_version": a["prompt_version"],
                     "prompt_template": a["prompt_template"],
                     "tool_allowlist": a["tool_allowlist"],
                     "thresholds": a["thresholds"],
@@ -94,6 +105,8 @@ async def seed() -> None:
                 for a in registry.AGENTS
             ],
         )
+        # Cobro que espera al justificante de ejemplo `09_justificante_prima.pdf`.
+        await put(IncomingTransfer, [{"reference": "POL-2026-1004", "amount": 3200, "status": "CONFIRMED"}])
         await put(
             KillSwitch,
             [{"agent_id": a["agent_id"], "label": a["label"], "engaged": False} for a in registry.AGENTS],
@@ -234,12 +247,11 @@ def setup_buckets() -> None:
 def write_samples() -> None:
     folder = Path(config.SAMPLES_DIR)
     folder.mkdir(parents=True, exist_ok=True)
-    for name, scenario_id in SAMPLE_FILES.items():
+    for name in SAMPLE_FILES:
         path = folder / name
         if path.exists():
             continue
-        sc = SCENARIOS[scenario_id]
-        path.write_bytes(GENERATORS[sc.kind](sc.build(random.Random(name))))
+        path.write_bytes(sample_pdf(name))
         path.chmod(0o666)
     example = folder / "api_property.json"
     if not example.exists():

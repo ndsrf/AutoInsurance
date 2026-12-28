@@ -198,6 +198,34 @@ async def documents(
     )
 
 
+async def receive_email(
+    *,
+    sender: str,
+    message_id: str,
+    checks: dict[str, str],
+    data: bytes,
+    filename: str,
+    force_qa: bool = False,
+) -> dict[str, Any]:
+    """Primera barrera del canal de correo: autenticación del envío y remitente registrado."""
+    failed = [name for name, result in checks.items() if result != "pass"]
+    if failed:
+        raise HTTPException(403, f"Correo rechazado: falla {', '.join(failed)}")
+    domain = sender.rsplit("@", 1)[-1].lower()
+    async with Session() as s:
+        broker = await s.scalar(select(Broker.id).where(Broker.email_domain == domain))
+    if broker is None:
+        raise HTTPException(403, f"El remitente {sender} no es un bróker registrado")
+    return await submit(
+        channel=Channel.EMAIL,
+        broker_id=broker,
+        data=data,
+        filename=filename,
+        force_qa=force_qa,
+        key=f"email:{message_id}",
+    )
+
+
 @router.post("/email", status_code=202)
 async def email(
     file: Annotated[UploadFile, File()],
@@ -209,20 +237,12 @@ async def email(
     _: Identity = Depends(require(*STAFF)),
 ) -> dict[str, Any]:
     """Correo ya recibido por el MTA (simulado), con los resultados de autenticación."""
-    failed = [n for n, v in (("SPF", spf), ("DKIM", dkim), ("DMARC", dmarc)) if v != "pass"]
-    if failed:
-        raise HTTPException(403, f"Correo rechazado: falla {', '.join(failed)}")
-    domain = sender.rsplit("@", 1)[-1].lower()
-    async with Session() as s:
-        broker = await s.scalar(select(Broker.id).where(Broker.email_domain == domain))
-    if broker is None:
-        raise HTTPException(403, f"El remitente {sender} no es un bróker registrado")
-    return await submit(
-        channel=Channel.EMAIL,
-        broker_id=broker,
+    return await receive_email(
+        sender=sender,
+        message_id=message_id,
+        checks={"SPF": spf, "DKIM": dkim, "DMARC": dmarc},
         data=await file.read(),
         filename=file.filename or "adjunto.pdf",
-        key=f"email:{message_id}",
     )
 
 

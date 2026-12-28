@@ -35,6 +35,7 @@ export interface Toast {
 interface Session {
   users: User[];
   user: User;
+  token: string;
   switchTo: (username: string) => Promise<void>;
   call: <T>(path: string, method?: string, body?: unknown) => Promise<T>;
   toasts: Toast[];
@@ -82,9 +83,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           method,
           headers: {
             authorization: `Bearer ${token}`,
-            ...(body === undefined ? {} : { "content-type": "application/json" }),
+            ...(body === undefined || body instanceof FormData ? {} : { "content-type": "application/json" }),
           },
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
         });
       } catch (e) {
         // La sesión caduca a las 8 horas: se renueva sola.
@@ -112,7 +113,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       </p>
     );
   return (
-    <Context.Provider value={{ users, user: login.user, switchTo, call, toasts, notify, dismiss }}>
+    <Context.Provider value={{ users, user: login.user, token: login.token, switchTo, call, toasts, notify, dismiss }}>
       {children}
     </Context.Provider>
   );

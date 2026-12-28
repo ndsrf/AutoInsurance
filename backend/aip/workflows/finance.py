@@ -21,6 +21,7 @@ with workflow.unsafe.imports_passed_through():
         Role,
         Route,
     )
+    from ..money import euros
     from ..rules import finance as rules
     from ..rules.underwriting import critical_doubts
 
@@ -67,7 +68,7 @@ class LowValuePayoutWorkflow(CaseWorkflow):
 
         reasons = list(soft)
         if order.amount > self.t["max_auto_payout"]:
-            reasons.append(f"Importe superior al umbral automático ({self.t['max_auto_payout']:,.0f} EUR)")
+            reasons.append(f"Importe superior al umbral automático ({euros(self.t['max_auto_payout'], 0)})")
         if await self.killed():
             reasons.append("Kill Switch de pagos activado")
         if not reasons:
@@ -235,7 +236,7 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
                     self.receivable["expected"], self.bank["amount"], self.t["tolerance"]
                 )
                 if not ok:
-                    self.to_human(f"Descuadre de {diff:+,.2f} EUR respecto a la prima del PAS")
+                    self.to_human(f"Descuadre de {euros(diff, signed=True)} respecto a la prima del PAS")
                 elif await self.killed():
                     self.to_human("Kill Switch activado: revisión manual obligatoria")
         await self.project("BANK_CHECKED", data={"reconciliation": self._view()})
@@ -266,7 +267,7 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
             queue=config.TQ_PAS,
         )
         await run(finance.post_erp_entry, "700-PRIMAS", reference, amount, queue=config.TQ_FINANCE)
-        await self.notify("paid", f"Prima de {reference} cobrada", f"Importe conciliado: {amount:,.2f} EUR.")
+        await self.notify("paid", f"Prima de {reference} cobrada", f"Importe conciliado: {euros(amount)}.")
         await self.project(
             "PREMIUM_POSTED_TO_PAS",
             status="PREMIUM_PAID",

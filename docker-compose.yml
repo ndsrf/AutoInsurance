@@ -232,7 +232,26 @@ services:
     image: aip-backend-test
     build: { <<: *backend-build, target: test }
     profiles: [tools]
+    # El repositorio entero en solo lectura: también se comprueban documentación y controles.
+    volumes: [".:/repo:ro"]
+    working_dir: /repo/backend
     command: pytest -q
+
+  spec:
+    image: node:22-alpine
+    profiles: [tools]
+    environment: { OPENSPEC_TELEMETRY: "0" }
+    volumes: [".:/repo:ro"]
+    working_dir: /repo
+    command: npx -y @fission-ai/openspec@2.4.2 validate --all --strict --no-interactive
+
+  e2e:
+    build: ./e2e
+    profiles: [tools]
+    # El navegador ve las mismas URL que una persona, pero dentro de la red de Docker.
+    environment:
+      HOST_RULES: MAP localhost:3000 portal:3000, MAP localhost:8233 temporal-ui:8080, MAP localhost:8002 codec:8002
+    volumes: ["./data/evidence:/evidence"]
 
   demo:
     <<: *backend

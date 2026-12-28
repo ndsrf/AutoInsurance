@@ -1,11 +1,17 @@
-const money = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" });
-const whole = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const money = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", useGrouping: "always" });
+const whole = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0, useGrouping: "always" });
 
 export const eur = (v: number | null | undefined) => (v == null ? "–" : money.format(v));
 export const eur0 = (v: number | null | undefined) => (v == null ? "–" : whole.format(v));
 export const pct = (v: number, digits = 0) =>
   new Intl.NumberFormat("es-ES", { style: "percent", maximumFractionDigits: digits }).format(v);
-export const num = (v: number) => new Intl.NumberFormat("es-ES").format(v);
+export const num = (v: number) => new Intl.NumberFormat("es-ES", { useGrouping: "always" }).format(v);
+
+/** Lee «1.250,50», «1250,50», «1.250» o «1250.5». NaN si no es un importe. */
+export const parseEur = (text: string) => {
+  const t = text.trim();
+  return Number(t.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replaceAll(".", "").replace(",", ".") : t);
+};
 
 export const when = (iso: string | null) =>
   iso

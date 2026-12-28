@@ -1,0 +1,19 @@
+# Lo que define qué es «correcto» necesita la aprobación de una persona.
+# Solo obliga si la protección de rama exige la revisión de los propietarios del código.
+/AGENTS.md @ndsrf
+/.agents/ @ndsrf
+/.github/ @ndsrf
+/docs/ @ndsrf
+/openspec/ @ndsrf
+/skills-lock.json @ndsrf
+/Makefile @ndsrf
+/scripts/ @ndsrf
+/e2e/ @ndsrf
+/backend/tests/ @ndsrf
+/backend/pyproject.toml @ndsrf
+/backend/aip/evals/ @ndsrf
+/backend/aip/prompts/ @ndsrf
+/backend/aip/registry.py @ndsrf
+/backend/aip/rules/ @ndsrf
+/backend/aip/llm/ @ndsrf
+/backend/aip/security/ @ndsrf

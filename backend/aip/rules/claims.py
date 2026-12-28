@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any
 
 from ..contracts import Decision, Extraction, Route
+from ..money import euros
 from .underwriting import critical_doubts, risk_values
 
 COVERAGE_BY_TYPE = {
@@ -76,7 +77,7 @@ def decide_claim(
     if fraud["level"] == "AMBER":
         reasons += fraud["alerts"] or ["Alerta ámbar del motor de fraude"]
     if cover["payable"] > t["max_auto_amount"]:
-        reasons.append(f"Importe por encima del límite automático ({t['max_auto_amount']:,.0f} EUR)")
+        reasons.append(f"Importe por encima del límite automático ({euros(t['max_auto_amount'], 0)})")
     if cover["payable"] <= 0:
         reasons.append("El importe no supera la franquicia")
     if reasons:

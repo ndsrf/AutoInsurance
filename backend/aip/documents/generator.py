@@ -1,6 +1,7 @@
 """Generador de PDFs de ejemplo. Datos ficticios, maquetación realista."""
 
 import io
+import random
 from collections.abc import Callable
 from datetime import date
 from typing import Any
@@ -11,6 +12,9 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.platypus import HRFlowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
+from ..money import euros
+from ..samples import SAMPLE_FILES, SCENARIOS
+
 INK = HexColor("#1d2b36")
 ACCENT = HexColor("#0f5c63")
 H1 = ParagraphStyle("h1", fontName="Helvetica-Bold", fontSize=17, leading=22, textColor=ACCENT)
@@ -18,10 +22,6 @@ H2 = ParagraphStyle(
     "h2", fontName="Helvetica-Bold", fontSize=12, leading=16, textColor=INK, spaceBefore=14, spaceAfter=6
 )
 BODY = ParagraphStyle("body", fontName="Helvetica", fontSize=10.5, leading=16, textColor=INK, spaceAfter=8)
-
-
-def euros(v: float) -> str:
-    return f"{v:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".") + " EUR"
 
 
 def fecha(v: date | str) -> str:
@@ -223,3 +223,9 @@ GENERATORS: dict[str, Callable[[dict[str, Any]], bytes]] = {
     "CLAIM": claim_report,
     "PREMIUM": premium_receipt,
 }
+
+
+def sample_pdf(name: str) -> bytes:
+    """PDF de `data/samples`: el nombre es la semilla, así que siempre lleva los mismos datos."""
+    scenario = SCENARIOS[SAMPLE_FILES[name]]
+    return GENERATORS[scenario.kind](scenario.build(random.Random(name)))

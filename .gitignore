@@ -11,3 +11,6 @@ data/sftp/*
 !data/sftp/.gitkeep
 *.tsbuildinfo
 next-env.d.ts
+data/evidence/*
+!data/evidence/.gitkeep
+.hypothesis/

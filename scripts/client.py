@@ -1,0 +1,100 @@
+"""Cliente de las APIs públicas de la plataforma, compartido por la demo y el CLI."""
+
+import os
+import time
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+
+GATEWAY = os.environ.get("GATEWAY_URL", "http://localhost:8000")
+AUTH = os.environ.get("AUTH_URL", "http://localhost:8001")
+CODEC = os.environ.get("CODEC_URL", "http://localhost:8002")
+PAS = os.environ.get("PAS_URL", "http://localhost:8003")
+TIMEOUT = 60
+
+http = httpx.Client(timeout=30, follow_redirects=True)
+tokens: dict[str, str] = {}
+
+
+class ApiError(RuntimeError):
+    def __init__(self, status: int, detail: Any) -> None:
+        super().__init__(f"{status}: {detail}")
+        self.status, self.detail = status, detail
+
+
+def api(user: str, method: str, path: str, **kw: Any) -> httpx.Response:
+    if user not in tokens:
+        r = http.post(f"{AUTH}/login", json={"username": user})
+        ok(r)
+        tokens[user] = r.json()["access_token"]
+        http.cookies.clear()
+    return http.request(method, GATEWAY + path, headers={"Authorization": f"Bearer {tokens[user]}"}, **kw)
+
+
+def ok(r: httpx.Response) -> Any:
+    if r.is_error:
+        try:
+            detail = r.json()["detail"]
+        except (ValueError, KeyError, TypeError):
+            detail = r.text[:300]
+        raise ApiError(r.status_code, detail)
+    return r.json()
+
+
+def launch(scenario: str, channel: str = "EMAIL", **kw: Any) -> str:
+    known = {c["id"] for c in ok(api("admin.arch", "GET", "/cases?limit=500"))}
+    body = {"scenario": scenario, "channel": channel, **kw}
+    result = ok(api("admin.arch", "POST", "/sim/launch", json=body))
+    if result["case_id"]:
+        return result["case_id"]
+
+    # Por SFTP el expediente aparece cuando el vigilante recoge el fichero.
+    def collected() -> str | None:
+        for c in ok(api("admin.arch", "GET", "/cases?limit=500")):
+            if c["id"] not in known and (c["document"] or {}).get("filename") == result["filename"]:
+                return c["id"]
+        return None
+
+    return poll(collected, f"recogida SFTP de {result['filename']}")
+
+
+def send_email(
+    sender: str, message_id: str, filename: str, pdf: bytes, dmarc: str = "pass"
+) -> httpx.Response:
+    form = {"sender": sender, "message_id": message_id, "spf": "pass", "dkim": "pass", "dmarc": dmarc}
+    return api("admin.arch", "POST", "/ingest/email", data=form, files={"file": (filename, pdf)})
+
+
+def poll(fn: Callable[[], Any], what: str, timeout: float = TIMEOUT) -> Any:
+    limit = time.monotonic() + timeout
+    while time.monotonic() < limit:
+        if value := fn():
+            return value
+        time.sleep(0.4)
+    raise TimeoutError(f"Tiempo agotado: {what}")
+
+
+def case(case_id: str) -> dict[str, Any]:
+    return ok(api("admin.arch", "GET", f"/cases/{case_id}"))
+
+
+def wait(case_id: str, *statuses: str, timeout: float = TIMEOUT) -> dict[str, Any]:
+    last: dict[str, Any] = {}
+
+    def reached() -> dict[str, Any] | None:
+        nonlocal last
+        r = api("admin.arch", "GET", f"/cases/{case_id}")
+        if r.status_code == 404:
+            return None
+        last = ok(r)
+        return last if last["status"] in statuses else None
+
+    try:
+        return poll(reached, f"{case_id} en {'/'.join(statuses)}", timeout)
+    except TimeoutError as e:
+        raise TimeoutError(f"{e}; quedó en {last.get('status')}") from None
+
+
+def decide(user: str, case_id: str, action: str = "APPROVE", **kw: Any) -> httpx.Response:
+    return api(user, "POST", f"/cases/{case_id}/decision", json={"action": action, **kw})

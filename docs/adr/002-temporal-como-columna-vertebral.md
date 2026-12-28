@@ -1,0 +1,20 @@
+# ADR 002: Temporal como columna vertebral
+
+## Estado
+
+Aceptada.
+
+## Contexto
+
+Los procesos duran desde segundos hasta días: esperan firmas, personas o fondos, y llaman a sistemas que fallan. No se puede perder un Expediente ni repetir un pago.
+
+## Decisión
+
+Cada Expediente es un workflow de Temporal. Hay seis clases de workflow, cuatro namespaces (`uw-property`, `uw-life`, `claims`, `finance-prod`) y un pool de workers por tipo de trabajo, cada uno con sus credenciales. Las decisiones humanas son updates validados dentro del workflow. Como un child workflow no puede cruzar namespaces, siniestros lanza el pago con una activity y un `workflow_id` determinista (`payout-<siniestro>`). Las escrituras externas llevan Clave de idempotencia.
+
+## Consecuencias
+
+- Los reintentos, temporizadores y esperas sobreviven a reinicios.
+- El portal no lee Temporal: lee una proyección en PostgreSQL que escriben las activities.
+- El código de workflow debe ser determinista y, sin Worker Versioning, cambiarlo con ejecuciones abiertas requiere cuidado.
+- La conciliación usa `continue_as_new` para no acumular historial.

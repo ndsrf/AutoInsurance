@@ -79,6 +79,10 @@ def decide(case: dict[str, Any], ex: Extraction, t: dict[str, float]) -> str:
     return underwriting.decide(case["kind"], ex, enrichment, rating, t).route
 
 
+def cases_for(agent_id: str) -> int:
+    return sum(c["agent"] == agent_id for c in json.loads(DATASET.read_text()))
+
+
 async def run_evals(overrides: Overrides | None = None) -> dict[str, Any]:
     overrides = overrides or {}
     results = []

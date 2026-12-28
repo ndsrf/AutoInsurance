@@ -291,7 +291,7 @@ async def test_premium_mismatch_goes_to_finance_and_blocks_pas(harness):
     inp = premium()
     h = await harness.start("PremiumReconciliationWorkflow", inp, inp.case_id)
     await reviewing(harness, h)
-    assert "-150.00" in harness.world.reasons()[0]
+    assert "-150,00" in harness.world.reasons()[0]
     assert harness.world.calls["pas_register_premium"] == 0
     await harness.update(h, DAVID, "submit_decision", ReviewRequest(action=Action.REJECT, justification="x"))
     assert (await result(h)).status == "REJECTED"

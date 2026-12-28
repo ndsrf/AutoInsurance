@@ -1,0 +1,44 @@
+# Fronteras de seguridad
+
+## Entrada no fiable
+
+Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
+
+- Antes de abrir el Expediente se comprueba cabecera PDF, tamaño (15 MB), páginas (1 a 60), que se pueda abrir y la firma EICAR. No hay antivirus real.
+- El prompt indica que el contenido es externo y que no se obedezcan sus instrucciones. Además, unos patrones buscan frases de prompt injection; si aparecen, el Expediente no se aprueba solo. Son pocos patrones y se pueden esquivar. En cualquier tipo de Expediente son motivo de revisión, salvo que antes se aplique un rechazo o una derivación a SIU.
+- La salida del modelo se valida: esquema JSON, conversión de tipos y Cita verificada. Lo que no se verifica queda con confianza 0.
+- La decisión la toma el Motor de reglas. El Agente de extracción no tiene claves del PAS ni del banco.
+
+## Redacción de datos personales
+
+`backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. Nombres, direcciones, edad y antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`.
+
+## Secretos y claves
+
+- Los tokens de servicio (`KMS_TOKEN`, `PAS_API_KEY`, `BANK_API_KEY`, `INGEST_TOKEN`) y las contraseñas están escritos en `docker-compose.yml`. Son solo de desarrollo.
+- Solo `worker-finance` recibe la clave del banco y solo `worker-pas` la de escritura del PAS (además de los propios mocks que las verifican).
+- `KMS_TOKEN` lo comparten los workers y el gateway, y permite pedir el material de cualquier clave.
+- Las claves de Anthropic y OpenAI llegan por variables de entorno a `worker-llm` y al gateway (para evaluar borradores).
+
+## Identidad y 4 ojos
+
+- El Auth Server simulado emite JWT RS256 que se validan contra su JWKS (emisor, audiencia y caducidad). Duran 8 horas.
+- La identidad viaja con las llamadas a Temporal y las activities actúan en nombre de quien decidió.
+- El validador del update `submit_decision` comprueba rol, justificación y firmas dentro del workflow, así que ninguna interfaz puede saltárselo. La cookie de sesión solo se acepta en el portal para lecturas.
+- Se exigen 4 ojos en toda revisión de pago y en suscripción por encima de 10.000.000 EUR (Property) o 1.000.000 EUR (Life). Suplementos, siniestros y primas tienen una sola firma.
+- No se impide que quien aprobó el siniestro firme su pago; en la demo lo separan los roles de los usuarios.
+
+## Cifrado, KMS y WORM
+
+- AES-256-GCM con una clave por Expediente (el pago comparte la del siniestro). El KMS simulado las guarda envueltas con una clave maestra en un volumen del servicio `codec`. No hay rotación.
+- Cifrado: payloads de Temporal y documentos en MinIO. Sin cifrar: PostgreSQL (portal, PAS, banco, avisos, auditoría), los search attributes de Temporal y los PDF de `data/samples`.
+- El historial de los Expedientes cerrados se copia a `audit-worm` con Object Lock COMPLIANCE, 365 días por defecto (`WORM_RETENTION_DAYS`). Va con los payloads cifrados.
+- El Crypto-shredding exige Expedientes cerrados y solo afecta a claves asociadas a un cliente. Los workers y el gateway guardan claves en memoria hasta 30 segundos.
+
+## Atajos de demo que no deben llegar a producción
+
+- `POST /login` sin contraseña y secreto de bróker `<client_id>-secret`.
+- Rutas `/demo/*` del PAS y del banco sin autenticación, y consultas del PAS, banco, fraude y evaluación abiertas.
+- `/ingest/email` confía en los resultados SPF, DKIM y DMARC que le envía quien llama.
+- Credenciales por defecto de PostgreSQL y MinIO, un único usuario de base de datos y tráfico sin TLS.
+- Cookie de sesión sin `Secure` y clave maestra del KMS en un fichero local.

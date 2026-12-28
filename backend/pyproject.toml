@@ -3,11 +3,13 @@ line-length = 110
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+# S102 y S307: nada de exec ni eval, menos aún sobre la salida de un modelo (ADR 001).
+select = ["E", "F", "I", "B", "UP", "S102", "S307"]
 ignore = ["B008", "E501"]  # Depends() es el patrón de FastAPI; el ancho lo fija el formateador
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+addopts = "-p no:cacheprovider"
 testpaths = ["tests"]

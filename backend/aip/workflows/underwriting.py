@@ -11,6 +11,7 @@ with workflow.unsafe.imports_passed_through():
     from .. import config
     from ..activities import internal, pas
     from ..contracts import Action, CaseInput, CaseResult, Decision, Rating, ReviewRequest, Route
+    from ..money import euros
     from ..rules import underwriting as rules
 
 
@@ -111,7 +112,7 @@ class UnderwritingWorkflow(CaseWorkflow):
         await self.notify(
             "approved",
             f"Solicitud {self.case_id} aprobada",
-            f"Póliza {policy['id']} emitida, pendiente de firma. Prima anual: {premium:,.2f} EUR.",
+            f"Póliza {policy['id']} emitida, pendiente de firma. Prima anual: {euros(premium)}.",
         )
         await self.project(
             "POLICY_SENT_TO_PAS",
@@ -291,7 +292,7 @@ class EndorsementWorkflow(CaseWorkflow):
         await self.notify(
             "approved",
             f"Suplemento {created['id']} aprobado",
-            f"Pendiente de firma. Variación de prima: {self.delta:+,.2f} EUR.",
+            f"Pendiente de firma. Variación de prima: {euros(self.delta, signed=True)}.",
         )
         await self.project(
             "ENDORSEMENT_SENT_TO_PAS",

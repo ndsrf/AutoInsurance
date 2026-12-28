@@ -1,0 +1,63 @@
+# Especificación: Conciliación de primas
+
+## Purpose
+
+Casar un justificante de transferencia con la prima pendiente en el PAS y esperar a que el banco confirme los fondos.
+
+## Requirements
+
+### Requirement: Espera de fondos
+
+El sistema DEBE (SHALL) esperar la confirmación del banco antes de registrar el cobro en el PAS.
+
+#### Scenario: Fondos en tránsito
+
+- **GIVEN** una transferencia en tránsito
+- **WHEN** el banco la confirma más tarde
+- **THEN** pasa por `IN_TRANSIT` y acaba en `PREMIUM_PAID` con un solo registro en el PAS
+
+Prueba: `backend/tests/test_workflows.py::test_premium_waits_for_funds_and_updates_pas`
+
+### Requirement: Aviso del banco
+
+La señal `bank_movement` DEBE (SHALL) adelantar la consulta al banco sin esperar al temporizador.
+
+#### Scenario: Temporizador de una hora
+
+- **GIVEN** un Expediente en `IN_TRANSIT`
+- **WHEN** llega la señal y los fondos están confirmados
+- **THEN** acaba en `PREMIUM_PAID`
+
+Prueba: `backend/tests/test_workflows.py::test_bank_signal_wakes_the_workflow_before_the_timer`
+
+### Requirement: Tolerancia
+
+Una diferencia superior a 1 EUR entre lo recibido y lo esperado DEBE (SHALL) ir a la Cola humana de Finanzas sin actualizar el PAS.
+
+#### Scenario: Cálculo
+
+- **GIVEN** una prima de 3.200 EUR
+- **WHEN** se reciben 3.199 o 3.050 EUR
+- **THEN** el primero cuadra y el segundo no
+
+Prueba: `backend/tests/test_rules.py::test_reconciliation_tolerance`
+
+#### Scenario: Descuadre de 150 EUR
+
+- **GIVEN** el banco confirma 3.050 EUR
+- **WHEN** el workflow concilia
+- **THEN** pasa a la cola con -150,00 y Finanzas puede rechazarlo
+
+Prueba: `backend/tests/test_workflows.py::test_premium_mismatch_goes_to_finance_and_blocks_pas`
+
+### Requirement: Plazo máximo
+
+Si los fondos no se confirman en el plazo (3 días) el Expediente DEBE (SHALL) pasar a la Cola humana y no poder aprobarse sin ellos.
+
+#### Scenario: Plazo de prueba vencido
+
+- **GIVEN** una transferencia que sigue en tránsito
+- **WHEN** se agota el plazo
+- **THEN** va a la cola y la aprobación se rechaza
+
+Prueba: `backend/tests/test_workflows.py::test_unpaid_premium_escalates_after_the_deadline`

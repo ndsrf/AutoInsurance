@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CHANNEL, EVENT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when } from "@/lib/format";
+import { CHANNEL, EVENT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
 import type { CaseDetail, Evidence, FieldSpec } from "@/lib/types";
 import { Badge, Button, Panel, StatusBadge } from "./ui";
@@ -260,10 +260,12 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
 
   const send = (action: string) =>
     run(async () => {
+      const adjusted = action === "APPROVE" && premium.trim() ? parseEur(premium) : null;
+      if (Number.isNaN(adjusted)) throw new Error("El ajuste de prima no es un importe válido");
       const ack = await call<{ approvals: number; required: number }>(`/cases/${c.id}/decision`, "POST", {
         action,
         justification: text,
-        adjusted_premium: action === "APPROVE" && premium ? Number(premium.replace(",", ".")) : null,
+        adjusted_premium: adjusted,
       });
       setText("");
       setTimeout(reload, 500);

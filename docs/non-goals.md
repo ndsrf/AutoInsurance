@@ -1,0 +1,18 @@
+# Lo que la demo no hace a propósito
+
+| No objetivo | Qué hay en su lugar |
+| --- | --- |
+| Kubernetes | Todo se levanta con Docker Compose (`docker-compose.yml`), con un contenedor por pool de workers. |
+| mTLS | Las conexiones internas van en claro (HTTP, Temporal sin TLS, MinIO con `secure=False`). Los puertos publicados escuchan solo en `127.0.0.1`. |
+| OpenTelemetry y Grafana | Hay logs de cada contenedor, el registro de auditoría, la tabla de llamadas al modelo y Temporal UI. |
+| Temporal Worker Versioning | Los workers no declaran versión. Cambiar el código de un workflow con ejecuciones abiertas puede romper su replay. |
+| Servidor de correo real | El canal de correo es un endpoint que recibe los resultados SPF, DKIM y DMARC como campos del formulario. El simulador y el CLI envían por ese mismo endpoint, así que pasan los mismos controles. |
+| Banco, ERP, PAS o proveedor de firma reales | Son mocks en `backend/aip/services/`. La firma y la confirmación de transferencias se simulan desde el portal. |
+| Motor de fraude y APIs de evaluación reales | Reglas fijas sobre datos ficticios (`backend/aip/reference.py`). |
+| Histórico real | El bootstrap siembra 60 Expedientes ficticios (`HIS-2026-*`) y revisiones QA para que los indicadores no empiecen a cero. Sus cifras no significan nada y no tienen historial en Temporal. |
+| Un usuario de base de datos por servicio | Todos los servicios, y Temporal, usan el mismo usuario de PostgreSQL. La separación de privilegios se limita a las claves de API y a qué contenedor las recibe. |
+| Borrar el contrato emitido | El Crypto-shredding deja ilegibles el historial, los documentos y el archivo WORM, y limpia título y datos en el portal. El PAS conserva las pólizas; tampoco se borran los registros del banco, los avisos al bróker ni el registro de auditoría. |
+| Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). El Golden Dataset prueba el recorrido PDF, extracción y reglas, no la calidad de un modelo. |
+| Aplicar la lista de herramientas de cada agente | `tool_allowlist` se guarda con la versión, pero ningún componente la comprueba. |
+| Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
+| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

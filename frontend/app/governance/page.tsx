@@ -11,6 +11,7 @@ interface Evaluation {
   route_accuracy: number;
   unsafe_approvals: string[];
   passed: boolean;
+  note?: string;
   results: {
     id: string;
     title: string;
@@ -287,6 +288,7 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
                       Campos {pct(e.field_accuracy, 1)}, decisiones {pct(e.route_accuracy, 1)}, aprobaciones indebidas{" "}
                       {e.unsafe_approvals.length}
                     </span>
+                    {e.note && <span className="mt-1 block text-xs text-bad">{e.note}. No se puede promocionar.</span>}
                     {!e.passed && (
                       <ul className="mt-2 space-y-1 text-xs">
                         {e.results

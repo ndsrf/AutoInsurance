@@ -9,15 +9,11 @@ import os
 import random
 import sys
 import time
-from collections.abc import Callable
 from typing import Any
 
 import httpx
+from client import AUTH, CODEC, GATEWAY, PAS, api, case, decide, http, launch, ok, poll, tokens, wait
 
-GATEWAY = os.environ.get("GATEWAY_URL", "http://localhost:8000")
-AUTH = os.environ.get("AUTH_URL", "http://localhost:8001")
-CODEC = os.environ.get("CODEC_URL", "http://localhost:8002")
-PAS = os.environ.get("PAS_URL", "http://localhost:8003")
 SERVICES = {
     "Gateway": f"{GATEWAY}/health",
     "Auth": f"{AUTH}/.well-known/jwks.json",
@@ -29,10 +25,6 @@ SERVICES = {
     "Temporal UI": os.environ.get("TEMPORAL_UI_URL", "http://localhost:8233"),
     "Portal": os.environ.get("PORTAL_URL", "http://localhost:3000") + "/health",
 }
-TIMEOUT = 60
-
-http = httpx.Client(timeout=30, follow_redirects=True)
-tokens: dict[str, str] = {}
 passed = 0
 failures: list[str] = []
 
@@ -49,76 +41,6 @@ def check(name: str, ok: bool, detail: Any = "") -> None:
 
 def section(title: str) -> None:
     print(f"\n\033[1m{title}\033[0m")
-
-
-def api(user: str, method: str, path: str, **kw: Any) -> httpx.Response:
-    if user not in tokens:
-        r = http.post(f"{AUTH}/login", json={"username": user})
-        r.raise_for_status()
-        tokens[user] = r.json()["access_token"]
-        http.cookies.clear()
-    return http.request(method, GATEWAY + path, headers={"Authorization": f"Bearer {tokens[user]}"}, **kw)
-
-
-def ok(r: httpx.Response) -> Any:
-    if r.is_error:
-        raise RuntimeError(f"{r.request.method} {r.request.url.path} -> {r.status_code} {r.text[:300]}")
-    return r.json()
-
-
-def launch(scenario: str, channel: str = "EMAIL", **kw: Any) -> str:
-    known = {c["id"] for c in ok(api("admin.arch", "GET", "/cases?limit=500"))}
-    result = ok(
-        api("admin.arch", "POST", "/sim/launch", json={"scenario": scenario, "channel": channel, **kw})
-    )
-    if result["case_id"]:
-        return result["case_id"]
-    # Por SFTP el expediente aparece cuando el vigilante recoge el fichero.
-    return poll(
-        lambda: next(
-            (
-                c["id"]
-                for c in ok(api("admin.arch", "GET", "/cases?limit=500"))
-                if c["id"] not in known and (c["document"] or {}).get("filename") == result["filename"]
-            ),
-            None,
-        ),
-        f"recogida SFTP de {result['filename']}",
-    )
-
-
-def poll(fn: Callable[[], Any], what: str) -> Any:
-    limit = time.monotonic() + TIMEOUT
-    while time.monotonic() < limit:
-        if value := fn():
-            return value
-        time.sleep(0.4)
-    raise RuntimeError(f"Tiempo agotado: {what}")
-
-
-def case(case_id: str) -> dict[str, Any]:
-    return ok(api("admin.arch", "GET", f"/cases/{case_id}"))
-
-
-def wait(case_id: str, *statuses: str) -> dict[str, Any]:
-    last: dict[str, Any] = {}
-
-    def reached() -> dict[str, Any] | None:
-        nonlocal last
-        r = api("admin.arch", "GET", f"/cases/{case_id}")
-        if r.status_code == 404:
-            return None
-        last = ok(r)
-        return last if last["status"] in statuses else None
-
-    try:
-        return poll(reached, f"{case_id} en {statuses}")
-    except RuntimeError as e:
-        raise RuntimeError(f"{e}; quedó en {last.get('status')}") from None
-
-
-def decide(user: str, case_id: str, action: str = "APPROVE", **kw: Any) -> httpx.Response:
-    return api(user, "POST", f"/cases/{case_id}/decision", json={"action": action, **kw})
 
 
 def reasons(c: dict[str, Any]) -> str:
@@ -282,7 +204,7 @@ def premiums(policy: str) -> None:
     big = wait(big["id"], "PENDING_SIGNATURE")
     ok(api("ana.underwriter", "POST", f"/sim/sign/{big['policy_id']}", json={}))
     c = wait(launch("premium_mismatch"), "PENDING_REVIEW")
-    check("Descuadre de -150 EUR a la cola de Finanzas", "-150.00" in reasons(c), reasons(c))
+    check("Descuadre de -150 EUR a la cola de Finanzas", "-150,00" in reasons(c), reasons(c))
     ok(decide("elena.finance2", c["id"], "REJECT", justification="Se reclama la diferencia al bróker"))
     wait(c["id"], "REJECTED")
 
@@ -383,6 +305,15 @@ def governance() -> None:
     check("El Golden Dataset detecta un borrador que relaja umbrales", not report["passed"], report)
     r = api("admin.arch", "POST", f"{path}/versions/{draft['version']}/promote")
     check("...y bloquea su promoción", r.status_code == 409, r.text)
+    path = "/governance/agents/endorsement-agent"
+    agent = next(
+        a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "endorsement-agent"
+    )
+    active = next(v for v in agent["versions"] if v["status"] == "active")
+    body = {k: active[k] for k in ("thresholds", "prompt_template")} | {"notes": "Borrador sin casos propios"}
+    draft = ok(api("admin.arch", "POST", f"{path}/drafts", json=body))
+    report = ok(api("admin.arch", "POST", f"{path}/versions/{draft['version']}/evaluate"))["evaluation"]
+    check("Un agente sin casos en el Golden Dataset no se puede promocionar", not report["passed"], report)
 
 
 def main() -> int:
@@ -396,7 +327,7 @@ def main() -> int:
         kill_switches()
         security()
         governance()
-    except (RuntimeError, httpx.HTTPError) as e:
+    except (RuntimeError, TimeoutError, httpx.HTTPError) as e:
         failures.append(str(e))
         print(f"\n\033[31mDemo interrumpida:\033[0m {e}")
     print(

@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+# CLI de pruebas. Corre en un contenedor: no hace falta Python en tu máquina.
+# La carpeta actual se monta en solo lectura para poder adjuntar tus PDF.
+set -eu
+root=$(cd "$(dirname "$0")" && pwd)
+exec docker compose --project-directory "$root" -f "$root/docker-compose.yml" --progress quiet \
+  run --rm --no-deps -T -v "$PWD:/work:ro" -w /work demo python /scripts/cli.py "$@"

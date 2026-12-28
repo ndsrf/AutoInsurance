@@ -19,6 +19,7 @@ with workflow.unsafe.imports_passed_through():
         Role,
         Route,
     )
+    from ..money import euros
     from ..rules import claims as rules
     from ..security.identity import current_identity
 
@@ -147,7 +148,7 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
         assert self.policy
         amount = self.cover["payable"]
         await self.notify(
-            "approved", f"Siniestro {self.case_id} aprobado", f"Importe a pagar: {amount:,.2f} EUR."
+            "approved", f"Siniestro {self.case_id} aprobado", f"Importe a pagar: {euros(amount)}."
         )
         # Se proyecta antes de lanzar el pago: Finanzas comprueba este estado.
         await self.project(

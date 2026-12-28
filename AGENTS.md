@@ -1,0 +1,89 @@
+# Normas de trabajo para agentes
+
+Valen para cualquier agente de programación y para cualquier persona. Siguen los principios de
+[CalculatorApp](https://github.com/ndsrf/CalculatorApp), adaptados a esta plataforma.
+
+## 1. Lee antes de cambiar
+
+1. [docs/feature-map.md](docs/feature-map.md): cada funcionalidad con su especificación, pantalla, workflow, código y escenarios.
+2. [docs/glossary.md](docs/glossary.md): los términos que se usan y los sinónimos prohibidos.
+3. [docs/non-goals.md](docs/non-goals.md) y [docs/security-boundaries.md](docs/security-boundaries.md).
+4. La especificación afectada en [openspec/specs/](openspec/specs/) y las decisiones de [docs/adr/](docs/adr/).
+
+## 2. Comandos
+
+| Para | Comando |
+| --- | --- |
+| Arrancar todo | `make up` |
+| Pasar todos los controles, los mismos que CI | `make check` |
+| Solo una parte | `make lint`, `make test`, `make eval`, `make spec`, `make portal` |
+| Comprobar que los controles fallan cuando deben | `make gates` |
+| Recorrer todos los flujos por API | `make demo` |
+| Recorrer el guion en un navegador, con capturas | `make e2e` |
+| Empezar de cero | `make reset` y `make up` |
+
+## 3. Mira lo que has construido
+
+`./seguros` maneja la plataforma arrancada y responde en JSON. Sale con 0 si todo va bien, con 1 si la
+plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el comando está mal escrito.
+
+```bash
+./seguros verificar                      # los 17 escenarios contra su estado esperado
+./seguros lanzar property_low_confidence # un caso, con motivos, citas y eventos
+./seguros correo data/samples/06_claim_normal.pdf --de produccion@nortebrokers.example
+./seguros cola                           # lo que espera a una persona
+./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter
+./seguros ver SOL-2026-8800
+```
+
+«Compila» no es «funciona». Antes de dar por hecho un cambio de comportamiento, enséñalo con `./seguros` y,
+si toca una pantalla, con las capturas de `make e2e` en `data/evidence`.
+
+## 4. Funcionalidad nueva
+
+1. **Aclara.** Usa la skill `.agents/skills/grill-with-docs/SKILL.md`: entrevista a quien lo pide y anota las
+   respuestas en el glosario, en un ADR o en la propuesta.
+2. **Propón.** Crea `openspec/changes/<id>/` con `proposal.md`, `tasks.md` y los deltas en
+   `specs/<funcionalidad>/spec.md`. Si la funcionalidad no está en el mapa, una persona aprueba antes su sección.
+   `make spec` valida el formato.
+3. **Implementa** en pasos pequeños, con la prueba que cada escenario cita.
+4. **Revisa** con `.agents/skills/code-review/SKILL.md`: normas y especificación por separado.
+5. **Archiva** con `npx @fission-ai/openspec@2.4.2 archive <id>`, que lleva los deltas a la especificación viva.
+
+Las skills son copias literales de `mattpocock/skills`, fijadas en `skills-lock.json`. No las edites. Donde hablan
+de `GLOSSARY.md` usa `docs/glossary.md`, y numera los ADR con tres cifras en `docs/adr/`. Lanzan subagentes:
+úsalas cuando la persona lo pida.
+
+**Hecho** significa que `make check` pasa, que la especificación describe el comportamiento nuevo, que el PR
+trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
+
+## 5. Reglas del dominio
+
+- **El modelo propone; el código determinista decide.** Ninguna decisión, importe o pago sale de un modelo.
+  Todo dato extraído lleva página y cita, y el código comprueba que la cita existe y contiene el valor.
+- **Las reglas son funciones puras** en `backend/aip/rules/`. Los workflows no hacen E/S: eso va en activities.
+- **Los controles de dinero viven en el workflow y en el banco,** no en la pantalla: 4 ojos, tope diario,
+  Kill Switch y Clave de idempotencia.
+- **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en
+  `backend/`. Una base de datos ya sembrada conserva la versión anterior hasta `make reset` o hasta que se
+  promocione un borrador.
+- **Una discrepancia de QA se convierte en prueba.** `./seguros cosechar <expediente>` escribe el borrador del
+  caso, sin datos personales. Una persona confirma el resultado esperado y lo añade al Golden Dataset.
+
+## 6. No rebajes los controles
+
+- No borres ni saltes pruebas, no relajes umbrales de evaluación y no silencies reglas para ponerlo en verde.
+  Si un control parece equivocado, para y explica por qué.
+- Los evals, los tests de arquitectura y documentación, las skills y CI solo cambian si una persona lo autoriza.
+  `.agents/hooks/pre-tool-guard.sh` bloquea esas ediciones salvo con `ALLOW_HARNESS_EDIT=1`. Conéctalo al evento
+  previo a editar de tu herramienta. En Claude Code, en `.claude/settings.json`:
+
+  ```json
+  {"hooks": {"PreToolUse": [{"matcher": "Edit|Write", "hooks": [
+    {"type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.agents/hooks/pre-tool-guard.sh"}]}]}}
+  ```
+
+  Es un aviso, no un muro: un agente con acceso a la terminal puede esquivarlo. Lo que obliga de verdad es CI
+  junto con la revisión de CODEOWNERS y la protección de rama.
+- Nunca subas secretos. Las claves de proveedores van en variables de entorno o en un `.env` local ignorado.
+- Comenta solo lo que el código no puede decir por sí mismo.

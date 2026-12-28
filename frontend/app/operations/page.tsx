@@ -268,7 +268,7 @@ function FinanceSummary() {
                 <>
                   de {eur(s.daily_cap)}
                   <progress
-                    className="mt-1 block w-full accent-brand"
+                    className="cap mt-1.5 block h-2 w-full overflow-hidden rounded-full"
                     aria-label={`Consumo del tope diario: ${eur(s.used)} de ${eur(s.daily_cap)}`}
                     max={s.daily_cap}
                     value={Math.min(s.used, s.daily_cap)}
@@ -353,7 +353,9 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   const [focus, setFocus] = useFocus(c);
   const ref = useRef<HTMLElement>(null);
   const loaded = !!c;
-  useEffect(() => ref.current?.scrollIntoView({ block: "start" }), [loaded]);
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "start" });
+  }, [loaded]);
   const name = (u: string) => users.find((x) => x.username === u)?.name ?? u;
   const { policy, coverage, fraud, payout, transfer, reconciliation: rec } = c?.data ?? {};
 

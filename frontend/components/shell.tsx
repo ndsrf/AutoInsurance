@@ -43,13 +43,13 @@ function Frame({ children }: { children: ReactNode }) {
             </Link>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3 sm:ml-auto">
+          <label className="flex min-w-0 items-center gap-2 text-sm">
             <span className="text-white/75">Usuario</span>
             <select
               value={user.username}
               onChange={(e) => switchTo(e.target.value)}
-              className="rounded-md bg-white px-2 py-1.5 font-medium text-ink"
+              className="min-w-0 rounded-md bg-white px-2 py-1.5 font-medium text-ink"
             >
               {users.map((u) => (
                 <option key={u.username} value={u.username}>

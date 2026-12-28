@@ -46,3 +46,18 @@ button:disabled {
     transition: none !important;
   }
 }
+
+/* Barra del tope diario: el estilo nativo no respeta la paleta. */
+progress.cap {
+  appearance: none;
+  background: var(--color-line);
+}
+progress.cap::-webkit-progress-bar {
+  background: var(--color-line);
+}
+progress.cap::-webkit-progress-value {
+  background: var(--color-brand);
+}
+progress.cap::-moz-progress-bar {
+  background: var(--color-brand);
+}

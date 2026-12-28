@@ -19,7 +19,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | SIU | Estado `SIU` | Unidad de investigación de fraude a la que se deriva un siniestro. |
 | Tope diario | `core.daily_payouts` | Suma máxima de pagos automáticos por día natural de Madrid (50.000 EUR). |
 | Clave de idempotencia | Cabecera `Idempotency-Key` | Identificador que hace que repetir una petición no repita su efecto. |
-| Golden Dataset | `backend/aip/evals/golden_dataset.json` | Diez casos con resultado esperado que una versión de agente debe superar. |
+| Golden Dataset | `backend/aip/evals/golden_dataset.json` | Once casos con resultado esperado que una versión de agente debe superar. |
 | QA Sampling | `backend/aip/services/gateway/quality.py` | Revisión a posteriori de una muestra de decisiones automáticas. |
 | Override rate | `GET /qa/kpis` | Proporción de revisiones QA en desacuerdo en los últimos 30 días. Alerta por encima del 12 %. |
 | Claim Check | `backend/aip/storage.py` | El documento se guarda cifrado en MinIO y por Temporal viaja solo su referencia y su SHA-256. |

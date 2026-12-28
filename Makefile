@@ -33,7 +33,7 @@ lint: tools ## Estilo, eval prohibido y formato
 test: tools ## Reglas, seguridad, workflows, arquitectura y documentación
 	$(TESTS)
 
-eval: tools ## Golden Dataset de 10 casos
+eval: tools ## Golden Dataset de 11 casos
 	$(TESTS) python -m aip.evals.runner
 
 spec: ## Valida las especificaciones y los cambios de OpenSpec

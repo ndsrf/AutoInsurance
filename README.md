@@ -114,7 +114,7 @@ Y las primas: una con descuadre, otra en tránsito y otra cobrada.
 
 ### Gobierno y trazabilidad
 
-**Un borrador peligroso no se promociona.** Con límites más laxos aprobaría una nave que debía ver una persona.
+**Un borrador peligroso no se promociona.** Con la confianza mínima a 0 aprobaría una oficina que debía ver una persona.
 
 ![Borrador v2 con la evaluación no superada y una aprobación indebida](docs/capturas/borrador-no-superado.webp)
 
@@ -223,7 +223,7 @@ se reparten los Expedientes. `make load` comprueba las tres cosas y sale con 1 s
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 10 casos del Golden Dataset. Una aprobación indebida lo bloquea |
+| `make eval` | Los 11 casos del Golden Dataset. Una aprobación indebida lo bloquea |
 | `make gates` | Rompe diez reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |

@@ -59,6 +59,9 @@ Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de br
 9. **Derecho al olvido.** En **Privacidad**, pulsa **Ver cifrado** en un caso y luego **Borrar datos** de ese cliente: el
    historial sigue ahí, pero nadie puede leerlo.
 
+10. **Qué ha pasado.** En **Pólizas**, elige una póliza: verás en orden todos sus pasos y si cada uno fue automático, de una
+    persona o de un tercero. La misma lista aparece al abrir un siniestro, un pago o cualquier expediente.
+
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
 
 ## Así se ve
@@ -122,6 +125,10 @@ Y las primas: una con descuadre, otra en tránsito y otra cobrada.
 
 ![Datos cifrados en Temporal, ilegibles porque la clave se destruyó](docs/capturas/derecho-al-olvido.webp)
 
+**Historial de una póliza.** Todos sus pasos: automáticos, de una persona o de un tercero.
+
+![Pantalla Pólizas con los pasos de una póliza, cada uno con su etiqueta](docs/capturas/historial-poliza.webp)
+
 **Auditoría.** Quién hizo qué, cuándo y en qué expediente.
 
 ![Registro de auditoría con fecha, actor, evento y detalles](docs/capturas/auditoria.webp)
@@ -147,6 +154,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros lanzar property_low_confidence --canal SFTP
 ./seguros cola
 ./seguros ver SOL-2026-8800
+./seguros historial POL-2026-1001   # qué fue automático, qué hizo una persona y qué un tercero
 ./seguros versiones      # qué versiones de workflow quedan con Expedientes abiertos
 
 # Hacer de persona, de firmante y de banco

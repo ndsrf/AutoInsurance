@@ -118,6 +118,32 @@ def cmd_ver(args: argparse.Namespace) -> Any:
     return evidence(case(args.expediente))
 
 
+MODES = {"AUTOMATIC": "automatico", "MANUAL": "persona", "EXTERNAL": "tercero"}
+
+
+def cmd_historial(args: argparse.Namespace) -> Any:
+    kind = "policies" if args.referencia.startswith("POL-") else "cases"
+    h = ok(api(args.como, "GET", f"/{kind}/{args.referencia}/history"))
+    return {
+        "referencia": args.referencia,
+        "recuento": {MODES[m]: n for m, n in h["counts"].items()},
+        "expedientes_ocultos_a_tu_rol": h["hidden_cases"],
+        "pasos": [
+            {
+                "fecha": s["at"],
+                "evento": s["event"],
+                "modo": MODES[s["mode"]],
+                "quien": s["actor"],
+                "tras_decision_de": s["after"],
+                "expediente": s["case_id"],
+                "referencia": s["reference"],
+                "detalle": s["detail"],
+            }
+            for s in h["steps"]
+        ],
+    }
+
+
 def cmd_versiones(args: argparse.Namespace) -> Any:
     return [
         {
@@ -267,6 +293,13 @@ def parser() -> argparse.ArgumentParser:
     waits(s)
     s = add("ver", cmd_ver, "Estado, motivos, citas y eventos de un expediente")
     s.add_argument("expediente")
+    s = add(
+        "historial",
+        cmd_historial,
+        "Pasos de una póliza o un expediente: automáticos, de personas o de terceros",
+    )
+    s.add_argument("referencia", metavar="poliza|expediente")
+    s.add_argument("--como", metavar="USUARIO", default="admin.arch", help="cada rol ve solo sus expedientes")
     add("cola", cmd_cola, "Expedientes que esperan a una persona")
     add("versiones", cmd_versiones, "Versiones de workflow y Expedientes abiertos en cada una")
     s = add("decidir", cmd_decidir, "Toma la decisión de una persona")

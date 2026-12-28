@@ -27,6 +27,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | WORM | Bucket `audit-worm` | Almacenamiento de escritura única con Object Lock en modo COMPLIANCE. |
 | Suplemento | `pas.endorsements` | Modificación de una póliza vigente, pendiente de firma hasta que se aplica. |
 | Conciliación de primas | `PremiumReconciliationWorkflow` | Cotejo de una transferencia recibida con la prima pendiente en el PAS. |
+| Historial | `backend/aip/history.py` | Pasos de una póliza o de un Expediente en orden, cada uno automático, de una persona o de un tercero (bróker, firmante o banco). |
 | Versión de workflow | `backend/aip/workflow_versions.py` | Número entero del comportamiento con el que arrancó un Expediente; lo conserva hasta que se cierra. No es la versión de un agente. |
 
 ## Sinónimos prohibidos

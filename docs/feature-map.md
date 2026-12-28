@@ -72,6 +72,12 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `premium_in_transit` | Prima en tránsito | `IN_TRANSIT` |
 | `premium_mismatch` | Prima con descuadre (-150 EUR) | `PENDING_REVIEW` |
 
+## `policy-history` · Historial de pólizas
+
+**Especificación:** [openspec/specs/policy-history/spec.md](../openspec/specs/policy-history/spec.md)  
+**Pantalla:** `/policies`, y al abrir un Expediente en las demás  
+**Código:** `backend/aip/history.py`, `backend/aip/services/gateway/history.py`, `frontend/app/policies/page.tsx`, `frontend/components/history.tsx`, `scripts/cli.py`
+
 ## `qa-sampling` · QA Sampling
 
 **Especificación:** [openspec/specs/qa-sampling/spec.md](../openspec/specs/qa-sampling/spec.md)  

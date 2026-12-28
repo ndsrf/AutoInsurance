@@ -8,6 +8,7 @@ import { Simulator } from "./simulator";
 
 const NAV = [
   ["/underwriting", "Underwriter Workbench"],
+  ["/policies", "Pólizas"],
   ["/qa", "Inspección aleatoria"],
   ["/operations", "Claims y Finanzas"],
   ["/governance", "Gobierno IA"],

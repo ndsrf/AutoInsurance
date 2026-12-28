@@ -24,7 +24,8 @@ const simulator = page.getByRole("complementary", { name: "Simulador Demo" });
 const toast = (text) => page.locator("[aria-live] p", { hasText: text }).last();
 const button = (name) => main.getByRole("button", { name }).first();
 const row = (id) => main.locator("tr", { hasText: id }).first();
-const item = (id) => main.locator("li", { hasText: id });
+// Solo las filas de la lista: el historial de al lado también nombra el expediente.
+const item = (id) => main.locator("li:has(> button)", { hasText: id });
 const module = (name) => page.getByRole("navigation", { name: "Módulos" }).getByText(name, { exact: true }).click();
 const as = async (username) => {
   await page.locator("header select").selectOption(username);
@@ -163,6 +164,21 @@ await step("Pago a 4 ojos con dos firmantes de Finanzas", async () => {
   await row(id).getByText("Pagado").waitFor();
 });
 
+await step("Historial de una póliza y de su siniestro", async () => {
+  await main.getByText("Orden de pago creada desde el siniestro").waitFor();
+  await main.getByText("Elena Prat").first().waitFor();
+  await main.getByRole("link", { name: /Ver todo el historial de la póliza/ }).click();
+  await main.getByRole("heading", { name: "Pólizas" }).waitFor();
+  await as("admin.arch");
+  await button(/^Persona \(/).click();
+  await main.locator("ol li", { hasText: "Elena Prat" }).first().waitFor();
+  await button(/^Todos \(/).click();
+  await shot("10-historial-poliza");
+  await as("david.finance1");
+  await module("Claims y Finanzas");
+  await main.getByText(/^Pagos/).first().click();
+});
+
 await step("El banco pierde la respuesta y no paga dos veces", async () => {
   await simulator.getByRole("button", { name: "Perder la próxima respuesta" }).click();
   const id = await launch("Siniestro con pago automático");
@@ -220,7 +236,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 
 await step("Las pantallas caben en un móvil", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/underwriting", "/qa", "/operations", "/governance"]) {
+  for (const path of ["/underwriting", "/policies", "/qa", "/operations", "/governance"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

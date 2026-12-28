@@ -70,6 +70,13 @@ export const ROUTE: Record<string, string> = {
 };
 
 export const EVENT: Record<string, string> = {
+  CASE_RECEIVED: "Documento recibido del bróker",
+  PAYOUT_ORDERED: "Orden de pago creada desde el siniestro",
+  BROKER_NOTIFIED: "Aviso enviado al bróker",
+  POLICY_IMPORTED: "Alta en la cartera inicial",
+  SIGNED: "Firma externa recibida",
+  SIGNATURE_REJECTED: "Firma externa rechazada",
+  PREMIUM_PAID: "Prima cobrada",
   CONFIG_PINNED: "Versión de configuración fijada",
   DATA_EXTRACTED: "Datos extraídos",
   RISK_ASSESSED: "Riesgo evaluado",

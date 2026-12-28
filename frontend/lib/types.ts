@@ -118,18 +118,47 @@ export interface CaseData {
   info_requested?: string;
 }
 
-export interface AuditEvent {
-  id: number;
-  actor: string;
+export type Mode = "AUTOMATIC" | "MANUAL" | "EXTERNAL";
+
+export interface Step {
+  at: string | null;
   event: string;
-  details: Record<string, unknown>;
-  at: string;
+  mode: Mode;
+  actor: string | null;
+  after: string | null;
+  detail: string;
+  case_id: string | null;
+  kind: Kind | null;
+  reference: string | null;
+}
+
+export interface History {
+  steps: Step[];
+  counts: Record<Mode, number>;
+  hidden_cases: number;
+}
+
+export interface Policy {
+  id: string;
+  lob: string;
+  broker_id: string;
+  holder_name: string;
+  status: string;
+  premium: number;
+  deductible: number;
+  effective_from: string;
+  effective_to: string;
+  signed_at: string | null;
+}
+
+export interface PolicyHistory extends History {
+  policy: Policy;
+  cases: CaseRow[];
 }
 
 export interface CaseDetail extends Omit<CaseRow, "review" | "fraud" | "payout" | "reconciliation" | "reasons"> {
   data: CaseData;
   field_specs: FieldSpec[];
-  audit: AuditEvent[];
   llm_calls: { provider: string; model: string; tokens_in: number; tokens_out: number; prompt_version: string }[];
   notifications: { subject: string; body: string; channel: string; at: string }[];
 }

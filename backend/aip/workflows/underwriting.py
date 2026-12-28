@@ -9,9 +9,11 @@ from .base import CaseWorkflow, run
 
 with workflow.unsafe.imports_passed_through():
     from .. import config
+    from ..activities import core as core_acts
     from ..activities import internal, pas
     from ..contracts import Action, CaseInput, CaseResult, Decision, Rating, ReviewRequest, Route
     from ..money import euros
+    from ..products import INITIAL, INITIAL_VERSION
     from ..rules import underwriting as rules
 
 
@@ -23,7 +25,7 @@ class UnderwritingWorkflow(CaseWorkflow):
     def __init__(self) -> None:
         super().__init__()
         self.enrichment: dict[str, Any] = {}
-        self.rating = Rating(premium=0, risk_profile="sin calcular")
+        self.rating: Rating | None = None
 
     async def enrich(self, risk: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
@@ -35,34 +37,46 @@ class UnderwritingWorkflow(CaseWorkflow):
         risk = rules.risk_values(self.ex)
         await self.bind(risk.get("tomador"), risk.get("nif"))
         self.enrichment = await self.enrich(risk)
-        self.rating = rules.rate(self.kind, risk, self.enrichment)
-        self.decision = rules.decide(self.kind, self.ex, self.enrichment, self.rating, self.t)
+        complete = self.version < 3 or not rules.missing_facts(self.kind, risk)
+        self.rating = rules.rate(self.kind, risk, self.enrichment, self.product.terms) if complete else None
+        # Lo que falta es crítico: la decisión va a una persona aunque aquí la prima conste a 0.
+        rating = self.rating or Rating(premium=0, risk_profile="sin calcular")
+        self.decision = rules.decide(self.kind, self.ex, self.enrichment, rating, self.t)
+        premium = self.rating.premium if self.rating else None
         assert self.cfg
         data: dict[str, Any] = {
             "enrichment": self.enrichment,
-            "rating": self.rating.model_dump(mode="json"),
+            "rating": self.rating.model_dump(mode="json") if self.rating else None,
             "decision": self.decision.model_dump(mode="json"),
         }
         if self.cfg.shadow_thresholds:
             # Modo Shadow: se compara, nunca decide.
-            other = rules.decide(self.kind, self.ex, self.enrichment, self.rating, self.cfg.shadow_thresholds)
+            other = rules.decide(self.kind, self.ex, self.enrichment, rating, self.cfg.shadow_thresholds)
             data["shadow"] = {
                 "version": self.cfg.shadow_version,
                 "route": other.route,
                 "agrees": other.route == self.decision.route,
             }
+        details: dict[str, Any] = {"route": self.decision.route, "premium": premium}
+        if self.version >= 3:
+            data["product"] = {"lob": self.kind, "version": self.product.version}
+            details["product_version"] = self.product.version
         await self.project(
             "RISK_ASSESSED",
             title=str(risk.get("tomador") or "Tomador sin identificar"),
             amount=self.sum_insured(),
-            premium=self.rating.premium,
+            premium=premium,
             data=data,
-            details={"route": self.decision.route, "premium": self.rating.premium},
+            details=details,
         )
 
     async def underwrite(self, inp: CaseInput) -> CaseResult:
         self.inp = inp
         await self.begin(inp.case_id, inp.kind, inp.broker_id, inp.channel)
+        # Antes de la versión 3 los precios estaban en el código, con los valores de la inicial.
+        self.product = INITIAL[self.kind]
+        if self.version >= 3:
+            self.product = await run(core_acts.load_product, self.kind, queue=config.TQ_INGESTION)
         problem = await self.extract()
         await self.assess()
         if problem:
@@ -88,12 +102,12 @@ class UnderwritingWorkflow(CaseWorkflow):
     async def _issue(self, automatic: bool) -> CaseResult:
         assert self.inp
         risk = rules.risk_values(self.ex)
+        assert self.rating
         premium = self.adjusted_premium or self.rating.premium
         skip = {"tomador", "nif", "efecto"}
         terms = {k: v for k, v in risk.items() if k not in skip}
-        terms["coberturas"] = (
-            ["Fallecimiento"] if self.kind == "LIFE" else ["Incendio", "Agua", "Robo", "Cristales"]
-        )
+        terms["coberturas"] = self.product.terms.coverages
+        pinned = {"product_version": self.product.version} if self.version >= 3 else {}
         policy = await run(
             pas.pas_create_policy,
             {
@@ -103,9 +117,10 @@ class UnderwritingWorkflow(CaseWorkflow):
                 "holder_nif": risk["nif"],
                 "terms": terms,
                 "premium": premium,
-                "deductible": 0 if self.kind == "LIFE" else 150,
+                "deductible": self.product.terms.deductible,
                 "effective_from": risk.get("efecto") or workflow.now().date().isoformat(),
                 "source_case": self.case_id,
+                **pinned,
             },
             queue=config.TQ_PAS,
         )
@@ -170,7 +185,9 @@ class PropertyUnderwritingWorkflow(UnderwritingWorkflow):
 class LifeUnderwritingWorkflow(UnderwritingWorkflow):
     async def enrich(self, risk: dict[str, Any]) -> dict[str, Any]:
         if risk.get("edad") is None:
-            return {"actuarial": {"found": False}}
+            return {} if self.version >= 3 else {"actuarial": {"found": False}}
+        if self.version >= 3 and risk.get("fumador") is None:
+            return {}
         table = await run(
             internal.fetch_mortality,
             int(risk["edad"]),
@@ -190,13 +207,16 @@ class EndorsementWorkflow(CaseWorkflow):
         super().__init__()
         self.policy: dict[str, Any] | None = None
         self.changes: dict[str, Any] = {}
-        self.delta = 0.0
+        self.delta: float | None = 0.0
+        self.missing: list[str] = []
 
     def approval_blocker(self) -> str | None:
         if self.policy is None:
             return "La póliza no existe en el PAS: corrige el número"
         if not self.policy["in_force"]:
             return "La póliza no está firmada y vigente"
+        if self.missing:
+            return f"Completa antes estos datos, que la póliza no guarda: {', '.join(self.missing)}"
         return None if self.changes else "No hay ningún cambio que aplicar"
 
     async def assess(self) -> None:
@@ -204,31 +224,49 @@ class EndorsementWorkflow(CaseWorkflow):
         self.policy = await run(pas.pas_get_policy, str(number), queue=config.TQ_PAS) if number else None
         data: dict[str, Any] = {}
         enrichment: dict[str, Any] = {}
-        self.changes, self.delta = {}, 0.0
+        self.changes, self.delta, self.missing = {}, 0.0, []
         if self.policy:
             await self.bind(self.policy["holder_name"], self.policy["holder_nif"])
             terms, lob = self.policy["terms"], self.policy["lob"]
             self.changes = rules.endorsement_changes(self.ex, terms)
+            product, facts = INITIAL[lob], terms
+            if self.version >= 3:
+                # La tarifa es la del contrato, no la vigente.
+                pinned = self.policy.get("product_version") or INITIAL_VERSION
+                product = await run(core_acts.load_product, lob, pinned, queue=config.TQ_INGESTION)
+                facts = rules.endorsement_facts(self.ex, lob, terms, self.t["min_confidence"])
+                self.missing = rules.missing_policy_facts(lob, facts)
             if lob == "LIFE":
-                age, smoker = int(terms.get("edad", 40)), bool(terms.get("fumador"))
-                enrichment["actuarial"] = await run(
-                    internal.fetch_mortality, age, smoker, queue=config.TQ_INTERNAL
-                )
+                if not self.missing:
+                    # Los 40 años solo quedan para las versiones 1 y 2.
+                    age, smoker = int(facts.get("edad", 40)), bool(facts.get("fumador"))
+                    enrichment["actuarial"] = await run(
+                        internal.fetch_mortality, age, smoker, queue=config.TQ_INTERNAL
+                    )
             else:
                 geo, building = await locate(terms.get("direccion"))
                 enrichment = {"geo": geo, "building": building}
                 if "direccion" in self.changes:
                     new_geo, new_building = await locate(self.changes["direccion"])
                     enrichment = {"before": enrichment, "geo": new_geo, "building": new_building}
-            rating, self.delta = rules.rate_endorsement(lob, self.policy, self.changes, enrichment)
+            rating = None
+            self.delta = None
+            if not self.missing:
+                rating, self.delta = rules.rate_endorsement(
+                    lob, {**self.policy, "terms": facts}, self.changes, enrichment, product.terms
+                )
             data = {
-                "rating": rating.model_dump(mode="json"),
+                "rating": rating.model_dump(mode="json") if rating else None,
                 "premium_before": self.policy["premium"],
                 "premium_delta": self.delta,
                 "diff": rules.endorsement_diff(self.changes, terms),
                 "policy": {"id": self.policy["id"], "status": self.policy["status"], "terms": terms},
             }
+            if self.version >= 3:
+                data["product"] = {"lob": lob, "version": product.version}
         self.decision = rules.decide_endorsement(self.ex, self.policy, self.changes, enrichment, self.t)
+        if self.missing and self.decision.route != Route.AUTO_REJECT:
+            self.to_human(f"Prima sin calcular: la póliza no guarda {', '.join(self.missing)}")
         key = rules.sum_key(self.policy["terms"]) if self.policy else ""
         await self.project(
             "ENDORSEMENT_ASSESSED",
@@ -278,7 +316,7 @@ class EndorsementWorkflow(CaseWorkflow):
             )
             return await self.finish("REJECTED")
 
-        assert self.policy
+        assert self.policy and self.delta is not None
         created = await run(
             pas.pas_create_endorsement,
             self.policy["id"],

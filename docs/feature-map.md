@@ -25,6 +25,13 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `life_auto` | Life auto-aprobable | `PENDING_SIGNATURE` |
 | `life_review` | Life con antecedentes médicos | `PENDING_REVIEW` |
 
+## `product-registry` · Registro de producto
+
+**Especificación:** [openspec/specs/product-registry/spec.md](../openspec/specs/product-registry/spec.md)  
+**Pantalla:** `/product`  
+**Workflow:** `PropertyUnderwritingWorkflow`, `LifeUnderwritingWorkflow`, `EndorsementWorkflow`  
+**Código:** `backend/aip/products.py`, `backend/aip/services/gateway/product.py`, `backend/aip/services/product_evaluation.py`, `backend/aip/rules/underwriting.py`, `backend/aip/activities/core.py`, `backend/tests/test_product.py`, `scripts/cli.py`, `frontend/app/product/page.tsx`
+
 ## `endorsements` · Suplementos
 
 **Especificación:** [openspec/specs/endorsements/spec.md](../openspec/specs/endorsements/spec.md)  

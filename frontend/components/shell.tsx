@@ -10,6 +10,7 @@ const NAV = [
   ["/underwriting", "Underwriter Workbench"],
   ["/qa", "Inspección aleatoria"],
   ["/operations", "Claims y Finanzas"],
+  ["/product", "Producto"],
   ["/governance", "Gobierno IA"],
 ];
 

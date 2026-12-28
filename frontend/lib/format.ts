@@ -108,6 +108,9 @@ export const EVENT: Record<string, string> = {
   CONFIG_EVALUATED: "Borrador evaluado",
   CONFIG_ACTIVE: "Versión promocionada",
   CONFIG_SHADOW: "Versión en modo Shadow",
+  PRODUCT_DRAFT: "Borrador de producto creado",
+  PRODUCT_EVALUATED: "Borrador de producto evaluado",
+  PRODUCT_ACTIVE: "Versión de producto promocionada",
   CRYPTO_SHREDDING: "Borrado RGPD ejecutado",
 };
 

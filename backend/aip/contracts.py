@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class Kind(StrEnum):
@@ -120,6 +120,33 @@ class AgentConfig(BaseModel):
     thresholds: dict[str, float] = {}
     shadow_version: str | None = None
     shadow_thresholds: dict[str, float] | None = None
+
+
+class ActivityRate(BaseModel):
+    """Tasa por mil de las actividades que contienen este texto. Gana la primera que coincide."""
+
+    activity: str
+    rate: float
+
+    @field_validator("activity")
+    @classmethod
+    def _plain(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class ProductTerms(BaseModel):
+    activity_rates: list[ActivityRate] = []
+    factors: dict[str, float]
+    coverages: list[str]
+    deductible: float
+
+
+class ProductConfig(BaseModel):
+    """Versión de producto que se fija al iniciar cada expediente de suscripción."""
+
+    lob: str
+    version: str
+    terms: ProductTerms
 
 
 class Decision(BaseModel):

@@ -102,12 +102,14 @@ export interface CaseData {
     injection_flags: string[];
   };
   enrichment?: Record<string, Record<string, unknown>>;
-  rating?: { premium: number; risk_profile: string; breakdown: { label: string; factor: number }[] };
+  product?: { lob: string; version: string } | null;
+  /** Nulo si falta un dato de la tarifa. */
+  rating?: { premium: number; risk_profile: string; breakdown: { label: string; factor: number }[] } | null;
   decision?: { route: string; reasons: string[] };
   review?: Review;
   diff?: { field: string; before: unknown; after: unknown }[];
   premium_before?: number;
-  premium_delta?: number;
+  premium_delta?: number | null;
   fraud?: Fraud;
   coverage?: { coverage: string | null; covered: boolean | null; deductible: number; claimed: number; payable: number };
   policy?: { id: string; status: string; signed_at?: string | null; effective_from?: string; effective_to?: string };

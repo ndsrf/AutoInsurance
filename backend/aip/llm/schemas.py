@@ -52,6 +52,9 @@ SPECS: dict[str, list[FieldSpec]] = {
         F("suma_asegurada", "Nueva suma asegurada", "money", False),
         F("cobertura", "Cobertura adicional", "text", False),
         F("direccion", "Nueva dirección del riesgo", "text", False),
+        # Solo hacen falta si la póliza de Life no los guarda.
+        F("edad", "Edad", "int", False),
+        F("fumador", "Fumador", "bool", False),
         F("efecto", "Fecha de efecto", "date", False),
     ],
     "CLAIM": [

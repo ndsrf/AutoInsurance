@@ -78,6 +78,7 @@ class Database:
             conn.create_function("now", 0, lambda: datetime.now(UTC).replace(tzinfo=None).isoformat(" "))
             conn.create_function("hashtext", 1, hash)
             conn.create_function("pg_advisory_xact_lock", 1, lambda _k: None)
+            conn.create_function("pg_try_advisory_xact_lock", 1, lambda _k: 1)
 
         self.engine = engine
         Base.metadata.create_all(self.engine)

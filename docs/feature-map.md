@@ -124,3 +124,9 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Pantalla:** `/qa`, junto a la versión del agente  
 **Workflow:** todos  
 **Código:** `backend/aip/workflow_versions.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/cases.py`, `backend/tests/test_versions.py`, `backend/tests/record_histories.py`, `scripts/cli.py`, `frontend/app/qa/page.tsx`
+
+## `alerting` · Alertas
+
+**Especificación:** [openspec/specs/alerting/spec.md](../openspec/specs/alerting/spec.md)  
+**Pantalla:** `/alerts`  
+**Código:** `backend/aip/rules/alerts.py`, `backend/aip/alerting.py`, `backend/aip/services/gateway/alerts.py`, `backend/aip/archiver.py`, `backend/tests/test_alerts.py`, `scripts/cli.py`, `frontend/app/alerts/page.tsx`

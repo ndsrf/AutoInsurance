@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import Client
 
 from ... import config, registry
+from ...alerting import CHAIN_CHECK
 from ...contracts import Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
 from ...evals.runner import cases_for, run_evals
@@ -21,15 +22,6 @@ from ...storage import client as minio_client
 from ..common import Db
 from .deps import http
 from .golden import new_cases_blocker, saved_cases
-
-CHAIN_CHECK = """
-    WITH chain AS (
-        SELECT chain_seq, hash,
-               core.audit_digest(coalesce(lag(hash) OVER (ORDER BY chain_seq), ''), a) AS expected
-        FROM core.audit_log a WHERE chain_seq IS NOT NULL
-    )
-    SELECT count(*) AS total, min(chain_seq) FILTER (WHERE hash <> expected) AS broken_at FROM chain
-"""
 
 router = APIRouter(prefix="/governance", tags=["Gobierno IA"])
 admin = require(Role.GOVERNANCE)

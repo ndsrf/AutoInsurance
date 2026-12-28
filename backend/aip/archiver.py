@@ -10,9 +10,11 @@ from datetime import UTC, datetime
 
 from minio.error import S3Error
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from temporalio.client import WorkflowExecutionStatus
 from temporalio.service import RPCError
 
+from . import alerting
 from .db import ArchiveMark, AuditEvent, Case, LlmCall, Session, dump
 from .storage import archive
 from .temporal import connect
@@ -101,6 +103,10 @@ async def archive_loop() -> None:
                     .limit(BATCH)
                 )
             )
+        try:
+            await alerting.evaluate()
+        except SQLAlchemyError as e:
+            log.warning("No se han podido evaluar las alertas: %s", e)
         try:
             await archive_audit()
         except (S3Error, OSError) as e:

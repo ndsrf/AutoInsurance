@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 
 from ...contracts import Identity, Role
 from ...db import AuditEvent, Case, GoldenCandidate, QaReview, dump
+from ...rules.alerts import OVERRIDE_LIMIT as OVERRIDE_ALERT
 from ...security.identity import require
 from ..common import Db
 from .deps import case_view
@@ -18,7 +19,6 @@ viewer = require(Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
 reviewer = require(Role.SENIOR_UNDERWRITER)
 
 KINDS = ("PROPERTY", "LIFE", "ENDORSEMENT")
-OVERRIDE_ALERT = 0.12
 
 
 async def kpis_for(s: Db, kind: str | None = None) -> dict[str, Any]:

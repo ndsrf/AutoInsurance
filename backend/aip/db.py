@@ -193,6 +193,23 @@ class LlmCall(Base):
     at: Mapped[datetime] = created()
 
 
+class Alert(Base):
+    __tablename__ = "alerts"
+    __table_args__ = {"schema": "core"}
+    key: Mapped[str] = mapped_column(primary_key=True)
+    severity: Mapped[str]
+    title: Mapped[str]
+    status: Mapped[str]
+    count: Mapped[int]
+    notified_count: Mapped[int]
+    notifications: Mapped[int]
+    acknowledged_by: Mapped[str | None]
+    opened_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    notified_at: Mapped[datetime]
+    resolved_at: Mapped[datetime | None]
+
+
 class QaReview(Base):
     __tablename__ = "qa_reviews"
     __table_args__ = {"schema": "core"}

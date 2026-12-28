@@ -200,6 +200,14 @@ def cmd_auditoria(args: argparse.Namespace) -> Any:
     return ok(api("admin.arch", "GET", "/governance/audit/verify"))
 
 
+def cmd_alertas(args: argparse.Namespace) -> Any:
+    if args.evaluar:
+        ok(api("admin.arch", "POST", "/alerts/evaluate"))
+    if args.visto:
+        ok(api(args.como, "POST", f"/alerts/{args.visto}/ack"))
+    return ok(api(args.como, "GET", "/alerts"))
+
+
 MODES = {"AUTOMATIC": "automatico", "MANUAL": "persona", "EXTERNAL": "tercero"}
 
 
@@ -554,6 +562,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("llamada", nargs="?", type=int)
     s.add_argument("--como", metavar="USUARIO", default="admin.arch")
     add("auditoria", cmd_auditoria, "Comprueba que nadie ha cambiado la auditoría")
+    s = add("alertas", cmd_alertas, "Lo que necesita atención ahora mismo")
+    s.add_argument("--evaluar", action="store_true", help="medir ahora, sin esperar a la siguiente ronda")
+    s.add_argument("--visto", metavar="CLAVE", help="marcarla como vista: deja de recordarse")
+    s.add_argument("--como", metavar="USUARIO", default="admin.arch")
     s = add(
         "historial",
         cmd_historial,

@@ -73,6 +73,7 @@ class World:
         self.calls: Counter[str] = Counter()
         self.actors: dict[str, str] = {}
         self.llm_error: str | None = None
+        self.read: Extraction | None = None  # lo que devuelve la lectura; sin él, falla
 
     def events(self) -> list[str]:
         return [p.event for p in self.patches]
@@ -138,6 +139,8 @@ class World:
 
         @activity.defn
         async def extract_document(kind: Any, doc: Any, cfg: AgentConfig) -> Extraction:
+            if w.read:
+                return w.read
             raise ApplicationError("fallo", type=w.llm_error or "Otro", non_retryable=True)
 
         @activity.defn

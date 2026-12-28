@@ -89,8 +89,26 @@ class Evidence(BaseModel):
     note: str | None = None
 
 
+class ReadFormat(StrEnum):
+    STANDARD = "STANDARD"  # el conocido: lo lee el código
+    CHANGED = "CHANGED"  # lleva el título conocido, pero no encaja
+    OTHER = "OTHER"
+    SCANNED = "SCANNED"  # alguna página ha necesitado OCR
+
+
+class Reading(BaseModel):
+    """Cómo se ha entendido el PDF, antes de decidir nada con sus datos."""
+
+    format: ReadFormat
+    name: str | None = None  # formato conocido que se ha reconocido
+    differences: list[str] = []  # en qué no encaja con él
+    ocr_pages: list[int] = []
+    unread_pages: list[int] = []
+
+
 class Extraction(BaseModel):
     fields: dict[str, Evidence] = {}
+    reading: Reading | None = None
     summary: str = ""
     injection_flags: list[str] = []
     redacted: dict[str, int] = {}

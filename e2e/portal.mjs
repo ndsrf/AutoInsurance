@@ -101,7 +101,7 @@ await step("Confianza baja: la suscriptora corrige y aprueba", async () => {
   await button("Corregir datos").click();
   await main.getByLabel("Material de cubierta").fill("Hormigón");
   await button(/Guardar/).click();
-  await gone(item(id).getByText("Material de cubierta: confianza"));
+  await main.getByText("Corregido a mano").waitFor();
   await button("Aprobar").click();
   await gone(item(id));
 });
@@ -226,6 +226,26 @@ await step("Producto: una tarifa nueva se evalúa y se promociona", async () => 
   await module("Gobierno IA");
 });
 
+await step("Lecturas: un formato distinto se compara con el PDF y se corrige", async () => {
+  await as("laura.claims");
+  await module("Lecturas");
+  const id = await launch("Siniestro en otro formato");
+  await item(id).getByRole("button").click();
+  await main.getByText("Lo que se ha entendido").waitFor();
+  await main.locator("h2", { hasText: "Logística Guadalhorce SL" }).waitFor();
+  await main.getByRole("button", { name: /Importe reclamado/ }).click();
+  await main.getByLabel("Importe reclamado está mal leído").check();
+  await main.getByLabel("Valor correcto de Importe reclamado").fill("400,00 EUR");
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await shot("11-lecturas");
+  await button("Registrar 1 dato mal leído").click();
+  await toast("Lectura revisada").waitFor();
+  await main.getByText("Revisada por Laura Medina").waitFor();
+  await main.getByText("Mal leído: Importe reclamado").first().waitFor();
+  await as("admin.arch");
+  await module("Gobierno IA");
+});
+
 await step("Temporal UI descifra el historial con la sesión del portal", async () => {
   const temporal = await context.newPage();
   await temporal.goto(`http://localhost:8233/namespaces/uw-property/workflows/${issued}`);
@@ -244,7 +264,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 
 await step("Las pantallas caben en un móvil", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/underwriting", "/qa", "/operations", "/product", "/governance"]) {
+  for (const path of ["/underwriting", "/readings", "/qa", "/operations", "/product", "/governance"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

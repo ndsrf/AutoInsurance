@@ -9,6 +9,9 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Expediente | `core.cases`, `backend/aip/db.py` | Unidad de trabajo de la plataforma: una solicitud, Suplemento, siniestro, pago o cobro, con su identificador y su workflow. |
 | Motor de reglas | `backend/aip/rules/` | Funciones deterministas que calculan primas y coberturas y deciden la ruta de un Expediente. |
 | Agente de extracción | `backend/aip/activities/llm.py` | Componente que propone los datos de un documento con su cita. No decide ni tiene credenciales del PAS o del banco. |
+| Lectura | `backend/aip/llm/reading.py` | Paso de un PDF a datos con su página y su cita, antes de decidir nada con ellos. |
+| Formato conocido | `backend/aip/documents/formats.py` | Maquetación de PDF que el código sabe leer entera sin IA. Si un documento no encaja del todo, no lo es. |
+| Revisión de lectura | `core.reading_reviews` | Lo que una persona dice de una Lectura: correcta, o qué campos están mal. No aprueba el Expediente. |
 | Cita verificada | `backend/aip/llm/client.py` | Texto que aparece literalmente en la página indicada y, para cifras, fechas y NIF, contiene el valor propuesto. |
 | Cola humana | `Queue` en `backend/aip/contracts.py` | Expedientes en `PENDING_REVIEW` que esperan la decisión de una persona (suscripción, siniestros o finanzas). |
 | 4 ojos | `backend/aip/rules/finance.py` | Dos firmas de aprobación de personas distintas. |

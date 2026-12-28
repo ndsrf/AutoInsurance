@@ -128,7 +128,7 @@ def test_concurrent_pdf_reads_do_not_crash_the_process():
     """Va en un proceso aparte: sin el bloqueo, PDFium termina con una violación de segmento."""
     program = """
 from concurrent.futures import ThreadPoolExecutor
-from aip.documents.generator import sample_pdf
+from aip.documents.variants import sample_pdf
 from aip.documents.reader import inspect, pages_text
 from aip.samples import SAMPLE_FILES
 

@@ -8,6 +8,19 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Pantalla:** Simulador Demo, visible en todas  
 **Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `scripts/cli.py`, `scripts/load.py`
 
+## `document-reading` · Lectura de documentos
+
+**Especificación:** [openspec/specs/document-reading/spec.md](../openspec/specs/document-reading/spec.md)  
+**Pantalla:** `/readings`  
+**Workflow:** todos los que reciben un PDF  
+**Código:** `backend/aip/documents/reader.py`, `backend/aip/documents/ocr.py`, `backend/aip/documents/formats.py`, `backend/aip/documents/classify.py`, `backend/aip/documents/variants.py`, `backend/aip/llm/reading.py`, `backend/aip/rules/reading.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/readings.py`, `backend/tests/test_reading.py`, `scripts/cli.py`, `frontend/app/readings/page.tsx`
+
+| Escenario | Etiqueta | Estado esperado |
+| --- | --- | --- |
+| `property_changed` | Property con el formato cambiado | `PENDING_REVIEW` |
+| `property_scanned` | Property escaneada | `PENDING_REVIEW` |
+| `claim_other_format` | Siniestro en otro formato | `PENDING_REVIEW` |
+
 ## `underwriting` · Suscripción
 
 **Especificación:** [openspec/specs/underwriting/spec.md](../openspec/specs/underwriting/spec.md)  

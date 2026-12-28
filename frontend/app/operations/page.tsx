@@ -2,7 +2,8 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { CaseHeader, DecisionForm, DocumentViewer, Fields, Reasons, Row, Timeline, useFocus } from "@/components/case";
+import { CaseHeader, DecisionForm, DocumentViewer, Fields, Reasons, Row, useFocus } from "@/components/case";
+import { CaseHistory } from "@/components/history";
 import {
   Badge,
   Button,
@@ -447,7 +448,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
                   </dl>
                 </Panel>
               )}
-              <Timeline c={c} />
+              <CaseHistory id={c.id} policy={c.policy_id} />
             </div>
           </div>
         </>

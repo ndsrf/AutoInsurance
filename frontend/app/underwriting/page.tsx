@@ -8,9 +8,9 @@ import {
   Fields,
   Reasons,
   Row,
-  Timeline,
   useFocus,
 } from "@/components/case";
+import { CaseHistory } from "@/components/history";
 import { Empty, ErrorNote, PageTitle, Panel, RoleGate, StatusBadge, Tabs } from "@/components/ui";
 import { KIND, eur, eur0, show, timeLeft } from "@/lib/format";
 import { useApi } from "@/lib/session";
@@ -219,7 +219,7 @@ function Detail({ id }: { id: string }) {
             </dl>
           </Panel>
         )}
-        <Timeline c={c} />
+        <CaseHistory id={c.id} policy={c.policy_id} />
       </div>
     </div>
   );

@@ -1,0 +1,59 @@
+"""Historial de pólizas y Expedientes. Solo lee: no hay nada nuevo que guardar."""
+
+from typing import Any
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ... import config
+from ...contracts import Identity
+from ...db import AuditEvent, Case, Notification
+from ...history import timeline
+from ...security.identity import STAFF, require
+from ..common import Db
+from .deps import case_view, check_visible, http, visible_kinds
+
+router = APIRouter(tags=["Historial"])
+staff = require(*STAFF)
+
+
+async def _timeline(
+    s: AsyncSession, cases: list[Case], ident: Identity, pas: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    ids = [c.id for c in cases]
+    events = await s.scalars(select(AuditEvent).where(AuditEvent.case_id.in_(ids)))
+    notices = await s.scalars(select(Notification).where(Notification.case_id.in_(ids)))
+    return timeline(cases, events, notices, visible=visible_kinds(ident), pas=pas or [])
+
+
+@router.get("/cases/{case_id}/history")
+async def case_history(case_id: str, s: Db, ident: Identity = Depends(staff)) -> dict[str, Any]:
+    """Un siniestro y su orden de pago comparten historial: son la misma operación."""
+    case = check_visible(await s.get(Case, case_id), ident)
+    ids = {case_id}
+    if case.kind == "CLAIM":
+        ids.add(f"payout-{case_id}")
+    elif case.kind == "PAYOUT":
+        ids.add(case_id.removeprefix("payout-"))
+    return await _timeline(s, list(await s.scalars(select(Case).where(Case.id.in_(ids)))), ident)
+
+
+@router.get("/policies/{policy_id}/history")
+async def policy_history(policy_id: str, s: Db, ident: Identity = Depends(staff)) -> dict[str, Any]:
+    """Todo lo ocurrido con una póliza: solicitud, Suplementos, siniestros, pagos y primas."""
+    policy = await http("GET", f"{config.PAS_URL}/policies/{policy_id}")
+    endorsements = [
+        e for e in await http("GET", f"{config.PAS_URL}/endorsements") if e["policy_id"] == policy_id
+    ]
+    # La prima de un Suplemento se concilia con la referencia del Suplemento.
+    references = [policy_id, *(e["id"] for e in endorsements)]
+    cases = list(
+        await s.scalars(select(Case).where(Case.policy_id.in_(references)).order_by(Case.created_at))
+    )
+    kinds = visible_kinds(ident)
+    return {
+        "policy": {k: v for k, v in policy.items() if k != "holder_nif"},
+        "cases": [case_view(c) for c in cases if c.kind in kinds],
+        **await _timeline(s, cases, ident, [policy, *endorsements]),
+    }

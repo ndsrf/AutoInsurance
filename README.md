@@ -61,6 +61,8 @@ Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de br
 
 10. **Un PDF distinto.** Con Laura Medina, lanza «Siniestro en otro formato» y abre **Lecturas**: compara cada dato con el PDF,
    marca lo que esté mal y guarda. En «Probar un PDF» puedes subir uno tuyo sin crear ningún expediente.
+11. **Qué ha pasado.** En **Pólizas**, elige una póliza: verás en orden todos sus pasos y si cada uno fue automático, de una
+    persona o de un tercero. La misma lista aparece al abrir un siniestro, un pago o cualquier expediente.
 
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
 
@@ -137,6 +139,10 @@ que Ana lo complete.
 
 ![Datos cifrados en Temporal, ilegibles porque la clave se destruyó](docs/capturas/derecho-al-olvido.webp)
 
+**Historial de una póliza.** Todos sus pasos: automáticos, de una persona o de un tercero.
+
+![Pantalla Pólizas con los pasos de una póliza, cada uno con su etiqueta](docs/capturas/historial-poliza.webp)
+
 **Auditoría.** Quién hizo qué, cuándo y en qué expediente.
 
 ![Registro de auditoría con fecha, actor, evento y detalles](docs/capturas/auditoria.webp)
@@ -162,6 +168,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros lanzar property_low_confidence --canal SFTP
 ./seguros cola
 ./seguros ver SOL-2026-8800
+./seguros historial POL-2026-1001   # qué fue automático, qué hizo una persona y qué un tercero
 ./seguros versiones      # qué versiones de workflow quedan con Expedientes abiertos
 
 # Ver qué se entiende de un PDF y revisar las lecturas

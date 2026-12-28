@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CaseHeader, DocumentViewer, Fields, Reasons, useFocus } from "@/components/case";
+import { CaseHistory } from "@/components/history";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, RoleGate, Stat, Table } from "@/components/ui";
 import { CHANNEL, KIND, ROUTE, eur, num, pct, when } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
@@ -345,6 +346,7 @@ function Detail({
                 />
               )}
               <Fields c={c} focus={focus} onFocus={setFocus} reload={reload} />
+              {!c.seeded && <CaseHistory id={c.id} policy={c.policy_id} />}
             </div>
           </div>
         </>

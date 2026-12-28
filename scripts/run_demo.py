@@ -232,6 +232,14 @@ def claims() -> None:
 def premiums(policy: str) -> None:
     section("6. Conciliación de primas")
     ok(api("ana.underwriter", "POST", f"/sim/sign/{policy}", json={}))
+    h = ok(api("admin.arch", "GET", f"/policies/{policy}/history"))
+    modes = {s["event"]: s["mode"] for s in h["steps"]}
+    check(
+        "Historial de la póliza: emisión automática, revisión de una persona y firma de un tercero",
+        (modes.get("POLICY_SENT_TO_PAS"), modes.get("QA_DISAGREE"), modes.get("SIGNED"))
+        == ("AUTOMATIC", "MANUAL", "EXTERNAL"),
+        modes,
+    )
     c = wait(launch("premium_confirmed"), "PREMIUM_PAID")
     row = http.get(f"{PAS}/policies/{c['policy_id']}").json()
     check("Cobro confirmado y PAS actualizado", row["premium_paid_at"] is not None, row["status"])

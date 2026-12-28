@@ -37,6 +37,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros cola                           # lo que espera a una persona
 ./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter
 ./seguros ver SOL-2026-8800
+./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
 ./seguros producto ver PROPERTY         # versiones de tarifas, coberturas y Franquicia
 ./seguros versiones                      # versiones de workflow y Expedientes abiertos en cada una
 ```

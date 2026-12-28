@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CHANNEL, EVENT, FORMAT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
+import { CHANNEL, FORMAT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
 import type { CaseDetail, Evidence, FieldSpec } from "@/lib/types";
 import { Badge, Button, Panel, StatusBadge } from "./ui";
@@ -40,6 +40,7 @@ export function CaseHeader({ c }: { c: CaseDetail }) {
           Ver el historial en Temporal
         </a>
       )}
+      {c.archived_at && <p className="mt-1 text-xs text-muted">Archivado en WORM: {when(c.archived_at)}</p>}
     </div>
   );
 }
@@ -349,28 +350,6 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
           </>
         )}
       </div>
-    </Panel>
-  );
-}
-
-export function Timeline({ c }: { c: CaseDetail }) {
-  return (
-    <Panel title="Trazabilidad">
-      <ol className="space-y-2 px-4 py-3 text-sm">
-        {c.audit.map((e) => (
-          <li key={e.id} className="flex justify-between gap-3">
-            <span>{EVENT[e.event] ?? e.event}</span>
-            <span className="text-right text-xs text-muted">
-              {e.actor}
-              <br />
-              {when(e.at)}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {c.archived_at && (
-        <p className="border-t border-line px-4 py-2 text-xs text-muted">Archivado en WORM: {when(c.archived_at)}</p>
-      )}
     </Panel>
   );
 }

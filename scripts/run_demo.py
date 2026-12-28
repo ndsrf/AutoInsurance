@@ -384,8 +384,63 @@ def governance() -> None:
     check("Un agente sin casos en el Golden Dataset no se puede promocionar", not report["passed"], report)
 
 
+def golden_cases() -> None:
+    section("10. Casos guardados en el Golden Dataset")
+    agent = next(
+        a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "property-uw-agent"
+    )
+    active = next(v for v in agent["versions"] if v["status"] == "active")
+    body = {k: active[k] for k in ("thresholds", "prompt_template")} | {"notes": "Igual que la activa"}
+    versions = "/governance/agents/property-uw-agent"
+    draft = ok(api("admin.arch", "POST", f"{versions}/drafts", json=body))["version"]
+
+    def evaluate() -> dict[str, Any]:
+        return ok(api("admin.arch", "POST", f"{versions}/versions/{draft}/evaluate"))["evaluation"]
+
+    check("Un borrador igual que la versión activa supera la evaluación", evaluate()["passed"])
+    c = wait(launch("property_auto"), "PENDING_SIGNATURE")
+    read = {k: f["value"] for k, f in c["data"]["extraction"]["fields"].items()}
+    critical = [s["name"] for s in c["field_specs"] if s["critical"]]
+    case_ = {
+        "title": f"{read['tomador']} pedía una inspección previa",
+        "route": "HUMAN_REVIEW",
+        "fields": {k: str(read[k]) for k in critical},
+    }
+    path = f"/qa/cases/{c['id']}/golden"
+    r = api("ana.underwriter", "POST", f"{path}/preview", json=case_)
+    check("Solo suscripción sénior guarda casos", r.status_code == 403, r.text)
+    shown = ok(api("carlos.qa", "POST", f"{path}/preview", json=case_))
+    check("La vista previa avisa de que la versión activa lo falla", not shown["today"]["ok"], shown["today"])
+    r = api("carlos.qa", "POST", path, json=case_ | {"seen": "otra"})
+    check("No se guarda un texto que nadie ha revisado", r.status_code == 409, r.text)
+    saved = ok(api("carlos.qa", "POST", path, json=case_ | {"seen": shown["seen"]}))
+    try:
+        listed = ok(api("admin.arch", "GET", "/qa/golden-cases"))
+        text = str(next(g for g in listed if g["id"] == saved["id"]))
+        personal = [read["tomador"], read["nif"], read["direccion"], c["id"], "600 123 456"]
+        check("El caso guardado no identifica al cliente", not [p for p in personal if p in text], text)
+        r = api("admin.arch", "POST", f"{versions}/versions/{draft}/promote")
+        check(
+            "Una evaluación anterior al caso ya no vale",
+            r.status_code == 409 and saved["id"] in r.text,
+            r.text,
+        )
+        report = evaluate()
+        check(
+            "El caso guardado bloquea la versión que lo falla",
+            saved["id"] in report["unsafe_approvals"],
+            report,
+        )
+        r = api("admin.arch", "POST", f"/qa/golden-cases/{saved['id']}/withdraw", json={"reason": "Estorba"})
+        check("Gobierno IA no puede quitar el caso que le bloquea", r.status_code == 403, r.text)
+    finally:
+        body = {"reason": "Creado por make demo"}
+        ok(api("carlos.qa", "POST", f"/qa/golden-cases/{saved['id']}/withdraw", json=body))
+    check("Al retirarlo, el borrador vuelve a superar la evaluación", evaluate()["passed"])
+
+
 def product() -> None:
-    section("10. Registro de producto")
+    section("11. Registro de producto")
     path = "/product/PROPERTY"
 
     def active() -> dict[str, Any]:
@@ -485,6 +540,7 @@ def main() -> int:
         kill_switches()
         security()
         governance()
+        golden_cases()
         product()
         missing_data()
     except (RuntimeError, TimeoutError, httpx.HTTPError) as e:

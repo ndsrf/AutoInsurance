@@ -11,6 +11,7 @@ import {
   useFocus,
 } from "@/components/case";
 import { MissingData } from "@/components/broker-request";
+import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
 import { Empty, ErrorNote, PageTitle, Panel, RoleGate, StatusBadge, Tabs } from "@/components/ui";
 import { KIND, eur, eur0, show, timeLeft, when } from "@/lib/format";
@@ -229,6 +230,7 @@ function Detail({ id }: { id: string }) {
             </dl>
           </Panel>
         )}
+        <SaveGoldenCase c={c} />
         <CaseHistory id={c.id} policy={c.policy_id} />
       </div>
     </div>

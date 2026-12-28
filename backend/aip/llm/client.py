@@ -9,6 +9,7 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,6 +21,8 @@ from .redaction import Redactor, injection_flags
 from .schemas import EXPECTED, OUTPUT_SCHEMA, SPECS, is_blank, normalize
 
 MAX_OUTPUT_TOKENS = 8000
+# Lo que queda del presupuesto para la respuesta de la llamada en curso.
+OUTPUT_LIMIT: ContextVar[int] = ContextVar("aip_output_limit", default=MAX_OUTPUT_TOKENS)
 
 
 class ProviderError(Exception):
@@ -68,7 +71,7 @@ async def _call_anthropic(model: str, kind: str, system: str, user: str, pages: 
         try:
             r = await c.messages.create(
                 model=model,
-                max_tokens=MAX_OUTPUT_TOKENS,
+                max_tokens=OUTPUT_LIMIT.get(),
                 system=system,
                 messages=[{"role": "user", "content": user}],
                 output_config={
@@ -91,7 +94,7 @@ async def _call_openai(model: str, kind: str, system: str, user: str, pages: lis
         try:
             r = await c.chat.completions.create(
                 model=model,
-                max_completion_tokens=MAX_OUTPUT_TOKENS,
+                max_completion_tokens=OUTPUT_LIMIT.get(),
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},

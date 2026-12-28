@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from .. import registry
+from .. import config, registry
 from ..contracts import AgentConfig, Extraction, Rating
 from ..documents.generator import GENERATORS
 from ..documents.reader import pages_text
@@ -170,6 +170,8 @@ async def run_evals(
         and min(routes, alone[1]) >= MIN_ROUTE_ACCURACY
         and not unsafe
         and not needless_requests,
+        # El lector simulado no lee el prompt: solo un modelo real lo pone a prueba.
+        "prompt_tested": not config.MOCK_LLM,
         "results": results,
     }
 

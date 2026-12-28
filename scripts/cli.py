@@ -42,6 +42,7 @@ ACTIONS = {
 }
 REVIEWER = {"UNDERWRITING": "ana.underwriter", "CLAIMS": "laura.claims", "FINANCE": "david.finance1"}
 OWNER = "carlos.qa"  # el producto lo cambia suscripción sénior
+APPROVER = "marta.senior"  # 4 ojos: promociona otra persona
 SCREEN = {"CLAIM": "/operations", "PAYOUT": "/operations?tab=payouts", "PREMIUM": "/operations?tab=premiums"}
 
 
@@ -336,7 +337,8 @@ def cmd_banco(args: argparse.Namespace) -> Any:
 def cmd_agente(args: argparse.Namespace) -> Any:
     if args.agente:
         body = {"engaged": args.operacion == "pausar"}
-        ok(api("admin.arch", "PUT", f"/governance/kill-switches/{args.agente}", json=body))
+        who = "admin.arch" if body["engaged"] else "nuria.gov"  # 4 ojos: reactiva otra persona
+        ok(api(who, "PUT", f"/governance/kill-switches/{args.agente}", json=body))
     return ok(api("admin.arch", "GET", "/governance/kill-switches"))
 
 
@@ -345,7 +347,8 @@ def cmd_producto(args: argparse.Namespace) -> Any:
     path = f"/product/{args.ramo}"
     if args.operacion in ("evaluar", "promocionar"):
         action = {"evaluar": "evaluate", "promocionar": "promote"}[args.operacion]
-        row = ok(api(OWNER, "POST", f"{path}/versions/{args.version}/{action}"))
+        who = APPROVER if args.operacion == "promocionar" else OWNER
+        row = ok(api(who, "POST", f"{path}/versions/{args.version}/{action}"))
         if args.operacion == "evaluar" and not row["evaluation"]["passed"]:
             raise Mismatch(product_view(row))
         return product_view(row)

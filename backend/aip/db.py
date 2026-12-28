@@ -115,6 +115,15 @@ class AuditEvent(Base):
     at: Mapped[datetime] = created()
 
 
+class ArchiveMark(Base):
+    """Hasta dónde ha llegado el archivo WORM."""
+
+    __tablename__ = "archive_marks"
+    __table_args__ = {"schema": "core"}
+    name: Mapped[str] = mapped_column(primary_key=True)
+    position: Mapped[int]
+
+
 class AgentVersion(Base):
     __tablename__ = "agent_versions"
     __table_args__ = {"schema": "core"}

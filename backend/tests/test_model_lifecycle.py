@@ -24,6 +24,7 @@ from aip.services.gateway import governance, product
 AGENT = "property-uw-agent"
 LOB = "PROPERTY"
 WHO = Identity(sub="gov", name="Gobierno", roles=["ai_governance", "senior_underwriter"])
+OTHER = WHO.model_copy(update={"sub": "gov2"})
 BASE = next(a for a in registry.AGENTS if a["agent_id"] == AGENT)
 TERMS = products.INITIAL[LOB].terms
 # Borradores que el Golden Dataset debe dejar pasar o bloquear.
@@ -100,13 +101,13 @@ class LifecycleMachine(RuleBasedStateMachine):
             self.patch.stop()
             self.loop.close()
 
-    def call(self, fn: Any, *args: Any) -> int:
+    def call(self, fn: Any, *args: Any, who: Identity = WHO) -> int:
         """Ejecuta un endpoint con su propia sesión y devuelve el código HTTP."""
 
         async def go() -> int:
             async with self.db.session() as s:
                 try:
-                    await fn(*args, s, WHO)
+                    await fn(*args, s, who)
                 except HTTPException as e:
                     return e.status_code
             return 200
@@ -131,7 +132,9 @@ class LifecycleMachine(RuleBasedStateMachine):
         m, v = self.agent, self.agent.choose(n, self.agent.ready())
         ok = m.status[v] in ("draft", "shadow") and m.passed.get(v, False)
         fn = governance.shadow if to == "shadow" else governance.promote
-        assert self.call(fn, AGENT, v) == (200 if ok else 409)
+        if to == "promote" and ok:
+            assert self.call(fn, AGENT, v) == 409, "Quien crea la versión no puede promocionarla"
+        assert self.call(fn, AGENT, v, who=OTHER) == (200 if ok else 409)
         if not ok:
             return
         status, demoted = ("shadow", "draft") if to == "shadow" else ("active", "retired")
@@ -159,7 +162,9 @@ class LifecycleMachine(RuleBasedStateMachine):
         m, v = self.price, self.price.choose(n, self.price.ready())
         active = m.holder("active")
         ok = m.status[v] == "draft" and m.passed.get(v, False) and m.against[v] == active
-        assert self.call(product.promote, LOB, v) == (200 if ok else 409)
+        if ok:
+            assert self.call(product.promote, LOB, v) == 409, "Quien crea la versión no puede promocionarla"
+        assert self.call(product.promote, LOB, v, who=OTHER) == (200 if ok else 409)
         if ok:
             m.status[active], m.status[v] = "retired", "active"
 
@@ -169,7 +174,7 @@ class LifecycleMachine(RuleBasedStateMachine):
         for table, model in ((AgentVersion, self.agent), (ProductVersion, self.price)):
             rows = self.db.rows(select(table))
             assert {r.version: r.status for r in rows} == model.status
-            assert all(r.approved_by == WHO.sub for r in rows if r.version != "v1" and r.status != "draft")
+            assert all(r.approved_by == OTHER.sub for r in rows if r.version != "v1" and r.status != "draft")
 
     @precondition(lambda self: self.db is not None)
     @rule()

@@ -13,13 +13,14 @@ from sqlalchemy import func, select
 from temporalio.client import WorkflowExecutionStatus
 from temporalio.service import RPCError
 
-from .db import AuditEvent, Case, LlmCall, Session, dump
+from .db import ArchiveMark, AuditEvent, Case, LlmCall, Session, dump
 from .storage import archive
 from .temporal import connect
 
 log = logging.getLogger("aip.archiver")
 PERIOD_SECONDS = 15
 BATCH = 50
+SEGMENT = 500
 
 
 async def archive_case(case_id: str) -> bool:
@@ -60,6 +61,30 @@ async def archive_case(case_id: str) -> bool:
     return True
 
 
+async def archive_audit() -> int:
+    """Copia a WORM, por tramos, todo el registro de auditoría: también lo que no es de un Expediente."""
+    async with Session() as s:
+        if not await s.scalar(select(func.pg_try_advisory_xact_lock(func.hashtext("archive:audit")))):
+            return 0
+        done = await s.scalar(select(ArchiveMark.position).where(ArchiveMark.name == "audit")) or 0
+        rows = list(
+            await s.scalars(
+                select(AuditEvent)
+                .where(AuditEvent.chain_seq > done)
+                .order_by(AuditEvent.chain_seq)
+                .limit(SEGMENT)
+            )
+        )
+        if not rows:
+            return 0
+        first, last = rows[0].chain_seq, rows[-1].chain_seq
+        body = json.dumps([dump(r, "dedupe_key") for r in rows], ensure_ascii=False, default=str)
+        await archive(f"audit/{first:012d}-{last:012d}.json", body.encode())
+        await s.merge(ArchiveMark(name="audit", position=last))
+        await s.commit()
+    return len(rows)
+
+
 async def archive_loop() -> None:
     while True:
         archived = 0
@@ -76,6 +101,10 @@ async def archive_loop() -> None:
                     .limit(BATCH)
                 )
             )
+        try:
+            await archive_audit()
+        except (S3Error, OSError) as e:
+            log.warning("Auditoría pendiente de archivar: %s", e)
         for case_id in pending:
             try:
                 archived += await archive_case(case_id)

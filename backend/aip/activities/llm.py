@@ -1,6 +1,5 @@
 """Activity que lee los documentos (tq-llm-agents). No tiene credenciales de PAS ni de banco."""
 
-from sqlalchemy import func, select
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
@@ -9,31 +8,14 @@ from ..db import LlmCall, Session
 from ..llm.reading import read_document
 from ..security.crypto import KeyDestroyed
 from ..storage import IntegrityError, load_document
-from .core import kill_switch_engaged
+from .budget import check_kill_switch, reservation
 
 
 @activity.defn
 async def extract_document(kind: Kind, doc: DocumentRef, cfg: AgentConfig) -> Extraction:
-    if await kill_switch_engaged(cfg.agent_id):
-        raise ApplicationError(
-            "Kill Switch activado para este agente", type="KillSwitchActive", non_retryable=True
-        )
+    await check_kill_switch(cfg.agent_id)
     workflow_id = activity.info().workflow_id
-    budget = int(cfg.thresholds.get("token_budget", 0))
-
-    async def reserve(estimate: int) -> None:
-        async with Session() as s:
-            used = await s.scalar(
-                select(func.coalesce(func.sum(LlmCall.tokens_in + LlmCall.tokens_out), 0)).where(
-                    LlmCall.workflow_id == workflow_id
-                )
-            )
-        if used + estimate > budget:
-            raise ApplicationError(
-                f"Presupuesto de tokens agotado: {used} usados + {estimate} previstos > {budget}",
-                type="TokenBudgetExceeded",
-                non_retryable=True,
-            )
+    reserve = reservation(cfg, workflow_id)
 
     try:
         data = await load_document(doc)

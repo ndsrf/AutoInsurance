@@ -19,9 +19,9 @@ from temporalio.api.common.v1 import Payload, Payloads
 
 from .. import config
 from ..contracts import Identity, Role
-from ..db import DataKey, Session, dump
+from ..db import Case, DataKey, Session, dump
 from ..security.codec import EncryptionCodec
-from ..security.crypto import KeyDestroyed, seal, unseal
+from ..security.crypto import KeyDestroyed, key_id_for, seal, unseal
 from ..security.identity import SESSION_COOKIE, require, verify_token
 from .common import Db, make_app
 
@@ -91,11 +91,25 @@ async def _authorize(request: Request) -> Identity:
     return ident
 
 
+async def _belongs(key_id: str, namespace: str) -> bool:
+    """La clave es de un Expediente de ese namespace. El pago comparte la clave del siniestro."""
+    async with Session() as s:
+        ids = [key_id, f"payout-{key_id}"]
+        found = await s.scalar(select(Case.id).where(Case.id.in_(ids), Case.namespace == namespace).limit(1))
+    return found is not None
+
+
 @app.post("/decode", tags=["Codec"])
 async def decode(request: Request) -> dict[str, Any]:
     """Protocolo de Remote Codec de Temporal."""
     await _authorize(request)
+    namespace = request.headers.get("x-namespace", "")
     body = json_format.ParseDict(await request.json(), Payloads(), ignore_unknown_fields=True)
+    for key_id in {
+        p.metadata["encryption-key-id"].decode() for p in body.payloads if "encryption-key-id" in p.metadata
+    }:
+        if not await _belongs(key_id_for(key_id), namespace):
+            raise HTTPException(403, f"El dato no pertenece al namespace {namespace}")
     codec = EncryptionCodec(_DbKeys())
     out = []
     for p in body.payloads:

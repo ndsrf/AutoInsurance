@@ -65,7 +65,8 @@ def reasons(c: dict[str, Any]) -> str:
 
 
 def switch(agent: str, engaged: bool) -> None:
-    ok(api("admin.arch", "PUT", f"/governance/kill-switches/{agent}", json={"engaged": engaged}))
+    who = "admin.arch" if engaged else "nuria.gov"  # 4 ojos: reactiva otra persona
+    ok(api(who, "PUT", f"/governance/kill-switches/{agent}", json={"engaged": engaged}))
 
 
 # --- Flujos ---------------------------------------------------------------------
@@ -452,7 +453,7 @@ def product() -> None:
 
     def publish(version: str) -> dict[str, Any]:
         report = ok(api("carlos.qa", "POST", f"{path}/versions/{version}/evaluate"))["evaluation"]
-        ok(api("carlos.qa", "POST", f"{path}/versions/{version}/promote"))
+        ok(api("marta.senior", "POST", f"{path}/versions/{version}/promote"))
         return report
 
     before = active()

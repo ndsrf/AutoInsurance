@@ -1,0 +1,81 @@
+"""Controles empresariales que no dependen de un workflow: descifrado, presupuesto y gobierno."""
+
+import asyncio
+import tempfile
+from unittest import mock
+
+import pytest
+from temporalio.exceptions import ApplicationError
+from test_agent import CFG, pages
+from test_model_support import Database
+
+from aip import config
+from aip.activities import budget
+from aip.db import Case
+from aip.llm import client
+
+with mock.patch.object(config, "KEYS_DIR", tempfile.mkdtemp()):
+    from aip.services import codec_server
+
+
+def test_a_key_is_only_decoded_in_the_namespace_of_its_case():
+    db = Database()
+    common = {"kind": "CLAIM", "channel": "API_JSON", "broker_id": "B"}
+    db.seed(
+        Case(id="SOL-1", namespace=config.NS_LIFE, **common),
+        Case(id="CLM-1", namespace=config.NS_CLAIMS, **common),
+        Case(id="payout-CLM-1", namespace=config.NS_FINANCE, **common),
+    )
+    with mock.patch.object(codec_server, "Session", db.session):
+
+        def belongs(key: str, ns: str) -> bool:
+            return asyncio.run(codec_server._belongs(key, ns))
+
+        assert belongs("SOL-1", config.NS_LIFE)
+        assert not belongs("SOL-1", config.NS_CLAIMS)
+        # El pago cifra con la clave del siniestro y vive en Finanzas.
+        assert belongs("CLM-1", config.NS_FINANCE)
+        assert not belongs("desconocida", config.NS_FINANCE)
+
+
+@pytest.mark.parametrize(
+    ("engaged", "tokens", "kind"), [(True, 60_000, "KillSwitchActive"), (False, 100, "TokenBudgetExceeded")]
+)
+async def test_a_model_call_is_vetoed_outside_a_workflow(engaged, tokens, kind):
+    """«Probar un PDF» usa la misma reserva que los workflows."""
+    cfg = CFG.model_copy(update={"thresholds": {"token_budget": tokens}})
+
+    async def switch(_: str) -> bool:
+        return engaged
+
+    with mock.patch.object(budget, "kill_switch_engaged", switch), pytest.raises(ApplicationError) as e:
+        await client.extract(cfg, "PROPERTY", pages("property_auto"), budget.reservation(cfg, None))
+    assert e.value.type == kind
+
+
+async def test_the_answer_cannot_exceed_what_is_left_of_the_budget():
+    cfg = CFG.model_copy(update={"thresholds": {"token_budget": 4_000}})
+
+    async def off(_: str) -> bool:
+        return False
+
+    with mock.patch.object(budget, "kill_switch_engaged", off):
+        await budget.reservation(cfg, None)(1_500)
+    assert client.OUTPUT_LIMIT.get() == 2_500
+
+
+async def test_a_flawed_model_does_not_pass_the_golden_dataset(monkeypatch):
+    """Un modelo que afirma cifras que el documento no dice queda bloqueado."""
+    from aip.evals.runner import run_evals
+
+    honest = client.PROVIDERS["mock"]
+
+    async def flawed(*args):
+        answer = await honest(*args)
+        for field in answer.payload["fields"]:
+            if field["name"] in ("suma_asegurada", "capital", "importe"):
+                field["value"] = "1"
+        return answer
+
+    monkeypatch.setitem(client.PROVIDERS, "mock", flawed)
+    assert not (await run_evals())["passed"]

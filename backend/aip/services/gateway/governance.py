@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import Client
 
@@ -21,6 +21,15 @@ from ...storage import client as minio_client
 from ..common import Db
 from .deps import http
 from .golden import new_cases_blocker, saved_cases
+
+CHAIN_CHECK = """
+    WITH chain AS (
+        SELECT chain_seq, hash,
+               core.audit_digest(coalesce(lag(hash) OVER (ORDER BY chain_seq), ''), a) AS expected
+        FROM core.audit_log a WHERE chain_seq IS NOT NULL
+    )
+    SELECT count(*) AS total, min(chain_seq) FILTER (WHERE hash <> expected) AS broken_at FROM chain
+"""
 
 router = APIRouter(prefix="/governance", tags=["Gobierno IA"])
 admin = require(Role.GOVERNANCE)
@@ -56,6 +65,8 @@ async def set_switch(
     row = await s.get(KillSwitch, agent_id, with_for_update=True)
     if row is None:
         raise HTTPException(404, "Agente desconocido")
+    if row.engaged and not body.engaged and row.changed_by == ident.sub:
+        raise HTTPException(409, "4 ojos: reactiva el agente una persona distinta de quien lo pausó")
     can_stop = STOPPERS.get(agent_id) in ident.roles and body.engaged
     if Role.GOVERNANCE not in ident.roles and not can_stop:
         raise HTTPException(403, "Tu rol no permite cambiar este Kill Switch")
@@ -191,6 +202,17 @@ async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, w
         raise HTTPException(409, "Bloqueado: la versión no ha superado el Golden Dataset")
     if blocker := await new_cases_blocker(s, agent_id, row.evaluation):
         raise HTTPException(409, blocker)
+    if status == "active":
+        if row.created_by == who.sub:
+            raise HTTPException(409, "4 ojos: promociona una persona distinta de quien creó la versión")
+        current = await s.scalar(
+            select(AgentVersion).where(AgentVersion.agent_id == agent_id, AgentVersion.status == "active")
+        )
+        if row.prompt_template != current.prompt_template and not row.evaluation.get("prompt_tested"):
+            raise HTTPException(
+                409,
+                "El prompt cambia y el lector simulado no lo lee: evalúa con un modelo real (MOCK_LLM=false)",
+            )
     demoted = "retired" if status == "active" else "draft"
     await s.execute(
         update(AgentVersion)
@@ -218,6 +240,13 @@ async def promote(agent_id: str, version: str, s: Db, ident: Identity = Depends(
 async def audit(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]:
     rows = await s.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(100))
     return [dump(r, "dedupe_key") for r in rows]
+
+
+@router.get("/audit/verify")
+async def verify_audit(s: Db, _: Identity = Depends(admin)) -> dict[str, Any]:
+    """Recalcula la cadena de huellas en la base de datos. Las filas anteriores a ella no cuentan."""
+    row = (await s.execute(text(CHAIN_CHECK))).one()
+    return {"rows": row.total, "broken_at": row.broken_at, "intact": row.broken_at is None}
 
 
 @router.get("/worm")

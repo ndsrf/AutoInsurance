@@ -170,7 +170,7 @@ class PayoutMachine(RuleBasedStateMachine):
     def open_bank(self) -> None:
         self.ledger = Ledger()
         self.n = 0
-        self.killed = False
+        self.killed, self.stopped_by = False, None
         self.paid: dict[str, Decimal] = {}  # Clave de idempotencia → importe que salió
         self.reserved: dict[str, Decimal] = defaultdict(Decimal)  # día → pagos desatendidos
         self.pending: dict[str, tuple[Any, list[str], float]] = {}
@@ -239,13 +239,15 @@ class PayoutMachine(RuleBasedStateMachine):
     @rule(who=st.sampled_from([DAVID, GOVERNOR, CARLOS]), engaged=st.booleans())
     def kill_switch(self, who: Any, engaged: bool) -> None:
         allowed = "ai_governance" in who.roles or ("finance" in who.roles and engaged)
+        # 4 ojos: no lo reactiva quien lo pausó.
+        same = self.killed and not engaged and who.sub == self.stopped_by
         try:
             self.ledger.switch(who, engaged)
         except HTTPException as e:
-            assert e.status_code == 403 and not allowed
+            assert (e.status_code == 409 and same) or (e.status_code == 403 and not allowed)
         else:
-            assert allowed
-            self.killed = engaged
+            assert allowed and not same
+            self.killed, self.stopped_by = engaged, who.sub
 
     @precondition(lambda self: self.ledger is not None and self.orders)
     @rule(data=st.data(), automatic=st.booleans(), extra=st.sampled_from([0, 0, 1]))

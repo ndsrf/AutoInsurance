@@ -119,6 +119,20 @@ BREACHES = [
         [*PYTEST, "tests/test_rules.py", "tests/test_properties.py"],
         "FourEyesViolation",
     ),
+    Breach(
+        "El proveedor no ve nombres ni domicilios",
+        "backend/aip/llm/client.py",
+        swap("redactor.redact_pages(pages)", "[redactor.redact(p) for p in pages]"),
+        [*PYTEST, "tests/test_agent.py", "tests/test_controls.py"],
+        "test_agent_never_sees_personal_data",
+    ),
+    Breach(
+        "Una alerta vista no se repite",
+        "backend/aip/rules/alerts.py",
+        swap("worse = condition.count >= 2 * max(state.notified_count, 1)", "worse = True"),
+        [*PYTEST, "tests/test_alerts.py"],
+        "assert not",
+    ),
 ]
 
 

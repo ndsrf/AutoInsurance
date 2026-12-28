@@ -11,6 +11,8 @@ El principio que la ordena: **el modelo propone, el código determinista decide.
 La lectura de la cubierta es dudosa, así que el caso espera a una persona, con la frase resaltada y los motivos.
 Hay más imágenes en [Así se ve](#así-se-ve).
 
+Si algo falla, o para copiar y recuperar los datos, mira [docs/runbooks.md](docs/runbooks.md).
+
 ## Arrancar
 
 Necesitas Docker con una versión reciente de Compose v2.

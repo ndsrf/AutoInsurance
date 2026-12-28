@@ -69,6 +69,7 @@ async def test_agent_never_sees_personal_data(monkeypatch):
     assert "[[IBAN_1]]" in seen[0] and "[[NIF_1]]" in seen[0]
     assert ex.val("nif") == "B29000011" and "B29000011" not in seen[0]
     assert ex.val("iban").startswith("ES") and ex.val("iban")[-4:] not in seen[0]
+    assert "[[NOMBRE_1]]" in seen[0] and "Logística Guadalhorce" not in seen[0]
 
 
 def test_redaction_leaves_amounts_and_policies_alone():

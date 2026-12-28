@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import config
-from ...contracts import Channel, Kind
+from ...contracts import Channel, Identity, Kind
 from ...db import Case, Endorsement, IncomingTransfer, Policy
 from ...documents.variants import render, sample_pdf
 from ...llm.schemas import SPECS
@@ -20,10 +20,13 @@ from ...samples import SAMPLE_FILES, SCENARIOS
 from ...security.identity import STAFF, require
 from ...temporal import connect
 from ..common import Db
-from .deps import http
+from .deps import check_visible, http, visible_kinds
 from .ingest import receive_email, submit, validate_structured
 
 router = APIRouter(prefix="/sim", tags=["Simulador"], dependencies=[Depends(require(*STAFF))])
+
+# Escenario del que salen los datos de ejemplo de una solicitud completa.
+COMPLETE = {"PROPERTY": "property_auto", "LIFE": "life_auto"}
 
 
 class Launch(BaseModel):
@@ -40,8 +43,8 @@ async def scenarios() -> list[dict[str, str]]:
 
 
 @router.get("/mailbox")
-async def mailbox() -> dict[str, Any]:
-    """Remitentes y adjuntos para escribir un correo como bróker. El envío va a `POST /ingest/email`."""
+async def mailbox(s: Db, ident: Identity = Depends(require(*STAFF))) -> dict[str, Any]:
+    """Remitentes, adjuntos y peticiones sin contestar para escribir un correo como bróker. El envío va a `POST /ingest/email`."""
     senders = [{"address": f"produccion@{d}", "name": n} for _, n, d in [*BROKERS, BLOCKED_BROKER]]
     senders.append({"address": "ventas@desconocido.example", "name": "Remitente desconocido"})
     samples = [
@@ -53,7 +56,37 @@ async def mailbox() -> dict[str, Any]:
         }
         for name, scenario in SAMPLE_FILES.items()
     ]
-    return {"senders": senders, "samples": samples}
+    waiting = await s.scalars(
+        select(Case)
+        .where(Case.status == "WAITING_BROKER", Case.kind.in_(visible_kinds(ident)))
+        .order_by(Case.updated_at.desc())
+        .limit(20)
+    )
+    domains = {id_: domain for id_, _, domain in BROKERS}
+    requests = [
+        {
+            "case_id": c.id,
+            "sender": f"produccion@{domains[c.broker_id]}",
+            "text": c.data["request"]["text"],
+            "labels": [f.label for f in SPECS[c.kind] if f.name in c.data["request"]["fields"]],
+            "can_complete": c.kind in COMPLETE,
+        }
+        for c in waiting
+        if c.broker_id in domains
+    ]
+    return {"senders": senders, "samples": samples, "requests": requests}
+
+
+@router.get("/complete/{case_id}.pdf")
+async def complete(case_id: str, s: Db, ident: Identity = Depends(require(*STAFF))) -> Response:
+    """La solicitud entera, como la reenviaría el bróker: lo que ya se sabe y, en lo que falta, un ejemplo."""
+    case = check_visible(await s.get(Case, case_id), ident)
+    if case.kind not in COMPLETE or not (case.data or {}).get("extraction"):
+        raise HTTPException(404, "No hay solicitud que completar")
+    known = {k: f["value"] for k, f in case.data["extraction"]["fields"].items() if f["value"] is not None}
+    known = {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in known.items()}
+    data = SCENARIOS[COMPLETE[case.kind]].build(random.Random(case_id)) | known
+    return Response(render("standard", case.kind, data), media_type="application/pdf")
 
 
 @router.get("/samples/{name}")

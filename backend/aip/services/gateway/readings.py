@@ -27,6 +27,7 @@ router = APIRouter(prefix="/readings", tags=["Lecturas"])
 staff = require(*STAFF)
 DAYS = 30
 MANUAL = "Corregido a mano"
+OPEN = ("PENDING_REVIEW", "WAITING_BROKER")  # admiten correcciones
 
 
 def _view(case: Case, review: ReadingReview | None) -> dict[str, Any]:
@@ -132,7 +133,7 @@ async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(st
     if unknown := set(body.wrong) - names:
         raise HTTPException(422, f"Campos desconocidos: {', '.join(sorted(unknown))}")
     values = {k: v.strip() for k, v in body.wrong.items() if v.strip()}
-    if values and case.status == "PENDING_REVIEW":
+    if values and case.status in OPEN:
         # El workflow valida el rol y los valores antes de que se anote nada.
         await workflow_update(case, "correct_fields", values)
     wrong = sorted(set(body.wrong) | set(_corrected(ex)))
@@ -143,7 +144,7 @@ async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(st
             workflow_id=case_id,
             actor=ident.sub,
             event="READING_REVIEWED",
-            details={"wrong": wrong, "corrected": bool(values) and case.status == "PENDING_REVIEW"},
+            details={"wrong": wrong, "corrected": bool(values) and case.status in OPEN},
         )
     )
     await s.commit()

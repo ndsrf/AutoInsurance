@@ -7,6 +7,7 @@ operación o el resultado no es el esperado, 2 uso incorrecto.
 
 import argparse
 import json
+import re
 import sys
 import uuid
 from pathlib import Path
@@ -35,6 +36,7 @@ SETTLED = (
     "PENDING_REVIEW", "PENDING_SIGNATURE", "REJECTED", "PAID", "SIU", "PREMIUM_PAID", "IN_TRANSIT",
     "BLOCKED", "PAYMENT_BLOCKED", "WAITING_BROKER",
 )  # fmt: skip
+KINDS = ("PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM")
 ACTIONS = {
     "aprobar": "APPROVE",
     "rechazar": "REJECT",
@@ -114,7 +116,8 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         }
         if d.get("request")
         else None,
-        "respuestas": [r["document"]["filename"] for r in d.get("replies", [])],
+        "respuestas": [r["document"]["filename"] for r in d.get("replies", []) if not r.get("attachment")],
+        "documentos": documents(c),
         "sin_coincidir": {
             k: {
                 "teniamos": extraction["fields"][k]["value"],
@@ -128,7 +131,7 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
                 "confianza": f["confidence"],
                 "pagina": f["page"],
                 "cita": f["quote"],
-                **({"respuesta": f["source"]} if f.get("source") else {}),
+                **({"documento": f["source"]} if f.get("source") else {}),
             }
             for k, f in extraction.get("fields", {}).items()
         },
@@ -136,6 +139,24 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "eventos": [f"{e['event']} ({e['actor']})" for e in c["audit"]],
         "portal": PORTAL + SCREEN.get(c["kind"], "/underwriting"),
     }
+
+
+def documents(c: dict[str, Any]) -> list[dict[str, Any]]:
+    """Todos los del expediente, en el orden al que apunta `documento` en cada campo."""
+    first = (
+        [{"documento": 0, "fichero": c["document"]["filename"], "tipo": "SOLICITUD"}] if c["document"] else []
+    )
+    return first + [
+        {
+            "documento": n,
+            "fichero": r["document"]["filename"],
+            "tipo": r["document"].get("type"),
+            "llego_como": "adjunto" if r.get("attachment") else "respuesta",
+            "aporta": r.get("fields", []),
+            **({"sin_leer": r["problem"]} if r.get("problem") else {}),
+        }
+        for n, r in enumerate(c["data"].get("replies", []), 1)
+    ]
 
 
 def missing(c: dict[str, Any]) -> dict[str, dict[str, str]] | None:
@@ -218,12 +239,10 @@ def cmd_correo(args: argparse.Namespace) -> Any:
         found = ok(api(READER, "GET", "/sim/mailbox"))["emails"]
         mail = next(e for e in found if e["kind"] == args.ejemplo)
         subject, body = subject or mail["subject"], mail["body"]
-    path = Path(args.pdf) if args.pdf else None
     r = send_email(
         args.de,
         args.message_id or uuid.uuid4().hex,
-        path.name if path else "",
-        path.read_bytes() if path else None,
+        [(Path(p).name, Path(p).read_bytes()) for p in args.pdf],
         "fail" if args.suplantado else "pass",
         subject,
         body,
@@ -249,6 +268,43 @@ def cmd_correos(args: argparse.Namespace) -> Any:
     ]
 
 
+def part(text: str) -> dict[str, Any]:
+    """«LIFE=0,2» abre un expediente con esos documentos; «SOL-2026-8800=1» los une a uno abierto."""
+    target, _, numbers = text.partition("=")
+    if not re.fullmatch(r"\d+(,\d+)*", numbers):
+        raise ApiError(422, f"«{text}» no se entiende: escribe LIFE=0,2 o SOL-2026-8800=1")
+    files = [int(n) for n in numbers.split(",")]
+    return {"files": files, "kind" if target in KINDS else "case_id": target}
+
+
+def proposal(mail: dict[str, Any]) -> list[dict[str, Any]]:
+    """El reparto que propone el código, solo con los documentos que ve esa persona."""
+    left = [f for f in mail["files"] if not f["case_id"] and f["part"] is not None]
+    parts = [[f for f in left if f["part"] == n] for n in sorted({f["part"] for f in left})]
+    return [{"files": [f["number"] for f in files], "kind": files[0]["kind"]} for files in parts]
+
+
+def cmd_ver_correo(args: argparse.Namespace) -> Any:
+    m = ok(api(args.como, "GET", f"/mails/{args.correo}"))
+    return {
+        "correo": m["id"],
+        "motivo": m["reason"],
+        "texto": m["text"],
+        "documentos": [
+            {
+                "documento": f["number"],
+                "fichero": f["filename"],
+                "tipo": f["type"],
+                "solicitud_propuesta": f["part"],
+                "tramite": f["kind"],
+                "expediente": f["case_id"],
+            }
+            for f in m["files"]
+        ],
+        "documentos_de_otra_area": m["hidden_files"],
+    }
+
+
 def cmd_asignar_correo(args: argparse.Namespace) -> Any:
     path = f"/mails/{args.correo}"
     if args.descartar:
@@ -256,6 +312,10 @@ def cmd_asignar_correo(args: argparse.Namespace) -> Any:
         return {"correo": r["id"], "estado": "DESCARTADO"}
     if args.nuevo:
         return settle(ok(api(args.como, "POST", f"{path}/open", json={"kind": args.nuevo}))["case_id"], args)
+    if args.repartir is not None:
+        parts = [part(p) for p in args.repartir] or proposal(ok(api(args.como, "GET", path)))
+        cases = ok(api(args.como, "POST", f"{path}/split", json={"parts": parts}))["cases"]
+        return [settle(c["case_id"], args) for c in cases]
     seen = len(case(args.a)["audit"])
     ok(api(args.como, "POST", f"{path}/assign", json={"case_id": args.a}))
 
@@ -269,13 +329,11 @@ def cmd_asignar_correo(args: argparse.Namespace) -> Any:
 def cmd_responder(args: argparse.Namespace) -> Any:
     """Contesta a una petición como el bróker y espera a que se una al expediente."""
     who = args.de or broker_request(args.expediente)["sender"]
-    name, pdf = "", None
+    files = [(Path(p).name, Path(p).read_bytes()) for p in args.pdf or []]
     if args.completa:
-        name, pdf = "solicitud_completa.pdf", complete_application(args.expediente)
-    elif args.pdf:
-        name, pdf = Path(args.pdf).name, Path(args.pdf).read_bytes()
+        files = [("solicitud_completa.pdf", complete_application(args.expediente))]
     seen = len(case(args.expediente)["audit"])
-    ok(reply(args.expediente, args.texto, name, pdf, who))
+    ok(reply(args.expediente, args.texto, files, who))
 
     def joined() -> bool:
         return any(e["event"] == "BROKER_REPLIED" for e in case(args.expediente)["audit"][seen:])
@@ -745,7 +803,7 @@ def parser() -> argparse.ArgumentParser:
     waits(s)
     add("remitentes", cmd_remitentes, "Brókeres y PDF de ejemplo para simular un correo")
     s = add("correo", cmd_correo, "Envía un correo de un bróker, con PDF o solo con texto")
-    s.add_argument("pdf", nargs="?")
+    s.add_argument("pdf", nargs="*", help="uno o varios; también PNG y JPEG")
     s.add_argument("--asunto", default="")
     s.add_argument("--texto", default="", help="sin PDF, es la solicitud entera; con PDF no se lee")
     s.add_argument(
@@ -761,13 +819,24 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--resueltos", action="store_true")
     s.add_argument("--como", metavar="USUARIO", default=READER)
     s = add(
+        "ver-correo", cmd_ver_correo, "Texto y documentos de un correo sin asignar, con el reparto propuesto"
+    )
+    s.add_argument("correo", metavar="MAIL-n")
+    s.add_argument("--como", metavar="USUARIO", default=READER)
+    s = add(
         "asignar-correo", cmd_asignar_correo, "Une un correo a un expediente, abre otro con él o lo descarta"
     )
     s.add_argument("correo", metavar="MAIL-n")
     what = s.add_mutually_exclusive_group(required=True)
     what.add_argument("--a", metavar="EXPEDIENTE")
-    what.add_argument("--nuevo", choices=["PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM"])
+    what.add_argument("--nuevo", choices=KINDS)
     what.add_argument("--descartar", metavar="MOTIVO")
+    what.add_argument(
+        "--repartir",
+        nargs="*",
+        metavar="DESTINO=n,n",
+        help="varios expedientes: LIFE=0,2 SOL-2026-8800=1. Sin nada detrás, confirma el reparto propuesto",
+    )
     s.add_argument("--como", metavar="USUARIO", default="ana.underwriter")
     waits(s)
     s = add(
@@ -777,7 +846,7 @@ def parser() -> argparse.ArgumentParser:
     )
     s.add_argument("expediente")
     what = s.add_mutually_exclusive_group()
-    what.add_argument("--pdf", help="un documento con los datos, o la solicitud entera")
+    what.add_argument("--pdf", nargs="+", help="documentos con los datos, o la solicitud entera")
     what.add_argument("--completa", action="store_true", help="reenvía la solicitud con todo relleno")
     s.add_argument("--texto", default="", help='por ejemplo "Fumador: No"')
     s.add_argument("--de", metavar="REMITENTE", help="por defecto, el bróker del expediente")

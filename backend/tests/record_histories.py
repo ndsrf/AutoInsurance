@@ -22,6 +22,7 @@ from test_workflows import APPROVE, payout, premium, result, reviewing, scenario
 from aip.contracts import (
     Action,
     BrokerReply,
+    DocType,
     DocumentRef,
     ReadFormat,
     Reading,
@@ -112,6 +113,29 @@ async def property_other_format_open(h):
     inp.structured = None
     inp.document = DocumentRef(uri="s3://pruebas/a.pdf", sha256="0", filename="a.pdf")
     handle = await h.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    await reviewing(h, handle)
+    return handle
+
+
+async def claim_with_enclosures_open(h):
+    """El parte con una factura de otro importe, un logotipo y un informe que no se lee."""
+    h.world.read = {
+        "parte.pdf": from_structured("CLAIM", scenario("claim_normal")),
+        "factura.pdf": from_structured("CLAIM", scenario("claim_normal") | {"importe": 9_000.0}),
+    }
+
+    def ref(name: str, type_: DocType) -> DocumentRef:
+        return DocumentRef(uri=f"s3://pruebas/{name}", sha256="0", filename=name, type=type_)
+
+    inp = case_input("CLAIM", "CLM", {})
+    inp.structured = None
+    inp.document = ref("parte.pdf", DocType.APPLICATION)
+    inp.attachments = [
+        ref("factura.pdf", DocType.INVOICE),
+        ref("logo.png", DocType.NO_DATA),
+        ref("informe.pdf", DocType.REPORT),
+    ]
+    handle = await h.start("ClaimsProcessingWorkflow", inp, inp.case_id)
     await reviewing(h, handle)
     return handle
 
@@ -237,6 +261,7 @@ SITUATIONS = [
     property_reassigned_open,
     property_corrected,
     property_other_format_open,
+    claim_with_enclosures_open,
     life_waiting_broker_open,
     life_broker_replied,
     life_broker_silent_open,

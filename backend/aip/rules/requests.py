@@ -101,10 +101,14 @@ def merge_reply(
     return merged, given
 
 
-def conflict_reasons(kind: str, ex: Extraction) -> list[str]:
+def conflict_reasons(kind: str, ex: Extraction, enclosed: int = 0) -> list[str]:
+    """`enclosed`: cuántos documentos acompañaban a la solicitud. Los demás son respuestas."""
     return [
-        f"{label}: la respuesta del bróker no coincide con lo que ya teníamos"
-        for label in labels(kind, ex.conflicts)
+        f"{spec.label}: los documentos del envío no coinciden"
+        if ex.conflicts[spec.name].source <= enclosed
+        else f"{spec.label}: la respuesta del bróker no coincide con lo que ya teníamos"
+        for spec in SPECS.get(kind, [])
+        if spec.name in ex.conflicts
     ]
 
 

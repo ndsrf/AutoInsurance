@@ -107,8 +107,7 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
         await self.begin(inp.case_id, inp.kind, inp.broker_id, inp.channel)
         problem = await self.extract()
         await self.assess()
-        if problem:
-            self.to_human(problem)
+        self.doubt(problem)
         # Un rechazo por póliza sin firmar o una derivación a SIU no dependen de la IA.
         if self.decision.route == Route.AUTO_APPROVE and await self.killed():
             self.to_human("Kill Switch activado: revisión manual obligatoria")

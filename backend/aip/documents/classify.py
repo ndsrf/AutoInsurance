@@ -2,7 +2,8 @@
 
 import re
 
-from ..contracts import Kind
+from ..contracts import DocType, Kind
+from ..llm.schemas import SPECS
 
 # Primero, cómo se titula. El orden importa: un suplemento o un justificante también mencionan la póliza.
 TITLES = [
@@ -31,3 +32,66 @@ def classify(pages: list[str]) -> Kind | None:
     scores = sorted(((sum(h in text for h in hints), kind) for kind, hints in HINTS.items()), reverse=True)
     (best, kind), (second, _) = scores[:2]
     return kind if best >= 2 and best > second else None
+
+
+# Cómo empieza el título de lo que acompaña a una solicitud.
+SUPPORTING = [
+    (
+        DocType.NO_DATA,
+        r"condiciones (generales|particulares)|nota informativa|aviso legal|política de privacidad"
+        r"|información sobre protección de datos",
+    ),
+    (
+        DocType.MEDICAL,
+        r"(cuestionario|declaración) (médic[oa]|de salud)|informe (médico|clínico|de alta)"
+        r"|historia clínica|reconocimiento médico|analítica|resultados? de análisis",
+    ),
+    (DocType.REPORT, r"informe|peritaje|dictamen|certificado|tasación|acta de inspección"),
+    (DocType.INVOICE, r"factura(?! de reparación\b)"),
+]
+TITLE_LINES, TITLE_LENGTH = 8, 90
+# Con menos letras no hay nada que leer: un logotipo o una firma.
+MIN_TEXT = 20
+# De qué trámite es lo que llega sin su solicitud, si solo puede ser de uno.
+SUGGESTS = {DocType.MEDICAL: Kind.LIFE, DocType.INVOICE: Kind.CLAIM}
+
+POLICY = re.compile(r"\b(?:POL|END)-\d{4}-\d+\b", re.IGNORECASE)
+# Lo que distingue a dos solicitudes del mismo tipo.
+IDENTITY = {
+    Kind.PROPERTY: ("nif", "direccion"),
+    Kind.LIFE: ("nif",),
+    Kind.ENDORSEMENT: ("poliza",),
+    Kind.CLAIM: ("poliza", "fecha", "factura"),
+    Kind.PREMIUM: ("referencia", "ref_banco"),
+}
+
+
+def classify_document(pages: list[str], unread: bool = False) -> tuple[DocType, Kind | None]:
+    """Qué es cada documento de un envío y, si es una solicitud, de qué trámite."""
+    text = " ".join(pages)
+    if len("".join(text.split())) < MIN_TEXT:
+        return (DocType.OTHER if unread else DocType.NO_DATA), None
+    lines = [" ".join(line.split()).lower() for line in text.splitlines() if line.strip()]
+    for line in lines[:TITLE_LINES]:
+        if len(line) > TITLE_LENGTH:
+            continue
+        for type_, pattern in SUPPORTING:
+            if re.match(rf"(?:{pattern})\b", line):
+                return type_, None
+        if any(re.search(pattern, line) for _, pattern in TITLES):
+            break
+    kind = classify(pages)
+    return (DocType.APPLICATION, kind) if kind else (DocType.OTHER, None)
+
+
+def identity(kind: Kind, pages: list[str]) -> dict[str, str]:
+    """Lo que identifica a una solicitud, leído de sus casillas. Vacío si no las lleva."""
+    found = {}
+    for spec in SPECS[kind]:
+        if spec.name not in IDENTITY[kind]:
+            continue
+        for page in pages:
+            if m := re.search(rf"(?mi)^[ \t]*{re.escape(spec.label)}:?[ \t]+(\S.*?)[ \t]*$", page):
+                found[spec.name] = re.sub(r"[\W_]+", "", m[1]).casefold()
+                break
+    return found

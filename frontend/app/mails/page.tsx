@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { Badge, Button, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
-import { KIND, num, when } from "@/lib/format";
+import { DOCUMENT, KIND, num, when } from "@/lib/format";
 import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
-import type { Kind } from "@/lib/types";
+import type { DocType, Kind } from "@/lib/types";
 
 interface Candidate {
   id: string;
@@ -25,6 +25,7 @@ interface Mail {
   attachments: number;
   received_at: string;
   case_id: string | null;
+  parts: { case_id: string }[];
   resolved_by: string | null;
   resolved_at: string | null;
   note: string;
@@ -35,7 +36,21 @@ interface Mail {
 interface MailDetail extends Mail {
   /** Nulo cuando el contenido ya está en su expediente. */
   text: string | null;
-  files: { filename: string; pages: number }[];
+  files: MailFile[];
+  /** Documentos de otra área, que esta persona no puede abrir. */
+  hidden_files: number;
+}
+
+interface MailFile {
+  number: number;
+  filename: string;
+  pages: number;
+  type: DocType | null;
+  kind: Kind | null;
+  /** Solicitud propuesta a la que pertenece; nulo si no está claro. */
+  part: number | null;
+  /** Expediente en el que ya está. */
+  case_id: string | null;
 }
 
 type Filter = "pending" | "resolved";
@@ -51,8 +66,8 @@ export default function Page() {
     <div className="space-y-4">
       <PageTitle title="Correos sin asignar" />
       <p className="max-w-3xl text-sm text-muted">
-        Correos de brókeres sin la referencia del expediente, o que dejan dudas. Elige a cuál pertenece cada uno, abre un
-        expediente nuevo o descártalo.
+        Envíos de brókeres sin la referencia del expediente, con solicitudes distintas o que dejan dudas. Elige a cuál
+        pertenece cada uno, repártelo, abre un expediente nuevo o descártalo.
       </p>
       {error && <ErrorNote>{error}</ErrorNote>}
       <Tabs
@@ -124,6 +139,9 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
       window.open(url, "_blank");
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     });
+  const left = m.files.filter((f) => !f.case_id);
+  // Con solicitudes distintas no se puede mover el envío entero sin mirarlo.
+  const several = m.status !== "ASSIGNED" && new Set(left.map((f) => f.part)).size + (m.hidden_files ? 1 : 0) > 1;
   const who = users.find((u) => u.username === m.resolved_by)?.name ?? m.resolved_by;
   const chosen = kind || m.kind || user.kinds.find((k) => k !== "PAYOUT") || "";
 
@@ -134,7 +152,7 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
           <p className="rounded-md bg-warn-soft px-3 py-2 text-warn">{m.reason}</p>
           {m.status !== "UNASSIGNED" && (
             <p>
-              {m.status === "ASSIGNED" ? `Unido a ${m.case_id}` : `Descartado: ${m.note}`} · {who}, {when(m.resolved_at)}
+              {m.status === "ASSIGNED" ? `Unido a ${[...new Set(m.parts.map((p) => p.case_id))].join(", ") || m.case_id}` : `Descartado: ${m.note}`} · {who}, {when(m.resolved_at)}
             </p>
           )}
           {m.text === null ? (
@@ -144,13 +162,33 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
               {m.text || "El correo no lleva texto."}
             </p>
           )}
-          {m.files.map((f, n) => (
-            <Button key={n} variant="quiet" disabled={busy} onClick={() => view(n)}>
-              Ver {f.filename} ({num(f.pages)} {f.pages === 1 ? "página" : "páginas"})
-            </Button>
+          {m.files.map((f) => (
+            <div key={f.number} className="flex flex-wrap items-center gap-2">
+              <Button variant="quiet" disabled={busy} onClick={() => view(f.number)}>
+                Ver {f.filename} ({num(f.pages)} {f.pages === 1 ? "página" : "páginas"})
+              </Button>
+              {f.type && <Badge>{DOCUMENT[f.type]}</Badge>}
+              {f.case_id && <span className="text-xs text-muted">Ya está en {f.case_id}</span>}
+            </div>
           ))}
+          {m.hidden_files > 0 && (
+            <p className="text-xs text-muted">
+              {m.hidden_files === 1 ? "Hay 1 documento más" : `Hay ${num(m.hidden_files)} documentos más`} de otra área. Los
+              reparte quien puede verlos.
+            </p>
+          )}
         </div>
       </Panel>
+
+      {several && !isReadOnly(user) && (
+        <Distribute
+          key={left.map((f) => f.number).join()}
+          m={m}
+          files={left}
+          busy={busy}
+          onSend={(parts) => act("split", { parts }, "Documentos repartidos")}
+        />
+      )}
 
       <Panel title="Expedientes posibles">
         {m.candidates.length === 0 && m.hidden_candidates === 0 && <Empty>Ninguno abierto coincide.</Empty>}
@@ -167,7 +205,7 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
                 </p>
                 {c.awaiting.length > 0 && <Badge tone="info">Espera: {c.awaiting.join(", ")}</Badge>}
               </div>
-              {m.status !== "ASSIGNED" && !isReadOnly(user) && (
+              {m.status !== "ASSIGNED" && !several && !isReadOnly(user) && (
                 <Button variant="primary" disabled={busy || !c.open} onClick={() => assign(c.id)}>
                   {c.open ? "Unir a este" : "Cerrado"}
                 </Button>
@@ -187,7 +225,7 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
       {m.status !== "ASSIGNED" && !isReadOnly(user) && (
         <Panel title="Otra cosa">
           <div className="space-y-3 px-4 py-3 text-sm">
-            <form
+            {!several && <form
               className="flex flex-wrap items-center gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -206,8 +244,8 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
               <Button type="submit" disabled={busy || !other.trim()}>
                 Unir
               </Button>
-            </form>
-            <div className="flex flex-wrap items-center gap-2">
+            </form>}
+            {!several && <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2">
                 <span className="w-32 text-muted">Abrir uno nuevo</span>
                 <select value={chosen} onChange={(e) => setKind(e.target.value)} className={FIELD}>
@@ -224,7 +262,7 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
                 Abrir expediente
               </Button>
               {m.files.length > 0 && <span className="text-xs text-muted">Se lee el PDF, no el texto del correo.</span>}
-            </div>
+            </div>}
             {m.status === "UNASSIGNED" && (
               <form
                 className="flex flex-wrap items-center gap-2"
@@ -246,5 +284,123 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
         </Panel>
       )}
     </section>
+  );
+}
+
+const NEW = "new";
+const KEEP = "";
+
+/** A qué expediente va cada documento. Parte de lo que propone el código y no se mueve nada hasta confirmarlo. */
+function Distribute({
+  m,
+  files,
+  busy,
+  onSend,
+}: {
+  m: MailDetail;
+  files: MailFile[];
+  busy: boolean;
+  onSend: (parts: { files: number[]; kind?: string; case_id?: string }[]) => void;
+}) {
+  const { user } = useSession();
+  // Las solicitudes que se ven, numeradas desde 1. Siempre cabe una más, por si el código las ha juntado.
+  const proposed = [...new Set(files.flatMap((f) => (f.part === null ? [] : [f.part])))];
+  const [groups, setGroups] = useState(() =>
+    proposed.map((part) => ({ part, kind: files.find((f) => f.part === part)?.kind ?? "", target: NEW })),
+  );
+  const [place, setPlace] = useState<Record<number, string>>(() =>
+    Object.fromEntries(files.map((f) => [f.number, f.part === null ? KEEP : String(f.part)])),
+  );
+  const kinds = user.kinds.filter((k) => k !== "PAYOUT");
+  const parts = groups
+    .map((g) => ({
+      files: files.filter((f) => place[f.number] === String(g.part)).map((f) => f.number),
+      ...(g.target === NEW ? { kind: g.kind || kinds[0] } : { case_id: g.target }),
+    }))
+    .filter((p) => p.files.length > 0);
+  const waiting = files.filter((f) => place[f.number] === KEEP).length;
+  const change = (part: number, value: object) =>
+    setGroups(groups.map((g) => (g.part === part ? { ...g, ...value } : g)));
+
+  return (
+    <Panel title="Repartir los documentos">
+      <div className="space-y-4 px-4 py-3 text-sm">
+        <ul className="space-y-2">
+          {groups.map((g, i) => (
+            <li key={g.part} className="flex flex-wrap items-center gap-2">
+              <span className="w-28 font-medium">Expediente {i + 1}</span>
+              <select
+                aria-label={`Destino del expediente ${i + 1}`}
+                value={g.target}
+                onChange={(e) => change(g.part, { target: e.target.value })}
+                className={FIELD}
+              >
+                <option value={NEW}>Abrir uno nuevo</option>
+                {m.candidates
+                  .filter((c) => c.open)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.id} · {c.title}
+                    </option>
+                  ))}
+              </select>
+              {g.target === NEW && (
+                <select
+                  aria-label={`Tipo del expediente ${i + 1}`}
+                  value={g.kind || kinds[0]}
+                  onChange={(e) => change(g.part, { kind: e.target.value })}
+                  className={FIELD}
+                >
+                  {kinds.map((k) => (
+                    <option key={k} value={k}>
+                      {KIND[k]}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </li>
+          ))}
+        </ul>
+        <Button
+          disabled={groups.length >= files.length}
+          onClick={() =>
+            setGroups([...groups, { part: Math.max(-1, ...groups.map((g) => g.part)) + 1, kind: "", target: NEW }])
+          }
+        >
+          Añadir expediente
+        </Button>
+        <ul className="divide-y divide-line border-y border-line">
+          {files.map((f) => (
+            <li key={f.number} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className="min-w-0 break-all">
+                {f.filename} {f.type && <Badge>{DOCUMENT[f.type]}</Badge>}
+              </span>
+              <select
+                aria-label={`Destino de ${f.filename}`}
+                value={place[f.number]}
+                onChange={(e) => setPlace({ ...place, [f.number]: e.target.value })}
+                className={FIELD}
+              >
+                {groups.map((g, i) => (
+                  <option key={g.part} value={g.part}>
+                    Expediente {i + 1}
+                  </option>
+                ))}
+                <option value={KEEP}>Sin repartir</option>
+              </select>
+            </li>
+          ))}
+        </ul>
+        {waiting > 0 && (
+          <p className="text-xs text-warn">
+            {waiting === 1 ? "Queda 1 documento" : `Quedan ${num(waiting)} documentos`} sin repartir. El envío seguirá en esta
+            bandeja.
+          </p>
+        )}
+        <Button variant="primary" disabled={busy || parts.length === 0} onClick={() => onSend(parts)}>
+          Confirmar el reparto
+        </Button>
+      </div>
+    </Panel>
   );
 }

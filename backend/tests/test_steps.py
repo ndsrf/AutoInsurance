@@ -326,8 +326,6 @@ async def send(body: str, subject: str = "", dmarc: str = "pass"):
         sender="ana@atlas.example",
         message_id="1",
         checks={"SPF": "pass", "DKIM": "pass", "DMARC": dmarc},
-        data=None,
-        filename="",
         subject=subject,
         body=body,
     )
@@ -339,7 +337,7 @@ async def test_an_email_without_a_pdf_opens_a_case(kind, mailbox):
     await send(body, subject)
     (case,) = mailbox
     assert (case["kind"], case["channel"]) == (kind, Channel.EMAIL)
-    name, pdf, count = case["document"]
+    name, pdf, count = case["documents"][0][:3]
     assert name == "correo.pdf" and count == 1
     ex, _ = await read_document(cfg(kind), kind, pdf)
     assert ex.reading.format == "EMAIL"
@@ -349,7 +347,7 @@ async def test_an_email_without_a_pdf_opens_a_case(kind, mailbox):
 
 async def test_several_values_in_one_line_are_not_mixed(mailbox):
     await send("Tomador: Eva Gil. NIF/CIF: 23456789D, edad: 41; Fumador: No.", "Seguro de vida")
-    ex, _ = await read_document(cfg("LIFE"), "LIFE", mailbox[0]["document"][1])
+    ex, _ = await read_document(cfg("LIFE"), "LIFE", mailbox[0]["documents"][0].data)
     assert {k: ex.val(k) for k in ("tomador", "nif", "edad", "fumador")} == {
         "tomador": "Eva Gil",
         "nif": "23456789D",
@@ -368,8 +366,8 @@ async def test_a_name_among_other_values_is_still_hidden(calls):
 async def test_forwarded_text_counts_in_a_new_request(mailbox):
     _, body = prose("LIFE", data("LIFE"))
     await send(f"Te reenvío esto.\n\n-----Mensaje original-----\nDe: cliente@correo.example\n\n{body}")
-    assert "Lucía" in " ".join(pages_text(mailbox[0]["document"][1])) or "Jorge" in " ".join(
-        pages_text(mailbox[0]["document"][1])
+    assert "Lucía" in " ".join(pages_text(mailbox[0]["documents"][0].data)) or "Jorge" in " ".join(
+        pages_text(mailbox[0]["documents"][0].data)
     )
 
 

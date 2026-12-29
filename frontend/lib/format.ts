@@ -70,6 +70,15 @@ export const ROUTE: Record<string, string> = {
   SIU: "SIU",
 };
 
+export const DOCUMENT: Record<string, string> = {
+  APPLICATION: "Solicitud",
+  MEDICAL: "Documento médico",
+  REPORT: "Informe",
+  INVOICE: "Factura",
+  NO_DATA: "Sin datos",
+  OTHER: "Sin reconocer",
+};
+
 export const FORMAT: Record<string, [string, Tone]> = {
   STANDARD: ["Conocido, sin IA", "ok"],
   CHANGED: ["Ha cambiado", "warn"],

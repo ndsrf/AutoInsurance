@@ -219,6 +219,7 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
                     inp.model_copy(
                         update={
                             "document": None,
+                            "attachments": [],
                             "structured": {k: f.value for k, f in self.ex.fields.items()},
                             "version": self.version,
                             "polls": polls,
@@ -234,8 +235,7 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
         await self.begin(inp.case_id, inp.kind, inp.broker_id, inp.channel, inp.version)
         problem = await self.extract()
         await self.assess()
-        if problem:
-            self.to_human(problem)
+        self.doubt(problem)
         if self.decision.route != Route.HUMAN_REVIEW:
             if not await self._wait_for_funds(inp):
                 self.to_human("Plazo de espera agotado sin confirmar los fondos")

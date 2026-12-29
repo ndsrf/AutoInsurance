@@ -21,8 +21,11 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Carga | `effort` en `backend/aip/rules/authority.py` | Suma de lo que pesan los Expedientes pendientes de una persona, según su dificultad y su plazo. |
 | Responsable de las reglas | `responsible` en `core.agent_versions` y `core.product_versions` | Persona que responde de una versión de reglas o de tarifa: quien la promocionó. Aparece en lo que esa versión decide sin intervención. |
 | Petición al bróker | `backend/aip/rules/requests.py` | Mensaje con todos los datos que faltan en un Expediente y su referencia. Sale sola si no hay otra duda; si la hay, la envía una persona. |
-| Respuesta del bróker | `broker_reply` en `backend/aip/workflows/base.py` | Texto o PDF que se une a un Expediente por su referencia, por las pistas que trae o a mano. Propone datos; los confirma una persona. |
-| Correo sin asignar | `core.mails`, `backend/aip/services/gateway/mails.py` | Correo de un bróker que no se ha podido unir con seguridad a un Expediente. Una persona lo une, abre uno nuevo o lo descarta. |
+| Respuesta del bróker | `broker_reply` en `backend/aip/workflows/base.py` | Texto, o uno o varios documentos, que se unen a un Expediente por su referencia, por las pistas que trae o a mano. Propone datos; los confirma una persona. |
+| Envío | `backend/aip/rules/envelope.py` | Todo lo que un bróker manda junto: los adjuntos de un correo, los ficheros de una llamada a la API o una carpeta en SFTP. |
+| Tipo de documento | `DocType` en `backend/aip/contracts.py` | Qué es cada documento de un Envío: solicitud, documento médico, informe, factura, Sin datos o sin reconocer. |
+| Sin datos | `NO_DATA` en `backend/aip/contracts.py` | Documento que se guarda y no se lee, como un logotipo o unas condiciones generales. |
+| Correo sin asignar | `core.mails`, `backend/aip/services/gateway/mails.py` | Envío de un bróker que no se ha podido unir con seguridad a un Expediente, o que trae varias solicitudes. Una persona lo une, lo reparte, abre uno nuevo o lo descarta. |
 | Referencia del bróker | `broker_reference` en `core.cases` | La que usa el bróker para su operación. Es una pista entre sus Expedientes; no sustituye a la nuestra. |
 | Esperando al bróker | Estado `WAITING_BROKER` | Expediente con una Petición al bróker sin contestar. Está fuera de la Cola humana hasta que llega la respuesta o vence el plazo. |
 | 4 ojos | `backend/aip/rules/finance.py` | Dos firmas de aprobación de personas distintas. |

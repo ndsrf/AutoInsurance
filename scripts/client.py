@@ -3,7 +3,7 @@
 import os
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import httpx
@@ -65,16 +65,15 @@ def launch(scenario: str, channel: str = "EMAIL", **kw: Any) -> str:
 def send_email(
     sender: str,
     message_id: str,
-    filename: str = "",
-    pdf: bytes | None = None,
+    files: Sequence[tuple[str, bytes]] = (),
     dmarc: str = "pass",
     subject: str = "",
     body: str = "",
 ) -> httpx.Response:
     form = {"sender": sender, "message_id": message_id, "spf": "pass", "dkim": "pass", "dmarc": dmarc}
     form |= {"subject": subject, "body": body}
-    files = {"file": (filename, pdf)} if pdf is not None else None
-    return api(READER, "POST", "/ingest/email", data=form, files=files)
+    attached = [("file", file) for file in files] or None
+    return api(READER, "POST", "/ingest/email", data=form, files=attached)
 
 
 def opened(sent: dict[str, Any]) -> str:
@@ -101,14 +100,13 @@ def complete_application(case_id: str) -> bytes:
 
 
 def reply(
-    case_id: str, text: str = "", filename: str = "", pdf: bytes | None = None, sender: str = ""
+    case_id: str, text: str = "", files: Sequence[tuple[str, bytes]] = (), sender: str = ""
 ) -> httpx.Response:
     """Contesta a la petición como lo haría el bróker: un correo con la referencia en el asunto."""
     return send_email(
         sender or broker_request(case_id)["sender"],
         uuid.uuid4().hex,
-        filename,
-        pdf,
+        files,
         subject=f"RE: {case_id}: necesitamos información",
         body=text,
     )

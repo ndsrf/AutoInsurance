@@ -1,5 +1,7 @@
 # Especificación: Alertas
 
+**Personas:** [Suscripción](../../../docs/personas.md#underwriter), [Tramitación de siniestros](../../../docs/personas.md#claims_handler), [Finanzas](../../../docs/personas.md#finance), [Gobierno IA](../../../docs/personas.md#ai_governance)
+
 ## Purpose
 
 Avisar de lo que necesita a una persona sin cansarla con avisos repetidos.

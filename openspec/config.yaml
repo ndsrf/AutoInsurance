@@ -5,5 +5,6 @@ context: |
   Cada carpeta openspec/specs/<funcionalidad>/ corresponde 1:1 a una sección de docs/feature-map.md.
   El texto va en español. Las palabras clave de OpenSpec (Purpose, Requirement, Scenario, GIVEN, WHEN,
   THEN, SHALL) se quedan en inglés porque las lee el validador.
+  Cada especificación viva lleva antes de Purpose una línea **Personas** enlazada con docs/personas.md, y al revés.
   Usa solo términos de docs/glossary.md. Cada Scenario termina con «Prueba: `ruta::test`».
   Comprueba el resultado con `make check` y `make spec`.

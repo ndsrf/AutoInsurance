@@ -6,7 +6,7 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 ## 1. Lee antes de cambiar
 
 1. [docs/feature-map.md](docs/feature-map.md): cada funcionalidad con su especificación, pantalla, workflow, código y escenarios.
-2. [docs/glossary.md](docs/glossary.md): los términos que se usan y los sinónimos prohibidos.
+2. [docs/personas.md](docs/personas.md): para quién es cada funcionalidad, con enlaces a sus especificaciones, y [docs/glossary.md](docs/glossary.md): los términos que se usan y los sinónimos prohibidos.
 3. [docs/non-goals.md](docs/non-goals.md) y [docs/security-boundaries.md](docs/security-boundaries.md).
 4. La especificación afectada en [openspec/specs/](openspec/specs/) y las decisiones de [docs/adr/](docs/adr/).
 
@@ -68,6 +68,7 @@ si toca una pantalla, con las capturas de `make e2e` en `data/evidence`.
 2. **Propón.** Crea `openspec/changes/<id>/` con `proposal.md`, `tasks.md` y los deltas en
    `specs/<funcionalidad>/spec.md`. Si la funcionalidad no está en el mapa, una persona aprueba antes su sección.
    `make spec` valida el formato.
+   Una especificación nueva lleva antes de `## Purpose` su línea **Personas**, y cada persona enlaza con ella en `docs/personas.md`: `make test` comprueba los dos sentidos.
 3. **Implementa** en pasos pequeños, con la prueba que cada escenario cita.
 4. **Revisa** con `.agents/skills/code-review/SKILL.md`: normas y especificación por separado.
 5. **Archiva** con `npx @fission-ai/openspec@2.4.2 archive <id>`, que lleva los deltas a la especificación viva.

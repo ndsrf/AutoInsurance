@@ -1,5 +1,7 @@
 # Especificación: Versiones de workflow
 
+**Personas:** [Gobierno IA](../../../docs/personas.md#ai_governance), [Operación de la plataforma](../../../docs/personas.md#operator)
+
 ## Purpose
 
 Cambiar el código de un workflow sin romper los Expedientes abiertos, que pueden esperar días a una persona o a unos fondos.

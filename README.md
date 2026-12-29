@@ -346,7 +346,7 @@ scripts, e2e             CLI, demo y navegador       data                   PDF,
 ```
 
 - [Manual](docs/manual.md): lectura de documentos, reparto, usuarios, reglas por compañía, ampliar workers y usar un modelo real
-- [Mapa de funcionalidades](docs/feature-map.md), [glosario](docs/glossary.md) y [decisiones](docs/adr/)
+- [Mapa de funcionalidades](docs/feature-map.md), [personas](docs/personas.md), [glosario](docs/glossary.md) y [decisiones](docs/adr/)
 - [Límites de seguridad](docs/security-boundaries.md) y [plan de implementación](IMPLEMENTATION_PLAN.md)
 
 ### Controles
@@ -356,7 +356,7 @@ scripts, e2e             CLI, demo y navegador       data                   PDF,
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
 | `make eval` | Los 22 casos del Golden Dataset, los 24 de lectura, los 11 de Investigación y los 43 de Clasificación. Una aprobación indebida o un dato inventado lo bloquean |
-| `make gates` | Rompe 19 reglas a propósito y exige que cada control lo detecte |
+| `make gates` | Rompe 22 reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |
 | `make e2e` | El recorrido en un navegador, con capturas en `data/evidence` |

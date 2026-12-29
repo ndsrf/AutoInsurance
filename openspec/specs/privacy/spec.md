@@ -1,5 +1,7 @@
 # Especificación: Privacidad y protección del dato
 
+**Personas:** [Suscripción](../../../docs/personas.md#underwriter), [Tramitación de siniestros](../../../docs/personas.md#claims_handler), [Finanzas](../../../docs/personas.md#finance), [Gobierno IA](../../../docs/personas.md#ai_governance), [Superusuario](../../../docs/personas.md#superuser), [Operación de la plataforma](../../../docs/personas.md#operator)
+
 ## Purpose
 
 Reducir los datos personales que ve el modelo, cifrar lo que se guarda y permitir dejar ilegible lo de un cliente.

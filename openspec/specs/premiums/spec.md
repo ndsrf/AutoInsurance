@@ -1,5 +1,7 @@
 # Especificación: Conciliación de primas
 
+**Personas:** [Finanzas](../../../docs/personas.md#finance), [Finanzas sénior](../../../docs/personas.md#senior_finance)
+
 ## Purpose
 
 Casar un justificante de transferencia con la prima pendiente en el PAS y esperar a que el banco confirme los fondos.

@@ -1,5 +1,7 @@
 # Especificación: Gobierno de agentes
 
+**Personas:** [Suscripción sénior](../../../docs/personas.md#senior_underwriter), [Tramitación de siniestros](../../../docs/personas.md#claims_handler), [Finanzas](../../../docs/personas.md#finance), [Gobierno IA](../../../docs/personas.md#ai_governance)
+
 ## Purpose
 
 Controlar qué puede decidir cada agente: pausa, presupuesto, proveedor y promoción de versiones.

@@ -1,5 +1,7 @@
 # Especificación: Historial de pólizas
 
+**Personas:** [Suscripción](../../../docs/personas.md#underwriter), [Tramitación de siniestros](../../../docs/personas.md#claims_handler), [Finanzas](../../../docs/personas.md#finance), [Superusuario](../../../docs/personas.md#superuser)
+
 ## Purpose
 
 Saber qué le ha pasado a una póliza, a un siniestro o a un pago, y qué parte fue automática y cuál hizo una persona.

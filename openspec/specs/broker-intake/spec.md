@@ -1,5 +1,7 @@
 # Especificación: Entrada de solicitudes del bróker
 
+**Personas:** [Bróker](../../../docs/personas.md#broker), [Suscripción](../../../docs/personas.md#underwriter), [Tramitación de siniestros](../../../docs/personas.md#claims_handler), [Finanzas](../../../docs/personas.md#finance), [Operación de la plataforma](../../../docs/personas.md#operator)
+
 ## Purpose
 
 Recibir los envíos de los brókeres por correo, SFTP, API de documentos y API JSON, rechazar los que no superan los controles y abrir los Expedientes que correspondan.

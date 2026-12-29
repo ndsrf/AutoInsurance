@@ -34,6 +34,7 @@ from aip.contracts import (
     ProductConfig,
     RulesConfig,
 )
+from aip.lines import is_line
 from aip.llm import research
 from aip.llm.client import from_structured
 from aip.lookups import CATALOGUE, LOOKUPS
@@ -72,6 +73,8 @@ def policy(pid: str = "POL-2026-1001") -> dict[str, Any]:
         "effective_from": start.isoformat(),
         "effective_to": end.isoformat(),
         "in_force": p["signed"] and date.today() <= end,
+        # Las demás son de antes de las reglas por compañía.
+        **({"rules_version": "v1"} if is_line(p["lob"]) else {}),
     }
 
 
@@ -82,7 +85,7 @@ class World:
         self.keys = LocalKeys()
         self.patches: list[CasePatch] = []
         # Sin carga y con el mismo límite, el reparto va por orden: Ana y, para la segunda firma, Carlos.
-        self.limits = {w.sub: {"PROPERTY": 5e7, "LIFE": 5e7} for w in (ANA, CARLOS)}
+        self.limits = {w.sub: {"PROPERTY": 5e7, "LIFE": 5e7, "CIBER": 5e7} for w in (ANA, CARLOS)}
         self.limits |= {LAURA.sub: {"CLAIM": 1e6}}
         self.limits |= {w.sub: {"PAYOUT": 1e6, "PREMIUM": 1e6} for w in (DAVID, ELENA)}
         self.names = {w.sub: w.name for w in (ANA, CARLOS, MARTA, LAURA, DAVID, ELENA)}

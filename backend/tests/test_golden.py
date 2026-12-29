@@ -193,6 +193,15 @@ async def test_saved_cases_do_not_hide_a_failure_of_the_ones_in_the_code():
     assert not report["passed"]
 
 
+async def test_more_cases_of_a_line_do_not_hide_a_failure_of_the_others():
+    """Un caso de Ciber mal son 21 aciertos de 22, pero solo 6 de los 7 suyos."""
+    raw = COMPANY_A.model_dump(mode="json")
+    raw["ramos"][0]["criterios"] = [r for r in raw["ramos"][0]["criterios"] if r["id"] != "sector-excluido"]
+    report = await run_evals(package=check(raw))
+    assert report["route_accuracy"] >= 0.95 and not report["unsafe_approvals"]
+    assert not report["passed"]
+
+
 async def test_asking_for_what_a_saved_case_already_says_blocks():
     case = saved("life_auto", "HUMAN_REVIEW")
     silent = [p.replace("Fumador: No", "") for p in case["pages"]]

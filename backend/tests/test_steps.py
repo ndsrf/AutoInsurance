@@ -156,7 +156,7 @@ def test_the_reading_dataset_covers_every_way_a_request_arrives():
     assert layouts == {
         "Formato conocido", "Formato cambiado", "Logo y tabla", "Carta", "Escaneado", "Correo sin PDF",
     }  # fmt: skip
-    assert {c["kind"] for c in cases} == set(SPECS)
+    assert {c["kind"] for c in cases} == {*SPECS, "CIBER"}
     assert len({c["id"] for c in cases}) == len(cases)
     files = {p.name for p in reading.FOLDER.iterdir()} - {"cases.json", "README.md"}
     assert files == {c["file"] for c in cases}
@@ -298,7 +298,7 @@ async def test_agents_say_which_step_they_do(db):
         steps = {a["agent_id"]: a["step"] for a in await governance.agents(s, CREATOR)}
     assert steps[registry.INGESTION] == "ingestion" and steps[PROPERTY] == "interpretation"
     assert steps["finance-payout-agent"] is None
-    assert cases_for(registry.INGESTION) == 15
+    assert cases_for(registry.INGESTION) == 22
 
 
 # --- Solicitud solo por correo -------------------------------------------------------------

@@ -6,7 +6,7 @@ from typing import Any
 
 from ..contracts import AgentConfig, Extraction, Route
 from ..db import Case, RuleVersion
-from ..evals.runner import DATASET, MIN_ROUTE_ACCURACY, assess, decides, expected_route, pages_of
+from ..evals.runner import DATASET, MIN_ROUTE_ACCURACY, assess, decides, expected_route, groups, pages_of
 from ..lines import is_line
 from ..llm.client import extract
 from ..registry import AGENT_BY_KIND, LINE_AGENT, agent_for
@@ -166,9 +166,8 @@ async def evaluate(
     own = [try_example(s, draft, c) for s in draft.sections() for c in draft.section(s).pruebas.casos]
     documents = await _documents(before, draft, agents, saved)
     accuracy = sum(d["ok"] for d in documents) / len(documents)
-    # Los casos guardados no diluyen un fallo en los del código.
-    fixed = [d["ok"] for d in documents if not d["saved"]]
-    alone = sum(fixed) / len(fixed)
+    source = [c for c in json.loads(DATASET.read_text()) if decides(c, draft)]
+    alone = min(sum(documents[i]["ok"] for i in g) / len(g) for g in groups(source))
     unsafe = [
         d["id"] for d in documents if d["after"] == Route.AUTO_APPROVE and d["expected"] != Route.AUTO_APPROVE
     ]

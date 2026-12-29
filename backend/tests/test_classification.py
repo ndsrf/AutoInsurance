@@ -240,6 +240,7 @@ async def test_the_active_version_passes_its_dataset():
     assert report["passed"] and report["cases"] == len(classification.dataset())
     assert set(report["types"]) == {
         "PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM", "MEDICAL", "REPORT", "INVOICE", "NO_DATA", "OTHER",
+        "CIBER",
     }  # fmt: skip
 
 

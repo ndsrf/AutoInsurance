@@ -55,6 +55,22 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Workflow:** todos  
 **Código:** `companias/compania-a/paquete.yaml`, `companias/compania-b/paquete.yaml`, `backend/aip/rulebook.py`, `backend/aip/rulebook_files.py`, `backend/aip/rulebook_store.py`, `backend/aip/rules/engine.py`, `backend/aip/rules/form.py`, `backend/aip/rules/company.py`, `backend/aip/services/gateway/rules.py`, `backend/aip/services/rules_evaluation.py`, `backend/aip/llm/manual.py`, `backend/aip/products.py`, `backend/tests/test_rulebook.py`, `backend/tests/test_company_rules.py`, `backend/tests/test_rules_lifecycle.py`, `backend/tests/test_product.py`, `scripts/cli.py`, `frontend/app/rules/page.tsx`, `frontend/components/rules/editor.tsx`
 
+## `configurable-lines` · Ramos configurables
+
+**Especificación:** [openspec/specs/configurable-lines/spec.md](../openspec/specs/configurable-lines/spec.md)  
+**Pantalla:** `/rules` para definirlos, y `/underwriting` y `/operations` para sus Expedientes  
+**Workflow:** `LineUnderwritingWorkflow`, `ClaimsProcessingWorkflow`, `EndorsementWorkflow`  
+**Código:** `companias/compania-a/ramos/ciber/ramo.yaml`, `backend/aip/lines.py`, `backend/aip/rulebook.py`, `backend/aip/rulebook_files.py`, `backend/aip/rules/engine.py`, `backend/aip/rules/company.py`, `backend/aip/lookups.py`, `backend/aip/workflows/underwriting.py`, `backend/aip/documents/generator.py`, `backend/aip/documents/formats.py`, `backend/tests/test_lines.py`, `frontend/components/rules/editor.tsx`
+
+| Escenario | Etiqueta | Estado esperado |
+| --- | --- | --- |
+| `ciber_auto` | Ciber auto-aprobable | `PENDING_SIGNATURE` |
+| `ciber_review` | Ciber con servicios expuestos en internet | `PENDING_REVIEW` |
+| `ciber_reject` | Ciber fuera de apetito | `REJECTED` |
+| `ciber_unanswered` | Ciber con un dato sin contestar | `WAITING_BROKER` |
+| `ciber_claim` | Siniestro de Ciber con su factura | `PAID` |
+| `ciber_claim_no_invoice` | Siniestro de Ciber sin su factura | `PENDING_REVIEW` |
+
 ## `endorsements` · Suplementos
 
 **Especificación:** [openspec/specs/endorsements/spec.md](../openspec/specs/endorsements/spec.md)  

@@ -74,8 +74,11 @@ async def run_classification(
     worse = [t for t, g in before.items() if types[t]["right"] < g["right"]]
     missed = [r["id"] for r in results if r["expected"] == STRICT and not r["ok"]]
     accuracy = _accuracy(results)
-    # Los casos guardados se suman a los del código, pero no pueden diluir un fallo suyo.
-    enough = min(accuracy, _accuracy(results[: len(source)])) >= MIN_FIELD_ACCURACY
+    # Ni los casos guardados ni los de un Ramo configurable pueden diluir un fallo de los demás.
+    alone = [
+        [r for r, c in zip(results, source, strict=False) if ("company" in c) is own] for own in (False, True)
+    ]
+    enough = min(accuracy, *map(_accuracy, alone)) >= MIN_FIELD_ACCURACY
     return {
         "kind": "classification",
         "cases": len(results),

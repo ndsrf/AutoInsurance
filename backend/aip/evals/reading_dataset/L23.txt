@@ -1,0 +1,16 @@
+Asunto: Solicitud de seguro Ciber
+Buenos días:
+
+Os envío los datos del cliente.
+
+Tomador: Ferretería Ebro SL
+NIF/CIF: B50220028
+Suma asegurada: 300.000,00 EUR
+Fecha de efecto: 01/02/2027
+Sector de actividad: Comercio al por menor
+Facturación anual: 1.800.000,00 EUR
+Dominio web: ferreteria-ebro.example
+Doble factor de autenticación: Sí
+Copias de seguridad: diarias
+
+Un saludo.

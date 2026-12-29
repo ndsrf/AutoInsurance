@@ -84,14 +84,14 @@ def pinned(harness) -> list[int | None]:
 
 @live
 async def test_new_case_gets_the_current_version(harness):
-    assert workflow_versions.CURRENT == 10
+    assert workflow_versions.CURRENT == 11
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
     case = await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
     await result(case)
     order = await start_payout(harness, payout(480))
     await result(order)
-    assert [await version_of(case), await version_of(order)] == [10, 10]
-    assert pinned(harness) == [10, 10]
+    assert [await version_of(case), await version_of(order)] == [11, 11]
+    assert pinned(harness) == [11, 11]
 
 
 @live
@@ -115,8 +115,8 @@ async def test_version_survives_continue_as_new(harness):
         )  # activar otras reglas no cambia las del cobro abierto
     await status(latest, "IN_TRANSIT")
     assert (await latest.describe()).run_id != case.first_execution_run_id
-    assert await version_of(latest) == 10
-    assert pinned(harness) == [10, 10]
+    assert await version_of(latest) == 11
+    assert pinned(harness) == [11, 11]
     assert [p.rules_version for p in harness.world.patches if p.rules_version] == ["v1", "v1"]
     await latest.terminate()
 
@@ -151,7 +151,8 @@ def test_open_cases_by_version():
         (7, 0, False),
         (8, 0, False),
         (9, 0, False),
-        (10, 0, True),
+        (10, 0, False),
+        (11, 0, True),
     ]
 
 

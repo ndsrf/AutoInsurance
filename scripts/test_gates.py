@@ -161,6 +161,29 @@ BREACHES = [
         [*PYTEST, "tests/test_rules_lifecycle.py"],
         "test_a_proposal_without_support_is_discarded_or_flagged",
     ),
+    Breach(
+        "Un criterio de un ramo necesita su caso",
+        "companias/compania-a/ramos/ciber/criterios.yaml",
+        append(
+            "\n- id: pocas-copias\n  si:\n    - copias = semanales\n  entonces: revisar\n  motivo: Copias semanales\n"
+        ),
+        EVAL,
+        "BLOQUEADO",
+    ),
+    Breach(
+        "Ningún ramo quita un control del producto",
+        "backend/aip/rules/company.py",
+        swap('if fraud["level"] == "RED":', "if False:"),
+        [*PYTEST, "tests/test_lines.py", "-k", "no_line_removes"],
+        "test_no_line_removes_the_controls_of_the_product",
+    ),
+    Breach(
+        "Un siniestro sin un documento exigido no se paga solo",
+        "backend/aip/rules/company.py",
+        swap("if type_ not in have", "if False"),
+        [*PYTEST, "tests/test_lines.py", "-k", "without_a_required_document"],
+        "test_a_claim_without_a_required_document_needs_a_person",
+    ),
 ]
 
 

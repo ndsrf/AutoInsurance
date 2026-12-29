@@ -1,9 +1,12 @@
 """Suscripción multirramo y suplementos."""
 
 import asyncio
+from datetime import timedelta
 from typing import Any
 
 from temporalio import workflow
+from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError
 
 from .base import CaseWorkflow, agent_responsible, rules_responsible, run
 from .research import investigate
@@ -36,6 +39,9 @@ with workflow.unsafe.imports_passed_through():
     from ..rules import company
     from ..rules import research as research_rules
     from ..rules import underwriting as rules
+
+
+LOOKUP_RETRY = RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=4)
 
 
 def product_responsible(product: ProductConfig) -> dict[str, Any]:
@@ -134,6 +140,9 @@ class UnderwritingWorkflow(CaseWorkflow):
     async def underwrite(self, inp: CaseInput) -> CaseResult:
         self.inp = inp
         await self.begin(inp.case_id, inp.kind, inp.broker_id, inp.channel)
+        if self.rules and section_of(self.kind) not in self.rules.package.sections():
+            # La entrada ya lo comprueba: se ha retirado justo entonces.
+            return await self._reject(["La Compañía ya no ofrece este ramo"], automatic=True)
         # Antes de la versión 3 los precios estaban en el código, con los valores de la inicial.
         if self.kind in INITIAL:
             self.product = INITIAL[self.kind]
@@ -316,20 +325,18 @@ class LifeUnderwritingWorkflow(UnderwritingWorkflow):
         return await self.underwrite(inp)
 
 
+async def _ask(tool: str, value: str) -> dict[str, Any]:
+    """Una fuente que no responde no detiene el Expediente: el dato falta y decide una persona."""
+    try:
+        return await run(internal.run_lookup, tool, value, queue=config.TQ_INTERNAL, retry=LOOKUP_RETRY)
+    except ActivityError:
+        return {"found": False}
+
+
 async def ask_lookups(package: Package, kind: str, values: dict[str, Any]) -> dict[str, Any]:
     """Las Consultas del Ramo que ya se pueden hacer. Se hacen todas, siempre las mismas y a la vez."""
     uses = [u for u in package.section(section_of(kind)).consultas if values.get(u.con) is not None]
-    answers = await asyncio.gather(
-        *(
-            run(
-                internal.run_lookup,
-                LINE_LOOKUPS[u.consulta].name,
-                str(values[u.con]),
-                queue=config.TQ_INTERNAL,
-            )
-            for u in uses
-        )
-    )
+    answers = await asyncio.gather(*(_ask(LINE_LOOKUPS[u.consulta].name, str(values[u.con])) for u in uses))
     return {"lookups": {u.consulta: answer for u, answer in zip(uses, answers, strict=True)}}
 
 

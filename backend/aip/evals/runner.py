@@ -25,7 +25,7 @@ from ..reference import SEED_POLICIES
 from ..rulebook import Package, line_of, section_of
 from ..rulebook_files import HEADER, read_folder
 from ..rules import claims, company, requests, underwriting
-from ..rules.engine import try_example
+from ..rules.engine import try_example, untried
 from ..rules.form import fields
 from ..samples import SCENARIOS
 from ..services import evaluation
@@ -105,7 +105,7 @@ def companies() -> list[str]:
 
 def section_for(case: dict[str, Any]) -> str:
     """La sección que lo decide. Un siniestro, la del ramo de su póliza."""
-    if case["kind"] == "CLAIM" and (policy := _policy(case.get("policy", ""))):
+    if case["kind"] == "CLAIM" and (policy := _policy(case["expected"]["fields"].get("poliza", ""))):
         return company.claims_section(policy["lob"])
     return section_of(case["kind"])
 
@@ -206,6 +206,16 @@ def _accuracy(results: list[dict[str, Any]], sizes: list[int]) -> tuple[float, f
     return 1 - wrong / sum(sizes), routes / len(results)
 
 
+def groups(source: Sequence[dict[str, Any]]) -> list[list[int]]:
+    """Los casos del código que tienen que bastar por sí solos: los de los ramos fijos y los de cada Ramo configurable.
+
+    Ampliar el dataset, o guardar casos fáciles, no puede diluir un fallo de los demás."""
+    found: dict[str | None, list[int]] = {}
+    for i, case in enumerate(source):
+        found.setdefault(line_of(section_for(case)), []).append(i)
+    return list(found.values())
+
+
 async def run_evals(
     overrides: Overrides | None = None,
     saved: Sequence[dict[str, Any]] = (),
@@ -228,9 +238,7 @@ async def run_evals(
     ]
     sizes = [len(c["expected"]["fields"]) for c in [*source, *saved]]
     in_fields, routes = _accuracy(results, sizes)
-    # Los casos del código tienen que bastar por sí solos: los guardados no pueden diluir un fallo suyo.
-    n = len(source)
-    alone = _accuracy(results[:n], sizes[:n])
+    alone = [_accuracy([results[i] for i in g], [sizes[i] for i in g]) for g in groups(source)]
     # El fallo más caro: aprobar solo lo que debía ver una persona.
     unsafe = [r["id"] for r in results if r["got"] == "AUTO_APPROVE" and r["expected"] != "AUTO_APPROVE"]
     # Pedir al bróker algo que ya había enviado.
@@ -242,8 +250,8 @@ async def run_evals(
         "route_accuracy": round(routes, 4),
         "unsafe_approvals": unsafe,
         "needless_requests": needless_requests,
-        "passed": min(in_fields, alone[0]) >= MIN_FIELD_ACCURACY
-        and min(routes, alone[1]) >= MIN_ROUTE_ACCURACY
+        "passed": min(in_fields, *(a[0] for a in alone)) >= MIN_FIELD_ACCURACY
+        and min(routes, *(a[1] for a in alone)) >= MIN_ROUTE_ACCURACY
         and not unsafe
         and not needless_requests,
         # El lector simulado no lee el prompt: solo un modelo real lo pone a prueba.
@@ -266,6 +274,9 @@ def _company_passes(name: str) -> bool:
         if not c["ok"]:
             print(f"FALLO {c['section']}/{c['id']}: se esperaba {c['expected']} {c['premium_expected'] or ''}, "
                   f"se obtuvo {c['got']} {c['premium'] or ''}")  # fmt: skip
+    missing = untried(package)
+    for x in missing:
+        print(f"FALLO sin casos: {x}")
     print(f"Casos de la Compañía: {sum(c['ok'] for c in own)} de {len(own)}")
     report = asyncio.run(run_evals(package=package))
     for r in report["results"]:
@@ -280,7 +291,7 @@ def _company_passes(name: str) -> bool:
         f"Aprobaciones indebidas {len(report['unsafe_approvals'])} | "
         f"Peticiones innecesarias {len(report['needless_requests'])}"
     )
-    passed = report["passed"] and bool(own) and all(c["ok"] for c in own)
+    passed = report["passed"] and bool(own) and not missing and all(c["ok"] for c in own)
     print("RESULTADO:", "APTO" if passed else "BLOQUEADO")
     return passed
 

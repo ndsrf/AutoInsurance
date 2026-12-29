@@ -18,6 +18,7 @@ from ..contracts import AgentConfig, Extraction
 from ..documents.classify import classify
 from ..documents.generator import mail_pdf
 from ..documents.reader import Page, read_pages
+from ..lines import is_line
 from ..llm.reading import interpret
 from ..rules.form import fields
 from .runner import MIN_FIELD_ACCURACY, agent_config, company_package
@@ -87,6 +88,11 @@ async def run_case(case: dict[str, Any], cfg: AgentConfig) -> dict[str, Any]:
     }
 
 
+def _field_accuracy(results: list[dict[str, Any]]) -> float:
+    total = sum(r["fields"] for r in results)
+    return 1 - sum(len(r["wrong"]) for r in results) / total if total else 0.0
+
+
 async def run_reading(configs: dict[str, AgentConfig], cases: Iterable[dict[str, Any]]) -> dict[str, Any]:
     """`configs` lleva, por agente de ramo, la Interpretación con su Ingesta dentro."""
     limit = asyncio.Semaphore(AT_ONCE)
@@ -103,10 +109,9 @@ async def run_reading(configs: dict[str, AgentConfig], cases: Iterable[dict[str,
         g["fields"] += r["fields"]
         g["right"] += r["fields"] - len(r["wrong"])
     wrong = [w for r in results for w in r["wrong"].values()]
-    total = sum(r["fields"] for r in results)
     return {
         "cases": len(results),
-        "field_accuracy": round(1 - len(wrong) / total, 4) if total else 0.0,
+        "field_accuracy": round(_field_accuracy(results), 4),
         "layouts": layouts,
         "lost_in": {s: sum(w["step"] == s for w in wrong) for s in ("ingestion", "interpretation")},
         "results": results,
@@ -154,7 +159,11 @@ def main() -> int:
         f"\nDatos {report['field_accuracy']:.0%} (mínimo {MIN_FIELD_ACCURACY:.0%}) | "
         f"Valores falsos {len(invented)} | Tipo o formato sin reconocer {len(broken)}"
     )
-    passed = report["field_accuracy"] >= MIN_FIELD_ACCURACY and not invented and not broken
+    # Los de un Ramo configurable no pueden diluir un fallo de los demás, ni al revés.
+    alone = [
+        _field_accuracy([r for r in report["results"] if is_line(r["kind"]) is own]) for own in (False, True)
+    ]
+    passed = min(report["field_accuracy"], *alone) >= MIN_FIELD_ACCURACY and not invented and not broken
     print("RESULTADO:", "APTO" if passed else "BLOQUEADO")
     return 0 if passed else 1
 

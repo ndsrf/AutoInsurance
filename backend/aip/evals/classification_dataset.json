@@ -389,5 +389,49 @@
     "expected": {
       "label": "OTHER"
     }
+  },
+  {
+    "id": "T40",
+    "title": "Ciber, solicitud con otro título",
+    "company": "compania-a",
+    "pages": [
+      "Cuestionario de ciberriesgo\nEmpresa: Panadería Ficticia SL\nDominio web: panaderia.example\nDoble factor de autenticación: Sí\nCopias de seguridad: diarias"
+    ],
+    "expected": {
+      "label": "CIBER"
+    }
+  },
+  {
+    "id": "T41",
+    "title": "Ciber escrita en un correo",
+    "company": "compania-a",
+    "pages": [
+      "Hola:\nQueremos cubrir a la empresa si nos entran en los sistemas. Tenemos doble factor y copias de seguridad diarias. El dominio web es taller.example. ¿Qué costaría?"
+    ],
+    "expected": {
+      "label": "CIBER"
+    }
+  },
+  {
+    "id": "T42",
+    "title": "Ciber, petición de cobertura en tabla",
+    "company": "compania-a",
+    "pages": [
+      "Petición de cobertura Ciber\nTomador Taller Ficticio SL\nCapital a asegurar 300.000 EUR\nCopias de seguridad semanales\nDominio web taller.example"
+    ],
+    "expected": {
+      "label": "CIBER"
+    }
+  },
+  {
+    "id": "T43",
+    "title": "Siniestro de una póliza de Ciber",
+    "company": "compania-a",
+    "pages": [
+      "Declaración de siniestro\nPóliza POL-2026-1006\nTipo de siniestro: secuestro de datos\nFecha del siniestro: 14/12/2026\nImporte reclamado: 1.900,00 EUR\nLas copias de seguridad estaban al día."
+    ],
+    "expected": {
+      "label": "CLAIM"
+    }
   }
 ]

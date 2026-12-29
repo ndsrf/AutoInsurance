@@ -2,7 +2,7 @@
 
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Table } from "@/components/ui";
 import { when } from "@/lib/format";
-import { useAction, useApi, useSession } from "@/lib/session";
+import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
 
 interface Alert {
   key: string;
@@ -15,7 +15,7 @@ interface Alert {
 }
 
 export default function Page() {
-  const { call } = useSession();
+  const { user, call } = useSession();
   const alerts = useApi<Alert[]>("/alerts", 5000);
   const action = useAction();
   const acknowledge = (key: string) =>
@@ -47,7 +47,7 @@ export default function Page() {
                 <Cell>{a.notifications}</Cell>
                 <Cell className="text-right">
                   {a.status === "OPEN" ? (
-                    <Button disabled={action.busy} onClick={() => acknowledge(a.key)}>
+                    <Button disabled={action.busy || isReadOnly(user)} onClick={() => acknowledge(a.key)}>
                       Vista
                     </Button>
                   ) : (

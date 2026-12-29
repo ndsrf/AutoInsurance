@@ -22,12 +22,15 @@ from ...llm.reading import interpret
 from ...llm.schemas import SPECS
 from ...registry import AGENT_BY_KIND
 from ...rules.reading import confirmation_reason
-from ...security.identity import STAFF, require
+from ...security.access import CASEWORK
+from ...security.identity import require
 from ..common import Db
 from .deps import check_visible, require_case_authority, visible_kinds, workflow_update
 
 router = APIRouter(prefix="/readings", tags=["Lecturas"])
-staff = require(*STAFF)
+caseworker = require(*CASEWORK)
+# Probar un PDF no cambia nada, aunque sea un POST.
+tester = require(*CASEWORK, Role.SUPERUSER)
 DAYS = 30
 MANUAL = "Corregido a mano"
 OPEN = ("PENDING_REVIEW", "WAITING_BROKER")  # admiten correcciones
@@ -77,7 +80,7 @@ async def _recent(s: Db, ident: Identity) -> list[tuple[Case, ReadingReview | No
 
 
 @router.get("")
-async def readings(s: Db, limit: int = 200, ident: Identity = Depends(staff)) -> list[dict[str, Any]]:
+async def readings(s: Db, limit: int = 200, ident: Identity = Depends(caseworker)) -> list[dict[str, Any]]:
     """Primero lo pendiente de revisar que no llevaba un formato conocido."""
     rows = [_view(c, r) for c, r in await _recent(s, ident)]
     rows.sort(key=lambda v: (v["review"] is not None, v["reading"]["format"] == "STANDARD"))
@@ -85,7 +88,7 @@ async def readings(s: Db, limit: int = 200, ident: Identity = Depends(staff)) ->
 
 
 @router.get("/summary")
-async def summary(s: Db, ident: Identity = Depends(staff)) -> list[dict[str, Any]]:
+async def summary(s: Db, ident: Identity = Depends(caseworker)) -> list[dict[str, Any]]:
     """Por bróker, tipo y formato: cuántos llegan, qué cambia y cuánto se acierta en lo revisado."""
     groups: dict[tuple[str, str, str], dict[str, Any]] = {}
     for case, review in await _recent(s, ident):
@@ -124,11 +127,10 @@ class Review(BaseModel):
 
 
 @router.post("/{case_id}/review", status_code=201)
-async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(staff)) -> dict[str, Any]:
+async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
     """Confirma la lectura o señala qué está mal. Si el Expediente espera a una persona, también lo corrige."""
     case = check_visible(await s.get(Case, case_id, with_for_update=True), ident)
-    if Role.GOVERNANCE not in ident.roles:
-        await require_case_authority(s, ident, case)
+    await require_case_authority(s, ident, case)
     ex = (case.data or {}).get("extraction") or {}
     if not ex.get("reading"):
         raise HTTPException(404, "Este expediente no tiene una lectura de PDF que revisar")
@@ -161,7 +163,7 @@ async def preview(
     s: Db,
     file: Annotated[UploadFile, File()],
     kind: Annotated[Kind | None, Form()] = None,
-    ident: Identity = Depends(staff),
+    ident: Identity = Depends(tester),
 ) -> dict[str, Any]:
     """Qué se entendería de un PDF, sin abrir ningún Expediente ni guardar el documento."""
     data = await file.read()

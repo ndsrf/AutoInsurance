@@ -119,6 +119,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** El superusuario lo ve todo, pero el servidor le rechaza cualquier cambio. */
+export const isReadOnly = (user: User) => user.roles.includes("superuser");
+
 export function useSession(): Session {
   const s = useContext(Context);
   if (!s) throw new Error("useSession fuera de SessionProvider");
@@ -127,8 +130,10 @@ export function useSession(): Session {
 
 /** Consulta periódica. Con `path` nulo no pide nada. */
 export function useApi<T>(path: string | null, every = 2500) {
-  const { call } = useSession();
-  const [state, setState] = useState<{ path: string | null; data?: T; error?: string }>({ path });
+  const { call, user } = useSession();
+  // Con el usuario en la clave, al cambiar de persona no queda en pantalla lo que veía la anterior.
+  const key = `${user.username} ${path}`;
+  const [state, setState] = useState<{ key: string; data?: T; error?: string }>({ key });
   const latest = useRef(0);
 
   const reload = useCallback(async () => {
@@ -136,12 +141,12 @@ export function useApi<T>(path: string | null, every = 2500) {
     const ticket = ++latest.current;
     try {
       const data = await call<T>(path);
-      if (ticket === latest.current) setState({ path, data });
+      if (ticket === latest.current) setState({ key, data });
     } catch (e) {
       if (ticket === latest.current)
-        setState((s) => ({ path, data: s.path === path ? s.data : undefined, error: (e as Error).message }));
+        setState((s) => ({ key, data: s.key === key ? s.data : undefined, error: (e as Error).message }));
     }
-  }, [path, call]);
+  }, [path, key, call]);
 
   useEffect(() => {
     reload();
@@ -152,7 +157,7 @@ export function useApi<T>(path: string | null, every = 2500) {
     };
   }, [reload, every]);
 
-  const current = state.path === path;
+  const current = state.key === key;
   return { data: current ? state.data : undefined, error: current ? state.error : undefined, reload };
 }
 

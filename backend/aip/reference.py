@@ -34,6 +34,7 @@ USERS = [
         ["underwriter", "senior_underwriter"],
     ),
     ("nuria.gov", "Nuria Sanz", "Gobierno IA (segunda firma)", ["ai_governance"]),
+    ("super.lectura", "Superusuario", "Lo ve todo, solo lectura", ["superuser"]),
 ]
 
 # Hasta qué importe puede aprobar cada persona en cada área: suma asegurada en suscripción, importe a pagar

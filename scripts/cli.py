@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 from client import (
+    READER,
     ApiError,
     api,
     broker_request,
@@ -40,11 +41,19 @@ ACTIONS = {
     "pedir-informacion": "REQUEST_INFO",
     "derivar-siu": "SEND_TO_SIU",
 }
-REVIEWER = {"UNDERWRITING": "ana.underwriter", "CLAIMS": "laura.claims", "FINANCE": "david.finance1"}
+REVIEWER = {
+    "UNDERWRITING": "ana.underwriter",
+    "CLAIMS": "laura.claims",
+    "FINANCE": "david.finance1",
+}
 # El producto lo cambia suscripción sénior con autorización en el ramo.
 OWNER = {"PROPERTY": "carlos.qa", "LIFE": "lucia.vida"}
 APPROVER = "marta.senior"  # 4 ojos: promociona otra persona
-SCREEN = {"CLAIM": "/operations", "PAYOUT": "/operations?tab=payouts", "PREMIUM": "/operations?tab=premiums"}
+SCREEN = {
+    "CLAIM": "/operations",
+    "PAYOUT": "/operations?tab=payouts",
+    "PREMIUM": "/operations?tab=premiums",
+}
 
 
 class Mismatch(Exception):
@@ -58,7 +67,11 @@ class Mismatch(Exception):
 def evidence(c: dict[str, Any]) -> dict[str, Any]:
     """Lo que una persona vería en el portal, en una estructura estable."""
     d = c["data"]
-    decision, review, extraction = (d.get("decision") or {}, d.get("review"), d.get("extraction") or {})
+    decision, review, extraction = (
+        d.get("decision") or {},
+        d.get("review"),
+        d.get("extraction") or {},
+    )
     payout = payout_of(c["id"]) if c["kind"] == "CLAIM" else None
     return {
         "id": c["id"],
@@ -85,7 +98,10 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "version_producto": (d.get("product") or {}).get("version"),
         "fraude": (d.get("fraud") or {}).get("level"),
         "pago": {"id": payout["id"], "estado": payout["status"]} if payout else None,
-        "firmas": {"requeridas": review["required"], "de": [a["sub"] for a in review["approvals"]]}
+        "firmas": {
+            "requeridas": review["required"],
+            "de": [a["sub"] for a in review["approvals"]],
+        }
         if review
         else None,
         "faltan": missing(c),
@@ -99,7 +115,10 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         else None,
         "respuestas": [r["document"]["filename"] for r in d.get("replies", [])],
         "sin_coincidir": {
-            k: {"teniamos": extraction["fields"][k]["value"], "dice_el_broker": f["value"]}
+            k: {
+                "teniamos": extraction["fields"][k]["value"],
+                "dice_el_broker": f["value"],
+            }
             for k, f in (extraction.get("conflicts") or {}).items()
         },
         "campos": {
@@ -142,11 +161,16 @@ def reviewer(c: dict[str, Any]) -> str:
     if c["assigned_to"]:
         return c["assigned_to"]
     queue = c["queue"] or (c["data"].get("review") or {}).get("queue") or ""
-    default = REVIEWER.get(queue, "ana.underwriter")
+    by_kind = {"CLAIM": "CLAIMS", "PAYOUT": "FINANCE", "PREMIUM": "FINANCE"}.get(c["kind"], "UNDERWRITING")
+    queue = queue or by_kind
+    default = REVIEWER[queue]
     if queue not in ("CLAIMS", "FINANCE"):
         return default
     review = c["data"].get("review") or {}
-    needed, signed = review.get("amount") or 0, {a["sub"] for a in review.get("approvals", [])}
+    needed, signed = (
+        review.get("amount") or 0,
+        {a["sub"] for a in review.get("approvals", [])},
+    )
     limits = {
         m["username"]: m["limits"].get(c["kind"], 0)
         for m in ok(api("admin.arch", "GET", "/team"))["members"]
@@ -157,7 +181,7 @@ def reviewer(c: dict[str, Any]) -> str:
 
 
 def payout_of(claim_id: str) -> dict[str, Any] | None:
-    r = api("admin.arch", "GET", f"/cases/payout-{claim_id}")
+    r = api(READER, "GET", f"/cases/payout-{claim_id}")
     return None if r.status_code == 404 else ok(r)
 
 
@@ -176,7 +200,7 @@ def settle(case_id: str, args: argparse.Namespace) -> dict[str, Any]:
 
 
 def cmd_escenarios(args: argparse.Namespace) -> Any:
-    return ok(api("admin.arch", "GET", "/sim/scenarios"))
+    return ok(api(READER, "GET", "/sim/scenarios"))
 
 
 def cmd_lanzar(args: argparse.Namespace) -> Any:
@@ -184,13 +208,13 @@ def cmd_lanzar(args: argparse.Namespace) -> Any:
 
 
 def cmd_remitentes(args: argparse.Namespace) -> Any:
-    return ok(api("admin.arch", "GET", "/sim/mailbox"))
+    return ok(api(READER, "GET", "/sim/mailbox"))
 
 
 def cmd_correo(args: argparse.Namespace) -> Any:
     subject, body = args.asunto, args.texto
     if args.ejemplo:
-        found = ok(api("admin.arch", "GET", "/sim/mailbox"))["emails"]
+        found = ok(api(READER, "GET", "/sim/mailbox"))["emails"]
         mail = next(e for e in found if e["kind"] == args.ejemplo)
         subject, body = subject or mail["subject"], mail["body"]
     path = Path(args.pdf) if args.pdf else None
@@ -280,7 +304,7 @@ def cmd_leer(args: argparse.Namespace) -> Any:
     form = {"kind": args.tipo} if args.tipo else {}
     r = ok(
         api(
-            "admin.arch",
+            READER,
             "POST",
             "/readings/preview",
             data=form,
@@ -298,16 +322,21 @@ def cmd_leer(args: argparse.Namespace) -> Any:
         "pasos": steps(ex),
         "necesita_persona": r["needs_person"],
         "campos": {
-            k: {"valor": f["value"], "confianza": f["confidence"], "pagina": f["page"], "cita": f["quote"]}
+            k: {
+                "valor": f["value"],
+                "confianza": f["confidence"],
+                "pagina": f["page"],
+                "cita": f["quote"],
+            }
             for k, f in ex["fields"].items()
         },
     }
 
 
 def cmd_lecturas(args: argparse.Namespace) -> Any:
-    rows = ok(api("admin.arch", "GET", "/readings"))
+    rows = ok(api(READER, "GET", "/readings"))
     return {
-        "por_formato": ok(api("admin.arch", "GET", "/readings/summary")),
+        "por_formato": ok(api(READER, "GET", "/readings/summary")),
         "por_revisar": [
             {
                 "id": r["id"],
@@ -322,8 +351,7 @@ def cmd_lecturas(args: argparse.Namespace) -> Any:
 
 
 def cmd_revisar_lectura(args: argparse.Namespace) -> Any:
-    c = case(args.expediente)
-    who = args.como or (reviewer(c) if c["queue"] else "admin.arch")
+    who = args.como or reviewer(case(args.expediente))
     wrong = {name: value for name, _, value in (f.partition("=") for f in args.mal)}
     return ok(api(who, "POST", f"/readings/{args.expediente}/review", json={"wrong": wrong}))
 
@@ -336,12 +364,12 @@ def cmd_versiones(args: argparse.Namespace) -> Any:
             "actual": v["current"],
             "expedientes_abiertos": v["open_cases"],
         }
-        for v in ok(api("admin.arch", "GET", "/workflows/versions"))
+        for v in ok(api(READER, "GET", "/workflows/versions"))
     ]
 
 
 def cmd_cola(args: argparse.Namespace) -> Any:
-    rows = ok(api("admin.arch", "GET", "/cases?status=PENDING_REVIEW&limit=500"))
+    rows = ok(api(READER, "GET", "/cases?status=PENDING_REVIEW&limit=500"))
     return [
         {
             "id": c["id"],
@@ -357,7 +385,11 @@ def cmd_cola(args: argparse.Namespace) -> Any:
 def cmd_decidir(args: argparse.Namespace) -> Any:
     before = case(args.expediente)
     who = args.como or reviewer(before)
-    body = {"justification": args.motivo, "adjusted_premium": args.prima, "fields": args.datos}
+    body = {
+        "justification": args.motivo,
+        "adjusted_premium": args.prima,
+        "fields": args.datos,
+    }
     seen = len(before["audit"])
     ack = ok(decide(who, args.expediente, ACTIONS[args.accion], **body))
     complete = (
@@ -386,7 +418,14 @@ def cmd_equipo(args: argparse.Namespace) -> Any:
     path = f"/team/{args.persona}"
     if args.operacion == "limite":
         body = {"limit": args.importe, "reason": args.motivo}
-        ok(api(args.como or "admin.arch", "PUT", f"{path}/limits/{args.area}", json=body))
+        ok(
+            api(
+                args.como or "admin.arch",
+                "PUT",
+                f"{path}/limits/{args.area}",
+                json=body,
+            )
+        )
     elif args.operacion == "disponible":
         body = {"available": args.valor == "si"}
         ok(api(args.como or args.persona, "PUT", f"{path}/availability", json=body))
@@ -419,7 +458,14 @@ def cmd_corregir(args: argparse.Namespace) -> Any:
     who = args.como or reviewer(before)
     fields = dict(f.split("=", 1) for f in args.campo)
     seen = len(before["audit"])
-    ok(api(who, "POST", f"/cases/{args.expediente}/corrections", json={"fields": fields}))
+    ok(
+        api(
+            who,
+            "POST",
+            f"/cases/{args.expediente}/corrections",
+            json={"fields": fields},
+        )
+    )
 
     def recalculated() -> bool:
         return any(e["event"] == "FIELDS_CORRECTED" for e in case(args.expediente)["audit"][seen:])
@@ -429,18 +475,18 @@ def cmd_corregir(args: argparse.Namespace) -> Any:
 
 
 def cmd_pendiente(args: argparse.Namespace) -> Any:
-    return ok(api("admin.arch", "GET", "/sim/pending"))
+    return ok(api(READER, "GET", "/sim/pending"))
 
 
 def cmd_firmar(args: argparse.Namespace) -> Any:
     action = "REJECT" if args.rechazar else "SIGN"
-    return ok(api("admin.arch", "POST", f"/sim/sign/{args.referencia}", json={"action": action}))
+    return ok(api(READER, "POST", f"/sim/sign/{args.referencia}", json={"action": action}))
 
 
 def cmd_banco(args: argparse.Namespace) -> Any:
     if args.operacion == "perder-respuesta":
-        return ok(api("admin.arch", "POST", "/sim/lose-next-bank-response"))
-    return ok(api("admin.arch", "POST", f"/sim/confirm-transfer/{args.referencia}"))
+        return ok(api(READER, "POST", "/sim/lose-next-bank-response"))
+    return ok(api(READER, "POST", f"/sim/confirm-transfer/{args.referencia}"))
 
 
 def cmd_agente(args: argparse.Namespace) -> Any:
@@ -461,7 +507,7 @@ def cmd_producto(args: argparse.Namespace) -> Any:
         if args.operacion == "evaluar" and not row["evaluation"]["passed"]:
             raise Mismatch(product_view(row))
         return product_view(row)
-    product = next(p for p in ok(api("admin.arch", "GET", "/product")) if p["lob"] == args.ramo)
+    product = next(p for p in ok(api(READER, "GET", "/product")) if p["lob"] == args.ramo)
     if args.operacion == "ver":
         return [product_view(v) for v in product["versions"]]
     terms = next(v for v in product["versions"] if v["status"] == "active")["terms"]
@@ -474,7 +520,14 @@ def cmd_producto(args: argparse.Namespace) -> Any:
     if args.franquicia is not None:
         terms["deductible"] = args.franquicia
     return product_view(
-        ok(api(OWNER[args.ramo], "POST", f"{path}/drafts", json={"terms": terms, "notes": args.motivo}))
+        ok(
+            api(
+                OWNER[args.ramo],
+                "POST",
+                f"{path}/drafts",
+                json={"terms": terms, "notes": args.motivo},
+            )
+        )
     )
 
 
@@ -523,7 +576,7 @@ class Numbers(argparse.Action):
 
 def cmd_verificar(args: argparse.Namespace) -> Any:
     """Lanza escenarios y compara el estado final con el que declara el catálogo."""
-    catalogue = {s["id"]: s for s in ok(api("admin.arch", "GET", "/sim/scenarios"))}
+    catalogue = {s["id"]: s for s in ok(api(READER, "GET", "/sim/scenarios"))}
     wanted = args.escenario or list(catalogue)
     if unknown := set(wanted) - set(catalogue):
         raise ApiError(404, f"Escenarios desconocidos: {', '.join(sorted(unknown))}")
@@ -552,7 +605,7 @@ BASE = {"PROPERTY": "property_auto", "LIFE": "life_auto"}
 
 def cmd_cosechar(args: argparse.Namespace) -> Any:
     """Convierte una discrepancia de QA en un borrador de caso para el Golden Dataset."""
-    found = ok(api("admin.arch", "GET", "/qa/golden-candidates"))
+    found = ok(api(READER, "GET", "/qa/golden-candidates"))
     candidate = next((g for g in found if g["case_id"] == args.expediente), None)
     if candidate is None:
         raise ApiError(404, "Ese expediente no es candidato: márcalo antes como discrepancia en QA")
@@ -578,7 +631,12 @@ def cmd_guardar_caso(args: argparse.Namespace) -> Any:
     known = {s["name"]: read.get(s["name"], {}).get("value") for s in c["field_specs"] if s["critical"]}
     values = {k: _typed(v) for k, v in known.items() if v is not None}
     values |= dict(f.split("=", 1) for f in args.campo)
-    body = {"title": args.titulo, "route": args.decision, "fields": values, "hide": args.ocultar}
+    body = {
+        "title": args.titulo,
+        "route": args.decision,
+        "fields": values,
+        "hide": args.ocultar,
+    }
     path = f"/qa/cases/{args.expediente}/golden"
     if args.visto:
         row = ok(api(OWNER[c["kind"]], "POST", path, json=body | {"seen": args.visto}))
@@ -604,11 +662,14 @@ def _typed(value: Any) -> str:
 
 
 def cmd_casos_guardados(args: argparse.Namespace) -> Any:
-    return ok(api("admin.arch", "GET", "/qa/golden-cases"))
+    return ok(api(READER, "GET", "/qa/golden-cases"))
 
 
 def cmd_retirar_caso(args: argparse.Namespace) -> Any:
-    saved = next((g for g in ok(api("admin.arch", "GET", "/qa/golden-cases")) if g["id"] == args.caso), None)
+    saved = next(
+        (g for g in ok(api("admin.arch", "GET", "/qa/golden-cases")) if g["id"] == args.caso),
+        None,
+    )
     if saved is None:
         raise ApiError(404, "No hay ningún caso guardado con ese número")
     path = f"/qa/golden-cases/{args.caso}/withdraw"
@@ -617,7 +678,9 @@ def cmd_retirar_caso(args: argparse.Namespace) -> Any:
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="./seguros", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+        prog="./seguros",
+        description=__doc__,
+        formatter_class=argparse.RawTextHelpFormatter,
     )
     sub = p.add_subparsers(dest="comando", required=True, metavar="comando")
 
@@ -627,10 +690,18 @@ def parser() -> argparse.ArgumentParser:
         return s
 
     def waits(s: argparse.ArgumentParser) -> None:
-        s.add_argument("--no-esperar", action="store_true", help="no esperar a que el expediente se pare")
+        s.add_argument(
+            "--no-esperar",
+            action="store_true",
+            help="no esperar a que el expediente se pare",
+        )
         s.add_argument("--espera", type=float, default=60, metavar="SEGUNDOS")
 
-    add("escenarios", cmd_escenarios, "Casos preparados y el estado en el que deben acabar")
+    add(
+        "escenarios",
+        cmd_escenarios,
+        "Casos preparados y el estado en el que deben acabar",
+    )
     s = add("lanzar", cmd_lanzar, "Envía un caso preparado por cualquier canal")
     s.add_argument("escenario")
     s.add_argument("--canal", default="EMAIL", choices=["EMAIL", "SFTP", "API_DOC", "API_JSON"])
@@ -650,7 +721,11 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--suplantado", action="store_true", help="el correo no supera DMARC")
     s.add_argument("--message-id", help="repetirlo simula una entrega duplicada")
     waits(s)
-    s = add("responder", cmd_responder, "Contesta como bróker a la petición de un expediente")
+    s = add(
+        "responder",
+        cmd_responder,
+        "Contesta como bróker a la petición de un expediente",
+    )
     s.add_argument("expediente")
     what = s.add_mutually_exclusive_group()
     what.add_argument("--pdf", help="un documento con los datos, o la solicitud entera")
@@ -665,7 +740,11 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--como", metavar="USUARIO", default="admin.arch")
     add("auditoria", cmd_auditoria, "Comprueba que nadie ha cambiado la auditoría")
     s = add("alertas", cmd_alertas, "Lo que necesita atención ahora mismo")
-    s.add_argument("--evaluar", action="store_true", help="medir ahora, sin esperar a la siguiente ronda")
+    s.add_argument(
+        "--evaluar",
+        action="store_true",
+        help="medir ahora, sin esperar a la siguiente ronda",
+    )
     s.add_argument("--visto", metavar="CLAVE", help="marcarla como vista: deja de recordarse")
     s.add_argument("--como", metavar="USUARIO", default="admin.arch")
     s = add(
@@ -674,17 +753,40 @@ def parser() -> argparse.ArgumentParser:
         "Pasos de una póliza o un expediente: automáticos, de personas o de terceros",
     )
     s.add_argument("referencia", metavar="poliza|expediente")
-    s.add_argument("--como", metavar="USUARIO", default="admin.arch", help="cada rol ve solo sus expedientes")
+    s.add_argument(
+        "--como",
+        metavar="USUARIO",
+        default=READER,
+        help="cada rol ve solo sus expedientes",
+    )
     s = add("leer", cmd_leer, "Qué se entiende de un PDF, sin abrir ningún expediente")
     s.add_argument("pdf")
     s.add_argument("--tipo", choices=["PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM"])
-    add("lecturas", cmd_lecturas, "Aciertos por bróker y formato, y lecturas por revisar")
-    s = add("revisar-lectura", cmd_revisar_lectura, "Da por buena una lectura o señala lo mal leído")
+    add(
+        "lecturas",
+        cmd_lecturas,
+        "Aciertos por bróker y formato, y lecturas por revisar",
+    )
+    s = add(
+        "revisar-lectura",
+        cmd_revisar_lectura,
+        "Da por buena una lectura o señala lo mal leído",
+    )
     s.add_argument("expediente")
-    s.add_argument("--mal", nargs="+", default=[], metavar="campo[=valor]", help="sin nada, todo está bien")
+    s.add_argument(
+        "--mal",
+        nargs="+",
+        default=[],
+        metavar="campo[=valor]",
+        help="sin nada, todo está bien",
+    )
     s.add_argument("--como", metavar="USUARIO")
     add("cola", cmd_cola, "Expedientes que esperan a una persona")
-    add("versiones", cmd_versiones, "Versiones de workflow y Expedientes abiertos en cada una")
+    add(
+        "versiones",
+        cmd_versiones,
+        "Versiones de workflow y Expedientes abiertos en cada una",
+    )
     s = add("decidir", cmd_decidir, "Toma la decisión de una persona")
     s.add_argument("expediente")
     s.add_argument("accion", choices=ACTIONS)
@@ -692,18 +794,27 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--motivo", default="")
     s.add_argument("--prima", type=float, help="ajuste de prima en EUR")
     s.add_argument(
-        "--datos", nargs="+", default=[], metavar="CAMPO", help="qué se pide al bróker, con pedir-informacion"
+        "--datos",
+        nargs="+",
+        default=[],
+        metavar="CAMPO",
+        help="qué se pide al bróker, con pedir-informacion",
     )
     s = add("reasignar", cmd_reasignar, "Un sénior pasa un expediente a otra persona")
     s.add_argument("expediente")
     s.add_argument("--a", metavar="USUARIO", help="por defecto, quien tenga menos carga")
     s.add_argument("--motivo", required=True)
     s.add_argument("--como", metavar="USUARIO", default="marta.senior")
-    s = add("equipo", cmd_equipo, "Límite de cada persona por área y, en suscripción, carga y disponibilidad")
+    s = add(
+        "equipo",
+        cmd_equipo,
+        "Límite de cada persona por área y, en suscripción, carga y disponibilidad",
+    )
     teamwork = s.add_subparsers(dest="operacion", metavar="limite|disponible")
     s.set_defaults(persona=None)
     t = teamwork.add_parser(
-        "limite", help="fija hasta qué importe decide en un área; 0 le quita la autorización"
+        "limite",
+        help="fija hasta qué importe decide en un área; 0 le quita la autorización",
     )
     t.add_argument("persona")
     t.add_argument("area", choices=["PROPERTY", "LIFE", "CLAIM", "PAYOUT", "PREMIUM"])
@@ -728,12 +839,19 @@ def parser() -> argparse.ArgumentParser:
     s = add("agente", cmd_agente, "Consulta, pausa o reactiva un agente (Kill Switch)")
     s.add_argument("operacion", choices=["estado", "pausar", "reactivar"])
     s.add_argument("agente", nargs="?")
-    s = add("producto", cmd_producto, "Consulta o cambia tarifas, coberturas y Franquicia de un ramo")
+    s = add(
+        "producto",
+        cmd_producto,
+        "Consulta o cambia tarifas, coberturas y Franquicia de un ramo",
+    )
     s.add_argument("operacion", choices=["ver", "borrador", "evaluar", "promocionar"])
     s.add_argument("ramo", choices=["PROPERTY", "LIFE"])
     s.add_argument("version", nargs="?", help="la que se evalúa o promociona, por ejemplo v2")
     s.add_argument(
-        "--actividad", action=Numbers, metavar="NOMBRE=TASA", help="tasa por mil; se puede repetir"
+        "--actividad",
+        action=Numbers,
+        metavar="NOMBRE=TASA",
+        help="tasa por mil; se puede repetir",
     )
     s.add_argument("--factor", action=Numbers, metavar="NOMBRE=VALOR", help="se puede repetir")
     s.add_argument("--coberturas", metavar="A,B", help="sustituye la lista entera")
@@ -742,22 +860,48 @@ def parser() -> argparse.ArgumentParser:
     s = add("verificar", cmd_verificar, "Lanza escenarios y comprueba en qué estado acaban")
     s.add_argument("escenario", nargs="*")
     s.add_argument("--espera", type=float, default=30, metavar="SEGUNDOS")
-    s = add("cosechar", cmd_cosechar, "Borrador de caso de regresión a partir de una discrepancia de QA")
+    s = add(
+        "cosechar",
+        cmd_cosechar,
+        "Borrador de caso de regresión a partir de una discrepancia de QA",
+    )
     s.add_argument("expediente")
-    s = add("guardar-caso", cmd_guardar_caso, "Guarda un expediente, anonimizado, en el Golden Dataset")
+    s = add(
+        "guardar-caso",
+        cmd_guardar_caso,
+        "Guarda un expediente, anonimizado, en el Golden Dataset",
+    )
     s.add_argument("expediente")
     s.add_argument("--titulo", required=True, help="qué tiene de raro")
-    s.add_argument("--decision", required=True, choices=["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"])
     s.add_argument(
-        "--campo", nargs="+", default=[], metavar="campo=valor", help="valor correcto; vacío, no se comprueba"
+        "--decision",
+        required=True,
+        choices=["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"],
     )
     s.add_argument(
-        "--ocultar", nargs="+", default=[], metavar="TEXTO", help="lo que todavía identifica a alguien"
+        "--campo",
+        nargs="+",
+        default=[],
+        metavar="campo=valor",
+        help="valor correcto; vacío, no se comprueba",
     )
     s.add_argument(
-        "--visto", metavar="HUELLA", help="la que devuelve la vista previa; sin ella no se guarda nada"
+        "--ocultar",
+        nargs="+",
+        default=[],
+        metavar="TEXTO",
+        help="lo que todavía identifica a alguien",
     )
-    add("casos-guardados", cmd_casos_guardados, "Casos guardados desde expedientes en el Golden Dataset")
+    s.add_argument(
+        "--visto",
+        metavar="HUELLA",
+        help="la que devuelve la vista previa; sin ella no se guarda nada",
+    )
+    add(
+        "casos-guardados",
+        cmd_casos_guardados,
+        "Casos guardados desde expedientes en el Golden Dataset",
+    )
     s = add("retirar-caso", cmd_retirar_caso, "Borra un caso guardado")
     s.add_argument("caso", metavar="S1")
     s.add_argument("--motivo", required=True)
@@ -791,7 +935,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except httpx.HTTPError as e:
         hint = "¿Está arrancada la plataforma? Ejecuta make up"
-        print(json.dumps({"error": f"{type(e).__name__}. {hint}"}, ensure_ascii=False), file=sys.stderr)
+        print(
+            json.dumps({"error": f"{type(e).__name__}. {hint}"}, ensure_ascii=False),
+            file=sys.stderr,
+        )
         return 1
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return code

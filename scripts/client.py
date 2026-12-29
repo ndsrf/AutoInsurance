@@ -13,6 +13,8 @@ AUTH = os.environ.get("AUTH_URL", "http://localhost:8001")
 CODEC = os.environ.get("CODEC_URL", "http://localhost:8002")
 PAS = os.environ.get("PAS_URL", "http://localhost:8003")
 TIMEOUT = 60
+# El superusuario ve todos los Expedientes y maneja el simulador, pero no decide nada.
+READER = "super.lectura"
 
 http = httpx.Client(timeout=30, follow_redirects=True)
 tokens: dict[str, str] = {}
@@ -44,15 +46,15 @@ def ok(r: httpx.Response) -> Any:
 
 
 def launch(scenario: str, channel: str = "EMAIL", **kw: Any) -> str:
-    known = {c["id"] for c in ok(api("admin.arch", "GET", "/cases?limit=500"))}
+    known = {c["id"] for c in ok(api(READER, "GET", "/cases?limit=500"))}
     body = {"scenario": scenario, "channel": channel, **kw}
-    result = ok(api("admin.arch", "POST", "/sim/launch", json=body))
+    result = ok(api(READER, "POST", "/sim/launch", json=body))
     if result["case_id"]:
         return result["case_id"]
 
     # Por SFTP el expediente aparece cuando el vigilante recoge el fichero.
     def collected() -> str | None:
-        for c in ok(api("admin.arch", "GET", "/cases?limit=500")):
+        for c in ok(api(READER, "GET", "/cases?limit=500")):
             if c["id"] not in known and (c["document"] or {}).get("filename") == result["filename"]:
                 return c["id"]
         return None
@@ -72,19 +74,19 @@ def send_email(
     form = {"sender": sender, "message_id": message_id, "spf": "pass", "dkim": "pass", "dmarc": dmarc}
     form |= {"subject": subject, "body": body}
     files = {"file": (filename, pdf)} if pdf is not None else None
-    return api("admin.arch", "POST", "/ingest/email", data=form, files=files)
+    return api(READER, "POST", "/ingest/email", data=form, files=files)
 
 
 def broker_request(case_id: str) -> dict[str, Any]:
     """La petición sin contestar de un expediente, con el correo del bróker que debe responder."""
-    found = ok(api("admin.arch", "GET", "/sim/mailbox"))["requests"]
+    found = ok(api(READER, "GET", "/sim/mailbox"))["requests"]
     if mine := next((r for r in found if r["case_id"] == case_id), None):
         return mine
     raise ApiError(404, "Ese expediente no espera al bróker")
 
 
 def complete_application(case_id: str) -> bytes:
-    r = api("admin.arch", "GET", f"/sim/complete/{case_id}.pdf")
+    r = api(READER, "GET", f"/sim/complete/{case_id}.pdf")
     if r.is_error:
         ok(r)
     return r.content
@@ -114,7 +116,7 @@ def poll(fn: Callable[[], Any], what: str, timeout: float = TIMEOUT) -> Any:
 
 
 def case(case_id: str) -> dict[str, Any]:
-    return ok(api("admin.arch", "GET", f"/cases/{case_id}"))
+    return ok(api(READER, "GET", f"/cases/{case_id}"))
 
 
 def wait(case_id: str, *statuses: str, timeout: float = TIMEOUT) -> dict[str, Any]:
@@ -122,7 +124,7 @@ def wait(case_id: str, *statuses: str, timeout: float = TIMEOUT) -> dict[str, An
 
     def reached() -> dict[str, Any] | None:
         nonlocal last
-        r = api("admin.arch", "GET", f"/cases/{case_id}")
+        r = api(READER, "GET", f"/cases/{case_id}")
         if r.status_code == 404:
             return None
         last = ok(r)

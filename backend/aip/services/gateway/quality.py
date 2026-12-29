@@ -10,12 +10,15 @@ from sqlalchemy import func, select
 from ...contracts import Identity, Role
 from ...db import AuditEvent, Case, GoldenCandidate, QaReview, dump
 from ...rules.alerts import OVERRIDE_LIMIT as OVERRIDE_ALERT
+from ...security.access import SCREENS, UW
 from ...security.identity import require
 from ..common import Db
 from .deps import case_view, require_case_authority
 
 router = APIRouter(prefix="/qa", tags=["QA Sampling"])
-viewer = require(Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
+viewer = require(*SCREENS["/qa"])
+# La muestra son Expedientes; los indicadores y los casos anonimizados, no.
+underwriter = require(*UW)
 reviewer = require(Role.SENIOR_UNDERWRITER)
 
 KINDS = ("PROPERTY", "LIFE", "ENDORSEMENT")
@@ -68,7 +71,7 @@ async def kpis(s: Db, kind: str | None = None, _: Identity = Depends(viewer)) ->
 
 
 @router.get("/samples")
-async def samples(s: Db, _: Identity = Depends(viewer)) -> list[dict[str, Any]]:
+async def samples(s: Db, _: Identity = Depends(underwriter)) -> list[dict[str, Any]]:
     rows = await s.execute(
         select(Case, QaReview)
         .outerjoin(QaReview, QaReview.case_id == Case.id)

@@ -5,6 +5,10 @@ export interface User {
   name: string;
   title: string;
   roles: string[];
+  /** Pantallas de su menú, en orden. La primera es la de inicio. */
+  screens: string[];
+  /** Tipos de Expediente que puede abrir. */
+  kinds: Kind[];
 }
 
 export interface Approval {

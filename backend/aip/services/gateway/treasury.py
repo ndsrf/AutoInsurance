@@ -8,14 +8,15 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
 from ... import config
-from ...contracts import Identity, Role
+from ...contracts import Identity
 from ...db import AgentVersion, DailyPayout, KillSwitch
+from ...security.access import OPS
 from ...security.identity import require
 from ..common import Db
 from .deps import http
 
 router = APIRouter(prefix="/finance", tags=["Finanzas"])
-viewer = require(Role.FINANCE, Role.CLAIMS, Role.GOVERNANCE)
+viewer = require(*OPS)
 
 
 @router.get("/summary")

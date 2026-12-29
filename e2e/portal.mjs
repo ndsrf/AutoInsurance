@@ -313,7 +313,7 @@ await step("Historial de una póliza y de su siniestro", async () => {
   await main.getByText("Elena Prat").first().waitFor();
   await main.getByRole("link", { name: /Ver todo el historial de la póliza/ }).click();
   await main.getByRole("heading", { name: "Pólizas" }).waitFor();
-  await as("admin.arch");
+  await as("super.lectura");
   await button(/^Persona \(/).click();
   await main.locator("ol li", { hasText: "Elena Prat" }).first().waitFor();
   await button(/^Todos \(/).click();
@@ -352,9 +352,8 @@ await step("Kill Switch: Property pasa a cola humana al instante", async () => {
   await panel.getByRole("button", { name: "Pausar" }).click();
   await panel.getByText("En pausa").waitFor();
   await shot("07-kill-switch");
-  const id = await launch("Property auto-aprobable");
-  await as("ana.underwriter");
   await as("carlos.qa");
+  const id = await launch("Property auto-aprobable");
   await module("Underwriter Workbench");
   await main.getByRole("tab", { name: /^Equipo/ }).click();
   await item(id).getByText(/Kill Switch/).waitFor();
@@ -423,12 +422,35 @@ await step("Lecturas: un formato distinto se compara con el PDF y se corrige", a
   await module("Gobierno IA");
 });
 
+await step("Cada persona ve solo lo suyo y el superusuario lo ve todo", async () => {
+  const menu = async () => page.getByRole("navigation", { name: "Módulos" }).getByRole("link").allInnerTexts();
+  const names = (await menu()).map((t) => t.replace(/\d+$/, "").trim());
+  if (names.includes("Pólizas") || !names.includes("Gobierno IA")) throw new Error(`Menú de Alex: ${names}`);
+  if (await simulator.count()) throw new Error("Alex ve el simulador");
+  await shot("20-menu-de-alex");
+  await page.goto(`${PORTAL}/policies`);
+  await main.getByText("Alex Molina no tiene acceso a esta pantalla").waitFor();
+  await shot("21-sin-acceso");
+  await as("super.lectura");
+  await main.getByRole("heading", { name: "Pólizas" }).waitFor();
+  if ((await menu()).length !== 9) throw new Error("Al superusuario le faltan pantallas");
+  await module("Underwriter Workbench");
+  await main.getByText(/^Todos/).first().click();
+  await item(issued).click();
+  await main.getByText("Riesgo dentro de apetito y datos verificados").waitFor();
+  await shot("22-superusuario");
+  await module("Gobierno IA");
+  await main.getByText("property-uw-agent").first().waitFor();
+  if (await main.getByRole("button", { name: /Pausar|Nuevo borrador/ }).count()) throw new Error("Puede cambiar agentes");
+});
+
 await step("Temporal UI descifra el historial con la sesión del portal", async () => {
   const temporal = await context.newPage();
   await temporal.goto(`http://localhost:8233/namespaces/uw-property/workflows/${issued}`);
   await temporal.getByText("BRK-NORTE").first().waitFor({ timeout: 20_000 });
   await temporal.screenshot({ path: `${OUT}/08-temporal-descifrado.png` });
   await temporal.close();
+  await as("admin.arch");
 });
 
 await step("Crypto-shredding: el historial queda ilegible", async () => {
@@ -440,6 +462,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 });
 
 await step("Las pantallas caben en un móvil", async () => {
+  await as("super.lectura");
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of ["/underwriting", "/team", "/policies", "/readings", "/qa", "/operations", "/product", "/governance"]) {
     await page.goto(PORTAL + path);

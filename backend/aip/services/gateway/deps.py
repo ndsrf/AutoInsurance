@@ -10,25 +10,15 @@ from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
 from ... import staffing, workflow_versions
-from ...contracts import Identity, Role
+from ...contracts import Identity
 from ...db import Case, dump
 from ...rules import authority
+from ...security.access import kinds_for
 from ...temporal import connect
-
-UW = {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE}
-OPS = {Role.CLAIMS, Role.FINANCE, Role.GOVERNANCE}
-VIEW: dict[str, set[Role]] = {
-    "PROPERTY": UW,
-    "LIFE": UW,
-    "ENDORSEMENT": UW,
-    "CLAIM": OPS,
-    "PAYOUT": OPS,
-    "PREMIUM": OPS,
-}
 
 
 def visible_kinds(ident: Identity) -> list[str]:
-    return [k for k, roles in VIEW.items() if roles & set(ident.roles)]
+    return kinds_for(ident.roles)
 
 
 def check_visible(case: Case | None, ident: Identity) -> Case:

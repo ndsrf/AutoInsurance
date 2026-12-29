@@ -9,7 +9,8 @@ from ... import alerting
 from ...contracts import Identity, Role
 from ...db import Alert, AuditEvent, dump
 from ...rules.alerts import ACKNOWLEDGED, CRITICAL, OPEN, RESOLVED
-from ...security.identity import STAFF, require
+from ...security.access import STAFF
+from ...security.identity import require
 from ..common import Db
 
 router = APIRouter(prefix="/alerts", tags=["Alertas"])

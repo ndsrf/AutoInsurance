@@ -10,7 +10,7 @@ from test_model_support import Database
 
 from aip import config, registry
 from aip.activities import budget, core
-from aip.contracts import Channel, Gap, Identity
+from aip.contracts import Channel, Gap, Identity, Role
 from aip.db import AgentVersion, Broker, Case, KillSwitch
 from aip.documents.reader import pages_text
 from aip.documents.variants import prose, render
@@ -20,7 +20,7 @@ from aip.llm import client
 from aip.llm.reading import read_document
 from aip.llm.schemas import SPECS
 from aip.samples import SCENARIOS
-from aip.services.gateway import governance, ingest
+from aip.services.gateway import governance, ingest, simulator
 
 BY_KIND = {"PROPERTY": "property_auto", "LIFE": "life_auto", "ENDORSEMENT": "endorsement_auto",
            "CLAIM": "claim_normal", "PREMIUM": "premium_confirmed"}  # fmt: skip
@@ -386,6 +386,17 @@ async def test_an_email_that_is_not_a_request_is_rejected(body, reason, mailbox)
     with pytest.raises(HTTPException, match=reason) as e:
         await send(body)
     assert e.value.status_code == 422 and not mailbox
+
+
+@pytest.mark.parametrize(
+    ("role", "kinds"),
+    [(Role.UNDERWRITER, {"PROPERTY", "LIFE", "ENDORSEMENT"}), (Role.CLAIMS, {"CLAIM"})],
+)
+async def test_the_example_emails_are_of_the_kinds_you_can_see(role, kinds):
+    who = Identity(sub="x", name="x", roles=[role])
+    async with Database().session() as s:
+        emails = (await simulator.mailbox(s, who))["emails"]
+    assert {e["kind"] for e in emails} == kinds
 
 
 async def test_an_email_without_a_pdf_passes_the_same_checks(mailbox):

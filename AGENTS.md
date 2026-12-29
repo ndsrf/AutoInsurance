@@ -85,6 +85,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   `./seguros producto`. La `v1` de `backend/aip/products.py` no se edita ([ADR 006](docs/adr/006-registro-de-producto.md)).
 - **Un dato que falta se pide al bróker o lo escribe una persona.** Ninguna regla lo sustituye por un valor supuesto.
   No se pide lo que el documento ya dice: las pistas de cada campo están en `backend/aip/llm/traces.py`.
+- **Una pantalla o una consulta nueva** necesita su fila en `backend/aip/security/access.py`: ahí se decide qué ve cada rol. Las operaciones que
+  cambian algo exigen su rol con `require`, y el superusuario queda fuera.
 - **Un formato de PDF nuevo** se añade a `backend/aip/documents/formats.py` junto a los que hay, con un caso en
   `backend/tests/test_reading.py`. Ante cualquier duda devuelve diferencias, nunca un dato probable.
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en

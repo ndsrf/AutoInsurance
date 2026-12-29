@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, RoleGate, Table, Tabs } from "@/components/ui";
+import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Table, Tabs } from "@/components/ui";
 import { EVENT, ROUTE, STEP, num, pct, show, when } from "@/lib/format";
-import { useAction, useApi, useSession } from "@/lib/session";
+import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
 
 interface Evaluation {
   cases: number;
@@ -141,15 +141,7 @@ const STEPS = [
 
 type Tab = "agents" | "privacy" | "audit";
 
-export default function Page() {
-  return (
-    <RoleGate roles={["ai_governance"]}>
-      <Governance />
-    </RoleGate>
-  );
-}
-
-function Governance() {
+export default function Governance() {
   const [tab, setTab] = useState<Tab>("agents");
   return (
     <div className="space-y-4">
@@ -214,7 +206,8 @@ function Agents() {
 }
 
 function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; reload: () => Promise<void> }) {
-  const { call } = useSession();
+  const { user, call } = useSession();
+  const canEdit = !isReadOnly(user);
   const { busy, run } = useAction();
   const name = useName();
   const [showVersions, setShowVersions] = useState(false);
@@ -245,9 +238,11 @@ function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; rel
             {changed_by ? `Cambiado por ${name(changed_by)}, ${when(changed_at)}` : "Sin cambios desde el arranque"}
           </p>
         </div>
-        <Button variant={engaged ? "primary" : "danger"} disabled={busy} onClick={toggle}>
-          {engaged ? "Reactivar" : "Pausar"}
-        </Button>
+        {canEdit && (
+          <Button variant={engaged ? "primary" : "danger"} disabled={busy} onClick={toggle}>
+            {engaged ? "Reactivar" : "Pausar"}
+          </Button>
+        )}
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line px-4 py-3 text-sm sm:grid-cols-3">
         {[
@@ -270,7 +265,7 @@ function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; rel
         <Button aria-expanded={showVersions} onClick={() => setShowVersions(!showVersions)}>
           {showVersions ? "Ocultar versiones" : `Ver versiones (${agent.versions.length})`}
         </Button>
-        {active && (
+        {canEdit && active && (
           <Button aria-expanded={drafting} onClick={() => setDrafting(!drafting)}>
             {drafting ? "Descartar formulario" : "Nuevo borrador"}
           </Button>
@@ -293,7 +288,7 @@ function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; rel
 }
 
 function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void> }) {
-  const { call } = useSession();
+  const { user, call } = useSession();
   const { busy, run } = useAction();
   const name = useName();
 
@@ -319,7 +314,7 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
         {agent.versions.map((v) => {
           const [label, tone] = VERSION_STATUS[v.status] ?? [v.status, "idle"];
           const e = v.evaluation;
-          const candidate = v.status === "draft" || v.status === "shadow";
+          const candidate = !isReadOnly(user) && (v.status === "draft" || v.status === "shadow");
           return (
             <tr key={v.version}>
               <Cell>
@@ -513,7 +508,7 @@ function DraftForm({ agentId, active, onDone }: { agentId: string; active: Versi
 }
 
 function Privacy() {
-  const { call } = useSession();
+  const { user, call } = useSession();
   const { busy, run } = useAction();
   const name = useName();
   const { data, error, reload } = useApi<Customer[]>("/governance/customers", 5000);
@@ -562,7 +557,11 @@ function Privacy() {
             </div>
             <div className="min-w-0">
               <h3 className="mb-1 font-semibold">Lo que se puede leer con la clave</h3>
-              {proof.readable ? (
+              {proof.readable && !proof.plaintext ? (
+                <p role="status" className="rounded-md bg-canvas p-3">
+                  Legible: la clave existe. Tu rol no puede ver los datos del cliente.
+                </p>
+              ) : proof.readable ? (
                 <pre className="rounded-md bg-canvas p-3 text-xs break-all whitespace-pre-wrap">{proof.plaintext}</pre>
               ) : (
                 <p role="status" className="rounded-md bg-bad-soft p-3 font-semibold text-bad">
@@ -616,7 +615,7 @@ function Privacy() {
                     )}
                   </Cell>
                   <Cell className="min-w-44">
-                    {c.shredded_at ? null : confirming === c.ref && !open ? (
+                    {c.shredded_at || isReadOnly(user) ? null : confirming === c.ref && !open ? (
                       <div className="space-y-1.5">
                         <p className="text-xs text-bad">Esta acción no se puede deshacer.</p>
                         <div className="flex flex-wrap gap-2">

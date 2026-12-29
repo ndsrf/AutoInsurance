@@ -204,7 +204,8 @@ Prueba: `backend/tests/test_steps.py::test_an_email_without_a_pdf_passes_the_sam
 
 ### Requirement: Escribir el correo en el simulador
 
-El Simulador Demo DEBE (SHALL) dejar escribir el asunto y el texto de un correo, con PDF o sin él, y ofrecer un ejemplo por tipo.
+El Simulador Demo DEBE (SHALL) dejar escribir el asunto y el texto de un correo, con PDF o sin él, y ofrecer un ejemplo de cada tipo que ve
+quien lo usa.
 
 #### Scenario: Probar con un texto propio
 
@@ -213,3 +214,11 @@ El Simulador Demo DEBE (SHALL) dejar escribir el asunto y el texto de un correo,
 - **THEN** se abre un Expediente y se ve lo que se ha entendido junto al texto
 
 Prueba: `e2e/portal.mjs`
+
+#### Scenario: Ejemplos según quién mira
+
+- **GIVEN** una suscriptora y una tramitadora de siniestros
+- **WHEN** abren el simulador
+- **THEN** cada una tiene solo ejemplos de los tipos que puede ver
+
+Prueba: `backend/tests/test_steps.py::test_the_example_emails_are_of_the_kinds_you_can_see`

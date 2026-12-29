@@ -6,12 +6,13 @@ from typing import Any
 
 from ..contracts import AgentConfig, Extraction, Route
 from ..db import Case, RuleVersion
-from ..evals.runner import DATASET, MIN_ROUTE_ACCURACY, assess, expected_route, pages_of
+from ..evals.runner import DATASET, MIN_ROUTE_ACCURACY, assess, decides, expected_route, pages_of
+from ..lines import is_line
 from ..llm.client import extract
-from ..registry import AGENT_BY_KIND
-from ..rulebook import SECTION_OF, SECTIONS, Package
+from ..registry import AGENT_BY_KIND, LINE_AGENT, agent_for
+from ..rulebook import SECTION_OF, Package, section_of
 from ..rules import claims, company
-from ..rules.engine import try_example
+from ..rules.engine import try_example, untried
 from ..rules.finance import RULES_ENGINE
 from ..rules.form import fields
 from ..rules.underwriting import risk_values
@@ -30,12 +31,15 @@ async def _documents(
     out = []
     source = json.loads(DATASET.read_text(encoding="utf-8"))
     for case in [*source, *saved]:
-        cfg, kind = agents[AGENT_BY_KIND[case["kind"]]], case["kind"]
-        pages, minimum = pages_of(case), cfg.thresholds["min_confidence"]
+        cfg, kind = agents[agent_for(case["kind"])], case["kind"]
+        if not decides(case, draft):
+            continue
+        pages, minimum = pages_of(case, draft), cfg.thresholds["min_confidence"]
         # Se lee una vez por paquete: cada uno busca sus propios campos.
         before, after = [
             assess(case, (await extract(cfg, kind, pages, specs=fields(kind, p)))[0], minimum, p)
-            for p in (active, draft)
+            # Un ramo que hoy no existe solo se puede leer con el borrador.
+            for p in (active if decides(case, active) else draft, draft)
         ]
         expected = expected_route(case, draft)
         out.append(
@@ -64,8 +68,11 @@ def _application(case: Case, p: Package, minimum: float) -> tuple[str, float | N
 
 def _claim(case: Case, p: Package, minimum: float) -> tuple[str, float | None]:
     ex, policy = Extraction(**case.data["extraction"]), case.data["policy"]
-    cover = claims.coverage(risk_values(ex), policy, company.coverage_types(p))
-    return str(company.decide_claim(ex, policy, cover, case.data["fraud"], p, minimum).route), None
+    cover = claims.coverage(
+        risk_values(ex), policy, company.coverage_types(p, policy.get("lob") or "PROPERTY")
+    )
+    sent = company.papers_of(case.data.get("replies", []))
+    return str(company.decide_claim(ex, policy, cover, case.data["fraud"], p, minimum, sent).route), None
 
 
 def _payout(case: Case, p: Package, _: float) -> tuple[str, float | None]:
@@ -92,10 +99,17 @@ REPLAYS: dict[str, tuple[Replay, tuple[str, ...]]] = {
 }
 
 
-def _replayable(case: Case) -> bool:
-    data = case.data or {}
-    if case.kind not in REPLAYS or not all(data.get(k) for k in REPLAYS[case.kind][1]):
+def _replay_of(kind: str) -> tuple[Replay, tuple[str, ...]] | None:
+    return REPLAYS["PROPERTY"] if is_line(kind) else REPLAYS.get(kind)
+
+
+def _replayable(case: Case, packages: Sequence[Package]) -> bool:
+    data, how = case.data or {}, _replay_of(case.kind)
+    if how is None or not all(data.get(k) is not None for k in how[1]):
         return False
+    lob = (data.get("policy") or {}).get("lob") if case.kind == "CLAIM" else case.kind
+    if lob and is_line(lob) and any(section_of(lob) not in p.sections() for p in packages):
+        return False  # uno de los dos no tiene ese ramo: no hay nada que comparar
     return case.kind != "PREMIUM" or None not in (
         data["reconciliation"].get("expected"),
         data["reconciliation"].get("received"),
@@ -111,10 +125,11 @@ def impact(
     kinds: dict[str, dict[str, Any]] = {}
     changed, skipped = [], 0
     for case in cases:
-        if not _replayable(case):
+        how = _replay_of(case.kind)
+        if how is None or not _replayable(case, (active, draft)):
             skipped += 1
             continue
-        replay, low = REPLAYS[case.kind][0], minimum.get(case.kind, 1.0)
+        replay, low = how[0], minimum.get("RAMOS" if is_line(case.kind) else case.kind, 1.0)
         (before, was), (after, now) = replay(case, active, low), replay(case, draft, low)
         k = kinds.setdefault(
             case.kind,
@@ -148,7 +163,7 @@ async def evaluate(
     saved: Sequence[dict[str, Any]],
     recent: Iterable[Case],
 ) -> dict[str, Any]:
-    own = [try_example(s, draft, c) for s in SECTIONS for c in draft.section(s).pruebas.casos]
+    own = [try_example(s, draft, c) for s in draft.sections() for c in draft.section(s).pruebas.casos]
     documents = await _documents(before, draft, agents, saved)
     accuracy = sum(d["ok"] for d in documents) / len(documents)
     # Los casos guardados no diluyen un fallo en los del código.
@@ -159,23 +174,24 @@ async def evaluate(
     ]
     failed = [c for c in own if not c["ok"]]
     # Unas reglas sin ningún caso no las ha probado nadie.
-    untried = [label for s, label in SECTIONS.items() if not draft.section(s).pruebas.casos]
+    missing = untried(draft)
     minimum = {
         kind: agents[agent].thresholds["min_confidence"]
         for kind, agent in AGENT_BY_KIND.items()
         if kind in SECTION_OF and "min_confidence" in agents[agent].thresholds
     }
+    minimum["RAMOS"] = agents[LINE_AGENT].thresholds["min_confidence"]
     return {
         "compared_with": active.version,
         "digest": draft.digest(),
         "own": own,
-        "untried": untried,
+        "untried": missing,
         "documents": documents,
         "saved": [c["id"] for c in saved],
         "route_accuracy": round(accuracy, 4),
         "unsafe_approvals": unsafe,
         "impact": impact(before, draft, recent, minimum),
-        "passed": not failed and not untried and min(accuracy, alone) >= MIN_ROUTE_ACCURACY and not unsafe,
+        "passed": not failed and not missing and min(accuracy, alone) >= MIN_ROUTE_ACCURACY and not unsafe,
     }
 
 

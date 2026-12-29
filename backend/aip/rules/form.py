@@ -7,8 +7,9 @@ dato, deja de pedirse.
 from dataclasses import replace
 from typing import Any
 
-from ..llm.schemas import SPECS, FieldSpec
-from ..rulebook import SECTION_OF, OwnField, Package
+from ..lines import is_line
+from ..llm.schemas import FieldSpec, specs_of
+from ..rulebook import OwnField, Package, section_of
 from . import engine
 
 # Sin esto no hay contrato, diga lo que diga la tarifa.
@@ -16,6 +17,7 @@ ALWAYS = {
     "PROPERTY": {"tomador", "nif", "direccion", "suma_asegurada"},
     "LIFE": {"tomador", "nif", "capital"},
 }
+ALWAYS_IN_A_LINE = {"tomador", "nif", "suma_asegurada"}
 TYPE = {"texto": "text", "numero": "number", "dinero": "money", "si_no": "bool", "opcion": "option"}
 
 
@@ -27,11 +29,11 @@ def _spec(f: OwnField) -> FieldSpec:
 
 def fields(kind: str, package: Package | None, values: dict[str, Any] | None = None) -> tuple[FieldSpec, ...]:
     """Con `values`, lo que no se aplica a ese riesgo deja de ser imprescindible. Sin paquete, los de siempre."""
-    if package is None or kind not in ALWAYS:
-        return tuple(SPECS.get(kind, []))
-    section = SECTION_OF[kind]
-    used = engine.used_fields(section, package) | ALWAYS[kind]
-    specs = [replace(s, critical=s.name in used) for s in SPECS[kind]]
+    if package is None or not (kind in ALWAYS or is_line(kind)):
+        return tuple(specs_of(kind))
+    section = section_of(kind)
+    used = engine.used_fields(section, package) | ALWAYS.get(kind, ALWAYS_IN_A_LINE)
+    specs = [replace(s, critical=s.name in used) for s in specs_of(kind)]
     specs += [_spec(f) for f in package.own_fields(section)]
     if values is not None:
         out = engine.own_data(section, package, values).not_applicable

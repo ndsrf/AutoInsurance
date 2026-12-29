@@ -10,7 +10,6 @@ from sqlalchemy import or_, select
 from ... import config
 from ...contracts import Channel, DocType, Kind, Sorting
 from ...db import AuditEvent, Case, Mail, Session
-from ...llm.schemas import SPECS
 from ...llm.traces import mentioned
 from ...reference import is_nif
 from ...rules.matching import Candidate, awaited
@@ -24,7 +23,7 @@ class Attachment(NamedTuple):
     data: bytes
     pages: int
     type: DocType | None = None
-    kind: Kind | None = None  # el trámite al que parece pertenecer
+    kind: str | None = None  # el trámite al que parece pertenecer
     part: int | None = None  # número de solicitud propuesta, si el envío trae varias
     sorting: Sorting | None = None
 
@@ -83,7 +82,7 @@ async def candidates(broker_id: str, pages: Sequence[str]) -> list[Candidate]:
                 Case.broker_id == broker_id,
                 Case.closed_at.is_(None),
                 Case.seeded.is_(False),
-                Case.kind.in_(list(SPECS)),
+                Case.kind != Kind.PAYOUT,
                 or_(*same),
             )
             .order_by(Case.created_at)
@@ -106,7 +105,7 @@ async def candidates(broker_id: str, pages: Sequence[str]) -> list[Candidate]:
 async def keep(
     *,
     broker_id: str,
-    kind: Kind | None,
+    kind: str | None,
     reason: str,
     found: list[Candidate],
     text: str,

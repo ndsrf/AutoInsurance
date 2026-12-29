@@ -4,10 +4,10 @@ La IA puede dejar un documento en manos de una persona, pero no quitárselo por 
 no lleva datos son los únicos tipos que pueden seguir sin que nadie los mire, y piden más.
 """
 
-from ..contracts import DocType, Kind, SortedBy, Sorting, TypeProposal
+from ..contracts import DocType, SortedBy, Sorting, TypeProposal
 
 UNSEEN = (DocType.INVOICE, DocType.NO_DATA)
-Sorted = tuple[DocType, Kind | None, Sorting]
+Sorted = tuple[DocType, str | None, Sorting]
 
 
 def accepted(p: TypeProposal, min_confidence: float) -> bool:
@@ -30,9 +30,7 @@ def _doubt(p: TypeProposal, words: DocType, min_confidence: float, orders: bool)
     return None
 
 
-def settle(
-    p: TypeProposal, words: tuple[DocType, Kind | None], min_confidence: float, orders: bool
-) -> Sorted:
+def settle(p: TypeProposal, words: tuple[DocType, str | None], min_confidence: float, orders: bool) -> Sorted:
     """`words` es lo que dicen las palabras del documento y `orders`, si intenta dar instrucciones."""
     doubt = _doubt(p, words[0], min_confidence, orders)
     sorting = Sorting(
@@ -49,7 +47,7 @@ def settle(
     return p.type, p.kind, sorting
 
 
-def fall_back(words: tuple[DocType, Kind | None], why: str) -> Sorted:
+def fall_back(words: tuple[DocType, str | None], why: str) -> Sorted:
     """Sin IA. Lo que no sea un Formato conocido ya lo confirma una persona; el resto tampoco sigue solo."""
     type_, kind = words
     doubt = "Sin la IA, una persona tiene que confirmar qué es" if type_ in UNSEEN else None

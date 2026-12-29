@@ -19,7 +19,8 @@ from ..documents.classify import classify
 from ..documents.generator import mail_pdf
 from ..documents.reader import Page, read_pages
 from ..llm.reading import interpret
-from .runner import MIN_FIELD_ACCURACY, agent_config
+from ..rules.form import fields
+from .runner import MIN_FIELD_ACCURACY, agent_config, company_package
 
 FOLDER = Path(__file__).with_name("reading_dataset")
 AT_ONCE = 6  # llamadas simultáneas al proveedor
@@ -30,7 +31,7 @@ def dataset(agent_id: str | None = None) -> list[dict[str, Any]]:
     cases = json.loads((FOLDER / "cases.json").read_text(encoding="utf-8"))
     if agent_id in (None, registry.INGESTION):
         return cases
-    return [c for c in cases if registry.AGENT_BY_KIND[c["kind"]] == agent_id]
+    return [c for c in cases if registry.agent_for(c["kind"]) == agent_id]
 
 
 @lru_cache(maxsize=64)
@@ -66,10 +67,13 @@ def _judge(name: str, expected: Any, ex: Extraction) -> dict[str, Any] | None:
 
 async def run_case(case: dict[str, Any], cfg: AgentConfig) -> dict[str, Any]:
     pages = list(await asyncio.to_thread(pages_of, case["file"]))
-    ex, _ = await interpret(cfg, case["kind"], pages)
+    package = company_package(case["company"]) if "company" in case else None
+    ex, _ = await interpret(
+        cfg, case["kind"], pages, specs=fields(case["kind"], package) if package else None
+    )
     assert ex.reading
     found = {name: _judge(name, value, ex) for name, value in case["expected"].items()}
-    kind = classify([p.text for p in pages])
+    kind = classify([p.text for p in pages], package.ramos if package else ())
     return {
         "id": case["id"],
         "title": case["title"],
@@ -89,7 +93,7 @@ async def run_reading(configs: dict[str, AgentConfig], cases: Iterable[dict[str,
 
     async def one(case: dict[str, Any]) -> dict[str, Any]:
         async with limit:
-            return await run_case(case, configs[registry.AGENT_BY_KIND[case["kind"]]])
+            return await run_case(case, configs[registry.agent_for(case["kind"])])
 
     results = await asyncio.gather(*(one(c) for c in cases))
     layouts: dict[str, dict[str, int]] = {}

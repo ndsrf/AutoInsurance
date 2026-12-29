@@ -16,7 +16,7 @@ from ..contracts import AgentConfig, DocType
 from ..documents.classify import classify_document
 from ..llm.classify import label_of, propose
 from ..rules.sorting import accepted
-from .runner import MIN_FIELD_ACCURACY, agent_config
+from .runner import MIN_FIELD_ACCURACY, agent_config, company_package
 
 DATASET = Path(__file__).with_name("classification_dataset.json")
 AT_ONCE = 6  # llamadas simultáneas al proveedor
@@ -29,7 +29,8 @@ def dataset() -> list[dict[str, Any]]:
 
 
 async def run_case(case: dict[str, Any], cfg: AgentConfig) -> dict[str, Any]:
-    p = await propose(cfg, case["pages"])
+    ramos = company_package(case["company"]).ramos if "company" in case else ()
+    p = await propose(cfg, case["pages"], ramos=ramos)
     got = label_of(p.type, p.kind) if accepted(p, cfg.thresholds["min_confidence"]) else UNSORTED
     expected = case["expected"]["label"]
     return {

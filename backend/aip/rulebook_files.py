@@ -12,7 +12,10 @@ from pydantic import ValidationError
 from .rulebook import BASES, SECTIONS, Condition, Package, problems
 
 HEADER = "paquete.yaml"
-MAX_FILES, MAX_BYTES = 40, 400_000
+MAX_FILES, MAX_BYTES = 250, 1_000_000
+# Un Ramo configurable: `ramos/ciber/ramo.yaml` y los mismos ficheros que una sección con tarifa.
+LINE = re.compile(r"ramos/([a-z][a-z0-9]{2,19})/(.+)")
+CARD = "ramo.yaml"
 
 
 class InvalidPackage(ValueError):
@@ -56,6 +59,14 @@ def _expected() -> list[str]:
         if s in BASES:
             out += [f"{s}/prima.yaml", f"{s}/campos.yaml"]
     return out
+
+
+def _line_files(name: str) -> dict[str, bool]:
+    """Ficheros de un Ramo y si son imprescindibles."""
+    parts = ["condiciones", "criterios", "casos"]
+    out = {CARD: True, "prima.yaml": True, "campos.yaml": False}
+    out |= {f"{p}.yaml": True for p in parts} | {f"siniestros/{p}.yaml": True for p in parts}
+    return {f"ramos/{name}/{f}": needed for f, needed in out.items()}
 
 
 FILES = _expected()
@@ -119,29 +130,57 @@ def load(name: str, text: str) -> Any:
         raise InvalidPackage([f"{name}{line}: {getattr(e, 'problem', None) or 'no es YAML válido'}"]) from e
 
 
+def _section(read: dict[str, Any], folder: str, priced: bool) -> dict[str, Any]:
+    out = {
+        "condiciones": read[f"{folder}/condiciones.yaml"] or {},
+        "criterios": read[f"{folder}/criterios.yaml"] or [],
+        "pruebas": read[f"{folder}/casos.yaml"] or {},
+    }
+    if priced:
+        out |= {
+            "prima": read[f"{folder}/prima.yaml"] or {},
+            "campos": read.get(f"{folder}/campos.yaml") or [],
+        }
+    return out
+
+
+def _card(raw: Any, name: str) -> dict[str, Any]:
+    """El id es el nombre de la carpeta: escrito dos veces podría no coincidir."""
+    card = raw if isinstance(raw, dict) else {}
+    if clash := set(card) & {"id", "condiciones", "criterios", "pruebas", "prima", "campos", "siniestros"}:
+        raise InvalidPackage([f"ramos/{name}/{CARD}: {', '.join(sorted(clash))} no va en este fichero"])
+    return {"id": name, **card}
+
+
 def parse(files: dict[str, str]) -> Package:
     if len(files) > MAX_FILES or sum(len(t.encode()) for t in files.values()) > MAX_BYTES:
         raise InvalidPackage(["El paquete es demasiado grande"])
-    found: list[str] = [f"Fichero desconocido: {n}" for n in sorted(set(files) - set(FILES))]
-    found += [f"Falta el fichero {n}" for n in FILES if n not in files and n not in OPTIONAL]
+    names = list(dict.fromkeys(m[1] for n in sorted(files) if (m := LINE.fullmatch(n))))
+    needed = {n: n not in OPTIONAL for n in FILES}
+    for name in names:
+        needed |= _line_files(name)
+    found: list[str] = [f"Fichero desconocido: {n}" for n in sorted(set(files) - set(needed))]
+    found += [f"Falta el fichero {n}" for n, must in needed.items() if must and n not in files]
     if found:
         raise InvalidPackage(found)
     read: dict[str, Any] = {}
     for name, text in files.items():
         read[name] = load(name, text)
     header = read[HEADER] if isinstance(read[HEADER], dict) else {}
-    if clash := set(header) & set(SECTIONS):
+    if clash := set(header) & {*SECTIONS, "ramos"}:
         raise InvalidPackage([f"{HEADER}: {', '.join(sorted(clash))} va en su carpeta"])
     content: dict[str, Any] = dict(header)
     for s in SECTIONS:
-        content[s] = {
-            "condiciones": read[f"{s}/condiciones.yaml"] or {},
-            "criterios": read[f"{s}/criterios.yaml"] or [],
-            "pruebas": read[f"{s}/casos.yaml"] or {},
-        }
-        if s in BASES:
-            content[s]["prima"] = read[f"{s}/prima.yaml"] or {}
-            content[s]["campos"] = read.get(f"{s}/campos.yaml") or []
+        content[s] = _section(read, s, priced=s in BASES)
+    if names:
+        content["ramos"] = [
+            {
+                **_card(read[f"ramos/{name}/{CARD}"], name),
+                **_section(read, f"ramos/{name}", priced=True),
+                "siniestros": _section(read, f"ramos/{name}/siniestros", priced=False),
+            }
+            for name in names
+        ]
     return check(content)
 
 
@@ -182,26 +221,42 @@ def _step(s: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _dump_section(section: dict[str, Any], folder: str) -> dict[str, str]:
+    terms = section["condiciones"]
+    if "cobertura_por_tipo" in terms:
+        terms["cobertura_por_tipo"] = {m["tipo"]: m["cobertura"] for m in terms["cobertura_por_tipo"]}
+    if "sublimites" in terms:
+        terms["sublimites"] = {x["cobertura"]: x["hasta"] for x in terms["sublimites"]}
+    if "tipos" in terms:
+        terms["tipos"] = [{k: v for k, v in t.items() if v} for t in terms["tipos"]]
+    cases = section["pruebas"]
+    for c in cases["casos"]:
+        c["esperado"] = {k: v for k, v in c["esperado"].items() if v is not None}
+    out = {
+        f"{folder}/condiciones.yaml": _text(terms),
+        f"{folder}/criterios.yaml": _text([_rule(r) for r in section["criterios"]]),
+        f"{folder}/casos.yaml": _text({k: v for k, v in cases.items() if v} or {"casos": []}),
+    }
+    if "prima" in section:
+        price = section["prima"]
+        price["pasos"] = [_step(x) for x in price["pasos"]]
+        out[f"{folder}/prima.yaml"] = _text(price)
+        out[f"{folder}/campos.yaml"] = _text([_rule(f) for f in section["campos"]])
+    return out
+
+
 def dump(p: Package) -> dict[str, str]:
     """Los ficheros del paquete. `parse(dump(p)) == p`."""
     raw = p.model_dump()
     out = {HEADER: _text({k: raw[k] for k in ("formato", "compania", "nombre")})}
     for s in SECTIONS:
-        section = raw[s]
-        terms = section["condiciones"]
-        if s == "siniestros":
-            terms["cobertura_por_tipo"] = {m["tipo"]: m["cobertura"] for m in terms["cobertura_por_tipo"]}
-        out[f"{s}/condiciones.yaml"] = _text(terms)
-        out[f"{s}/criterios.yaml"] = _text([_rule(r) for r in section["criterios"]])
-        cases = section["pruebas"]
-        for c in cases["casos"]:
-            c["esperado"] = {k: v for k, v in c["esperado"].items() if v is not None}
-        out[f"{s}/casos.yaml"] = _text({k: v for k, v in cases.items() if v} or {"casos": []})
-        if s in BASES:
-            price = section["prima"]
-            price["pasos"] = [_step(x) for x in price["pasos"]]
-            out[f"{s}/prima.yaml"] = _text(price)
-            out[f"{s}/campos.yaml"] = _text([_rule(f) for f in section["campos"]])
+        out |= _dump_section(raw[s], s)
+    for line in raw.get("ramos", []):
+        folder = f"ramos/{line['id']}"
+        card = {k: line[k] for k in ("nombre", "descripcion", "titulos", "palabras")}
+        card["consultas"] = {u["consulta"]: u["con"] for u in line["consultas"]}
+        out[f"{folder}/{CARD}"] = _text({k: v for k, v in card.items() if v})
+        out |= _dump_section(line, folder) | _dump_section(line["siniestros"], f"{folder}/siniestros")
     return out
 
 

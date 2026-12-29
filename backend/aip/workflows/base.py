@@ -40,9 +40,9 @@ with workflow.unsafe.imports_passed_through():
         RulesConfig,
     )
     from ..llm.client import from_structured
-    from ..llm.schemas import SPECS, FieldSpec, read_value
-    from ..registry import AGENT_BY_KIND
-    from ..rulebook import SECTION_OF
+    from ..llm.schemas import FieldSpec, is_read, read_value
+    from ..registry import agent_for
+    from ..rulebook import section_of
     from ..rules import authority, envelope, requests
     from ..rules.finance import FourEyesViolation, assert_signatures, check_second_pair_of_eyes
     from ..rules.form import fields as fields_of
@@ -95,8 +95,8 @@ def agent_responsible(cfg: AgentConfig) -> dict[str, Any]:
     }
 
 
-def rules_responsible(rules: RulesConfig, kind: str) -> dict[str, Any]:
-    owner = rules.responsibles.get(SECTION_OF[kind])
+def rules_responsible(rules: RulesConfig, section: str) -> dict[str, Any]:
+    owner = rules.responsibles.get(section)
     return {
         "rules": f"reglas de {rules.package.nombre}",
         "version": rules.version,
@@ -194,10 +194,14 @@ class CaseWorkflow:
         """Área e importe que debe cubrir la autorización de quien decide."""
         raise NotImplementedError
 
+    def rules_section(self) -> str:
+        """Sección del paquete que decide este Expediente."""
+        return section_of(self.kind)
+
     def responsibles(self) -> list[dict[str, Any]]:
         """Versiones que deciden sin intervención, con la persona que responde de cada una."""
         assert self.cfg
-        rules = [rules_responsible(self.rules, self.kind)] if self.rules else []
+        rules = [rules_responsible(self.rules, self.rules_section())] if self.rules else []
         return [agent_responsible(self.cfg), *rules]
 
     def blocker(self) -> str | None:
@@ -225,7 +229,7 @@ class CaseWorkflow:
                 SA_CHANNEL.value_set(channel),
             ]
         )
-        self.cfg = await run(core_acts.load_agent_config, AGENT_BY_KIND[kind], queue=config.TQ_INGESTION)
+        self.cfg = await run(core_acts.load_agent_config, agent_for(kind), queue=config.TQ_INGESTION)
         if self.version >= 10:
             wanted = [rules_version] if rules_version else []
             self.rules = await run(core_acts.load_rules, *wanted, queue=config.TQ_INGESTION)
@@ -468,7 +472,7 @@ class CaseWorkflow:
             "approvals": [a.model_dump(mode="json") for a in self.approvals],
             "blocker": self.blocker(),
         }
-        if self.version >= 5 and self.kind in SPECS:
+        if self.version >= 5 and is_read(self.kind):
             view["queue"] = self.review_queue
             view["gaps"] = requests.gaps(self.ex, self.needed())
         if self.version >= 7:
@@ -722,7 +726,7 @@ class CaseWorkflow:
 
     @broker_reply.validator
     def _check_reply(self, reply: BrokerReply) -> None:
-        if self.version < 5 or self.kind not in SPECS:
+        if self.version < 5 or not is_read(self.kind):
             raise ValueError("Este Expediente no admite respuestas por correo: corrige los datos a mano")
         if not self._reviewing or self._deciding:
             raise ValueError("El Expediente no espera ninguna respuesta")
@@ -733,7 +737,7 @@ class CaseWorkflow:
     async def submit_decision(self, req: ReviewRequest) -> ReviewAck:
         who = current_identity.get()
         held = await self._authorize(lambda: self._check_decision(req), req.action == Action.APPROVE)
-        if req.action == Action.REQUEST_INFO and self.version >= 5 and self.kind in SPECS:
+        if req.action == Action.REQUEST_INFO and self.version >= 5 and is_read(self.kind):
             self._asking = True
             await self._request(req.fields, req.justification, automatic=False)
             self._asking = False
@@ -826,7 +830,7 @@ class CaseWorkflow:
 
     @correct_fields.validator
     def _check_corrections(self, corrections: dict[str, str]) -> None:
-        if not self._reviewing or self._deciding or self.kind not in SPECS:
+        if not self._reviewing or self._deciding or not is_read(self.kind):
             raise ValueError("El expediente no admite correcciones")
         if not set(self.review_roles) & set(current_identity.get().roles):
             raise ValueError("Tu rol no permite corregir este expediente")

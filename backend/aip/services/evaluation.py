@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from ..reference import CNAES, INSPECTIONS, REGISTERED, find_site, site_key
+from ..reference import CNAES, DOMAINS, INSPECTIONS, REGISTERED, find_site, site_key
 from .common import make_app
 
 app = make_app("Mock APIs de Evaluación", "Geolocalización, catastro, siniestralidad y actuarial.")
@@ -68,6 +68,12 @@ def cnae(code: str) -> dict[str, Any]:
     }
 
 
+def exposure(name: str) -> dict[str, Any]:
+    """Lo que se ve de una empresa desde fuera. Sin entrar en ningún sistema."""
+    found = DOMAINS.get(name.lower().removeprefix("https://").removeprefix("www.").strip("/ "))
+    return {"found": True, **found} if found else {"found": False}
+
+
 def inspection(address: str) -> dict[str, Any]:
     found = INSPECTIONS.get(site_key(address) or "")
     return {"found": True, **found} if found else {"found": False}
@@ -91,6 +97,11 @@ async def get_cnae(code: str) -> dict[str, Any]:
 @app.get("/inspection", tags=["Investigación"])
 async def get_inspection(address: str) -> dict[str, Any]:
     return inspection(address)
+
+
+@app.get("/domain", tags=["Ramos configurables"])
+async def get_domain(domain: str) -> dict[str, Any]:
+    return exposure(domain)
 
 
 @app.get("/geo", tags=["Property"])

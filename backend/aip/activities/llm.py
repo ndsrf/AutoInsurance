@@ -5,7 +5,7 @@ from dataclasses import asdict
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from ..contracts import AgentConfig, DocumentRef, Extraction, Kind, LookupChoice, LookupStep
+from ..contracts import AgentConfig, DocumentRef, Extraction, LookupChoice, LookupStep
 from ..db import LlmCall, RuleVersion, Session
 from ..llm import research
 from ..llm.client import Attempt, Tracer
@@ -48,7 +48,7 @@ def _tracer(workflow_id: str, document_sha256: str | None) -> Tracer:
 
 @activity.defn
 async def extract_document(
-    kind: Kind, doc: DocumentRef, cfg: AgentConfig, rules_version: str | None = None
+    kind: str, doc: DocumentRef, cfg: AgentConfig, rules_version: str | None = None
 ) -> Extraction:
     """`rules_version`: la que dice qué campos lleva la solicitud. Sin ella, los de siempre."""
     await check_kill_switch(cfg.agent_id)
@@ -73,7 +73,7 @@ async def extract_document(
 
 @activity.defn
 async def choose_lookup(
-    kind: Kind, about: dict[str, str], steps: list[LookupStep], cfg: AgentConfig, on_behalf: str
+    kind: str, about: dict[str, str], steps: list[LookupStep], cfg: AgentConfig, on_behalf: str
 ) -> LookupChoice:
     """La siguiente Consulta que propone el modelo. `on_behalf` es el agente del ramo: su pausa también cuenta."""
     await check_kill_switch(on_behalf)

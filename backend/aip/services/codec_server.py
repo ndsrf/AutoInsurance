@@ -39,6 +39,7 @@ app.add_middleware(
 NAMESPACE_ROLES: dict[str, set[Role]] = {
     config.NS_PROPERTY: {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER},
     config.NS_LIFE: {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER},
+    config.NS_LINES: {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER},
     config.NS_CLAIMS: {Role.CLAIMS},
     config.NS_FINANCE: {Role.FINANCE},
 }

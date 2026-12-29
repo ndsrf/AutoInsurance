@@ -12,8 +12,8 @@ from itertools import zip_longest
 from typing import Any
 
 from ..contracts import DocType
-from ..documents.classify import HINTS, TITLES, classify_document
-from .schemas import HEDGES, SPECS, FieldSpec, read_value
+from ..documents.classify import Known, classify_document, hints_of, titles_of
+from .schemas import HEDGES, FieldSpec, read_value, specs_of
 
 Specs = Sequence[FieldSpec] | None
 
@@ -229,17 +229,17 @@ OTHER_TITLES = {
 }
 
 
-def sort(kind: str, pages: list[str]) -> dict[str, Any]:
+def sort(kind: str, pages: list[str], ramos: Sequence[Known] = ()) -> dict[str, Any]:
     """La Clasificación: primero otros títulos y después las mismas palabras que la reserva."""
     lines = [line.strip() for page in pages[:1] for line in page.splitlines() if line.strip()]
     for line in lines[:4]:
         for label, titles in OTHER_TITLES.items():
             if len(line) < 90 and re.match(rf"(?:asunto: )?(?:{titles})", line, re.IGNORECASE):
                 return _sorted(label, 0.95, line, "Lo dice su título")
-    type_, application = classify_document(pages)
+    type_, application = classify_document(pages, ramos=ramos)
     text = " ".join(" ".join(pages).split()).lower()
-    titled = any(re.search(title, text[:600]) for _, title in TITLES)
-    subjects = sum(sum(h in text for h in hints) >= 2 for hints in HINTS.values())
+    titled = any(re.search(title, text[:600]) for _, title in titles_of(ramos))
+    subjects = sum(sum(h in text for h in hints) >= 2 for hints in hints_of(ramos).values())
     if type_ == DocType.OTHER or (application and not titled and subjects > 1):
         return _sorted("UNKNOWN", 0.3, "", "No hay nada que diga qué es")
     return _sorted(application or type_, 0.95, lines[0], "Lo dicen su título o su contenido")
@@ -255,7 +255,7 @@ def _one_per_line(pages: list[str], names: str) -> list[str]:
 
 
 def _of(kind: str, specs: Specs) -> Sequence[FieldSpec]:
-    return SPECS[kind] if specs is None else specs
+    return specs_of(kind) if specs is None else specs
 
 
 def _all_names(kind: str, specs: Specs) -> str:

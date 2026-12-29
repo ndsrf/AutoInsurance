@@ -19,7 +19,7 @@ from ...registry import CLASSIFICATION
 from ...rules.sorting import Sorted, fall_back, settle
 from ...security.crypto import key_id_for
 from ...storage import store_trace
-from .deps import forms_now
+from .deps import forms_now, rules_now
 
 AT_ONCE = asyncio.Semaphore(8)  # llamadas simultáneas de todos los envíos
 UNAVAILABLE = {
@@ -75,10 +75,10 @@ class Calls:
 async def sort(pages: list[Page], sha256: str, calls: Calls) -> Sorted:
     texts = [p.text for p in pages]
     async with Session() as s:
-        forms = await forms_now(s)
+        forms, ramos = await forms_now(s), (await rules_now(s)).ramos
     if kind := known_kind(pages, forms):
         return DocType.APPLICATION, kind, Sorting(by=SortedBy.CODE, why="Formato conocido")
-    words = classify_document(texts, any(p.unread for p in pages))
+    words = classify_document(texts, any(p.unread for p in pages), ramos)
     if nothing_to_read(texts):
         return *words, Sorting(by=SortedBy.CODE, why="No tiene texto que se pueda leer")
     cfg = await load_agent_config(CLASSIFICATION)
@@ -87,7 +87,7 @@ async def sort(pages: list[Page], sha256: str, calls: Calls) -> Sorted:
     async with AT_ONCE:
         try:
             async with asyncio.timeout(limit):
-                proposal = await propose(cfg, texts, reservation(cfg, None), trace)
+                proposal = await propose(cfg, texts, reservation(cfg, None), trace, ramos)
         except TimeoutError:
             await trace(
                 Attempt(

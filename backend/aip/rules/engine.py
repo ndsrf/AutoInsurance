@@ -10,7 +10,19 @@ from typing import Any
 
 from ..contracts import Rating
 from ..money import euros
-from ..rulebook import BASES, PLACEHOLDER, Condition, Example, Fact, Package, Price, Rule, Step
+from ..rulebook import (
+    PLACEHOLDER,
+    Condition,
+    Example,
+    Fact,
+    Package,
+    Price,
+    Rule,
+    Step,
+    is_claims,
+    is_cover,
+    line_of,
+)
 
 COMPARE = {
     "<": lambda a, b: a < b,
@@ -188,6 +200,12 @@ LIMITED = {
 }
 
 
+def _limited(section: str) -> tuple[str, str]:
+    if section in LIMITED:
+        return LIMITED[section]
+    return LIMITED["siniestros" if is_claims(section) else "property"]
+
+
 def _over(section: str, package: Package, data: Data) -> list[str]:
     terms = package.section(section).condiciones
     if section == "primas":
@@ -195,7 +213,7 @@ def _over(section: str, package: Package, data: Data) -> list[str]:
         if data.values["diferencia"] <= terms.tolerancia:
             return []
         return [f"Descuadre de {euros(off, signed=True)} respecto a la prima del PAS"]
-    name, text = LIMITED[section]
+    name, text = _limited(section)
     value = data.values.get(name)
     if value is not None and float(value) > terms.automatico_hasta:
         return [text.format(euros(terms.automatico_hasta, 0))]
@@ -205,7 +223,7 @@ def _over(section: str, package: Package, data: Data) -> list[str]:
 def judge(section: str, package: Package, data: Data, complete: bool = True) -> Verdict:
     """Aplica una sección del paquete. Sin todos los datos (`complete`) no hay precio."""
     out, rules, facts = Verdict(), package.section(section), package.facts(section)
-    if section in BASES:
+    if is_cover(section):
         if complete:
             out.rating, out.unknown = price(rules.prima, facts, data)
             data = replace(data, values={**data.values, "prima": out.rating.premium})
@@ -225,7 +243,8 @@ def judge(section: str, package: Package, data: Data, complete: bool = True) -> 
 
 def priced_fields(section: str, package: Package) -> set[str]:
     """Campos del documento sin los que no hay prima."""
-    names = {BASES[section], *(s.dato for s in package.section(section).prima.pasos if s.dato)}
+    price = package.section(section).prima
+    names = {price.base, *(s.dato for s in price.pasos if s.dato)}
     facts = package.facts(section)
     return {source for n in names for source in facts[n].sources}
 
@@ -236,7 +255,7 @@ def used_fields(section: str, package: Package) -> set[str]:
     names = {c.dato for r in package.section(section).criterios for c in r.conditions()}
     names |= {c.dato for f in package.own_fields(section) for c in f.solo_si}
     used = {source for n in names for source in facts[n].sources}
-    return used | (priced_fields(section, package) if section in BASES else set())
+    return used | (priced_fields(section, package) if is_cover(section) else set())
 
 
 def own_data(
@@ -296,14 +315,14 @@ def try_example(section: str, package: Package, case: Example) -> dict[str, Any]
     for n in own.not_applicable | own.surcharged:
         values.pop(n, None)
         absent.pop(n, None)
-    steps = package.section(section).prima.pasos if section in BASES else []
+    steps = package.section(section).prima.pasos if is_cover(section) else []
     wanted = [f.id for f in package.own_fields(section) if f.si_falta == "pedir"]
     missing = [
         facts[s.dato].label
         for s in steps
         if s.dato in absent and (s.si_no_consta is None or s.dato in wanted)
     ]
-    data = Data(values, absent if section in BASES else {}, {}, own.not_applicable, own.surcharged)
+    data = Data(values, absent if is_cover(section) else {}, {}, own.not_applicable, own.surcharged)
     verdict = judge(section, package, data, complete=not missing)
     verdict.unknown += [m for m in (f"No consta: {x}" for x in missing) if m not in verdict.unknown]
     premium = verdict.rating.premium if verdict.rating else None
@@ -318,9 +337,26 @@ def try_example(section: str, package: Package, case: Example) -> dict[str, Any]
         "got": verdict.outcome(),
         "premium_expected": case.esperado.prima,
         "premium": premium,
+        "fired": [f.rule.id for f in verdict.fired],
         "reasons": [f.reason for f in verdict.of("rechazar") + verdict.of("siu")] + verdict.reviews(),
         "ok": ok,
     }
+
+
+def untried(package: Package) -> list[str]:
+    """Lo que ningún caso prueba: una sección entera o, en un Ramo configurable, también cada criterio."""
+    out = []
+    for name, label in package.sections().items():
+        section = package.section(name)
+        if not section.pruebas.casos:
+            out.append(label)
+        elif line_of(name):
+            tried = [try_example(name, package, c) for c in section.pruebas.casos]
+            if not any(t["got"] == "aprobar" for t in tried):
+                out.append(f"{label}: ningún caso acaba aprobado")
+            fired = {rule for t in tried for rule in t["fired"]}
+            out += [f"{label}: criterio «{r.id}»" for r in section.criterios if r.id not in fired]
+    return out
 
 
 def declares_history(text: Any) -> bool:

@@ -32,6 +32,7 @@ class Scenario:
     build: Callable[[random.Random], dict[str, Any]]
     layout: str = "standard"  # ver documents/variants.py
     extras: tuple[str, ...] = ()  # otros documentos del mismo envío, ver documents/generator.py
+    line: str | None = None  # el Ramo configurable que hace falta
 
 
 def _policy(pid: str) -> dict[str, Any]:

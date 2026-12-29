@@ -3,6 +3,7 @@
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
+from .. import lines
 from ..contracts import Action, Approval, Authority, Role
 from ..money import euros
 from ..products import LABELS
@@ -29,12 +30,21 @@ class Candidate:
 
 
 def role_for(area: str | None) -> Role:
-    return ROLE_OF[area] if area else Role.UNDERWRITER
+    """Los Ramos configurables son de suscripción, como Property y Life."""
+    return ROLE_OF.get(area or "", Role.UNDERWRITER)
+
+
+def area_label(area: str) -> str:
+    return AREAS.get(area) or lines.label(area)
 
 
 def in_area(limits: dict[str, float], area: str | None) -> float:
     """Límite en el área. Sin ramo todavía (póliza sin localizar), el mayor que tenga en suscripción."""
-    return limits.get(area, 0) if area else max(limits.get(lob, 0) for lob in LOBS)
+    return (
+        limits.get(area, 0)
+        if area
+        else max((v for a, v in limits.items() if role_for(a) == Role.UNDERWRITER), default=0)
+    )
 
 
 def _eur(amount: float) -> str:
@@ -44,7 +54,7 @@ def _eur(amount: float) -> str:
 
 def denial(who: Authority, area: str | None, amount: float | None = None) -> str | None:
     """Por qué esta persona no puede actuar. Con `amount`, además tiene que caber en su límite."""
-    where = AREAS[area] if area else "ningún ramo"
+    where = area_label(area) if area else "ningún ramo"
     if who.limit <= 0:
         return f"{who.name} no tiene autorización en {where}"
     if amount is not None and amount > who.limit:

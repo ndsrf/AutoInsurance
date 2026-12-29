@@ -12,7 +12,7 @@ from ... import config, workflow_versions
 from ...contracts import Action, ChangeRules, DocumentRef, Identity, ReassignRequest, ReviewAck, ReviewRequest
 from ...db import AuditEvent, Case, LlmCall, Notification, dump
 from ...documents.reader import InvalidDocument, render_page
-from ...security.access import CASEWORK, STAFF, UW, VIEW
+from ...security.access import CASEWORK, STAFF, UW, viewers
 from ...security.crypto import KeyDestroyed
 from ...security.identity import Role, require
 from ...storage import load_document, load_sealed
@@ -23,7 +23,7 @@ from .deps import (
     fields_of,
     http,
     require_case_authority,
-    visible_kinds,
+    visible,
     workflow_update,
 )
 
@@ -47,8 +47,9 @@ async def list_cases(
     ident: Identity = Depends(caseworker),
 ) -> list[dict[str, Any]]:
     """`kind` admite varios valores separados por comas."""
-    kinds = [k for k in visible_kinds(ident) if kind is None or k in kind.split(",")]
-    q = select(Case).where(Case.kind.in_(kinds))
+    q = select(Case).where(visible(ident))
+    if kind:
+        q = q.where(Case.kind.in_(kind.split(",")))
     if queue:
         # Cola priorizada: primero lo que antes vence y, a igualdad, la prima mayor.
         q = q.where(Case.queue == queue).order_by(Case.sla_due_at, Case.premium.desc().nulls_last())
@@ -186,7 +187,7 @@ async def change_rules(
         raise HTTPException(404, "Expediente inexistente")
     if Role.GOVERNANCE not in ident.roles:
         await require_case_authority(s, ident, check_visible(case, ident))
-    elif VIEW[case.kind] == UW:
+    elif viewers(case.kind) == UW:
         raise HTTPException(403, "Las reglas de este Expediente las cambia suscripción sénior")
     version = await workflow_update(case, "change_rules", body, str)
     return {"id": case_id, "rules_version": version}

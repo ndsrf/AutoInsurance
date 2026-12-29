@@ -27,12 +27,12 @@ from .redaction import Redactor, injection_flags
 from .schemas import (
     LOCATE_SCHEMA,
     OUTPUT_SCHEMA,
-    SPECS,
     FieldSpec,
     expected,
     is_blank,
     normalize,
     read_value,
+    specs_of,
 )
 
 MAX_OUTPUT_TOKENS = 8000
@@ -99,7 +99,7 @@ def _wanted(specs: Sequence[FieldSpec]) -> str:
 def build_prompt(
     cfg: AgentConfig, kind: str, pages: list[str], specs: Sequence[FieldSpec] | None = None
 ) -> tuple[str, str]:
-    wanted = _wanted(SPECS[kind] if specs is None else specs)
+    wanted = _wanted(specs_of(kind) if specs is None else specs)
     system = f"{cfg.prompt_template}\n\nCampos a extraer:\n{wanted}"
     return system, build_document(pages)
 
@@ -320,7 +320,7 @@ async def extract(
 
     `reserve` recibe la estimación de tokens antes de cada llamada y puede vetarla.
     """
-    own, specs = specs is not None, SPECS[kind] if specs is None else specs
+    own, specs = specs is not None, specs_of(kind) if specs is None else specs
     redactor = Redactor()
     safe = redactor.redact_pages(pages)
     answers: list[tuple[AgentConfig, RawAnswer]] = []
@@ -418,7 +418,7 @@ def verify(
 def from_structured(kind: str, data: dict[str, Any], specs: Sequence[FieldSpec] | None = None) -> Extraction:
     """API propietaria: sin IA. Los tipos se validan con el mismo contrato."""
     fields = {}
-    for spec in SPECS[kind] if specs is None else specs:
+    for spec in specs_of(kind) if specs is None else specs:
         v = data.get(spec.name)
         if v is None:
             fields[spec.name] = Evidence(note="No informado", gap=Gap.ABSENT)

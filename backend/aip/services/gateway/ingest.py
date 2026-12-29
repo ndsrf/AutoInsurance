@@ -22,6 +22,7 @@ from ...contracts import (
     DocumentRef,
     Identity,
     Kind,
+    KindCode,
     PremiumInput,
     Role,
     Sorting,
@@ -40,7 +41,8 @@ from ...documents.reader import (
     inspect,
     read_pages,
 )
-from ...llm.schemas import SPECS
+from ...lines import is_line
+from ...llm.schemas import specs_of
 from ...llm.traces import mentioned
 from ...rules.envelope import Paper, Part, named, split
 from ...rules.matching import Candidate, Place, Verdict, place
@@ -49,7 +51,7 @@ from ...security.access import CASEWORK
 from ...security.identity import require
 from ...storage import store_document
 from ...temporal import connect
-from .deps import fields_now, workflow_update
+from .deps import accepts, fields_now, workflow_update
 from .placement import Attachment, broker_reference, candidates, keep, nifs
 from .sorting import Calls, sort
 
@@ -69,6 +71,8 @@ WORKFLOW = {
     Kind.CLAIM: ("ClaimsProcessingWorkflow", config.NS_CLAIMS),
     Kind.PREMIUM: ("PremiumReconciliationWorkflow", config.NS_FINANCE),
 }
+# El de cualquier Ramo configurable.
+LINE_WORKFLOW = ("LineUnderwritingWorkflow", config.NS_LINES)
 
 # Un envío con clave retiene una conexión y necesita otra para abrir el expediente. Sin este
 # límite, muchos envíos a la vez agotan el pool y se esperan unos a otros.
@@ -104,18 +108,21 @@ async def _broker(broker_id: str) -> Broker:
     return b
 
 
-async def _namespace(kind: Kind, text: str) -> str:
-    """Un suplemento de Life se procesa en el namespace de Life."""
+async def _namespace(kind: str, text: str) -> str:
+    """Un suplemento se procesa en el namespace del ramo de su póliza."""
     if kind == Kind.ENDORSEMENT and (m := re.search(r"POL-\d{4}-\d+", text)):
         async with Session() as s:
-            if await s.scalar(select(Policy.lob).where(Policy.id == m.group())) == "LIFE":
-                return config.NS_LIFE
-    return WORKFLOW[kind][1]
+            lob = await s.scalar(select(Policy.lob).where(Policy.id == m.group()))
+        if lob == Kind.LIFE:
+            return config.NS_LIFE
+        if lob and is_line(lob):
+            return config.NS_LINES
+    return WORKFLOW.get(kind, LINE_WORKFLOW)[1]
 
 
 async def _start(
     *,
-    kind: Kind,
+    kind: str,
     channel: Channel,
     broker_id: str,
     text: str,
@@ -131,7 +138,7 @@ async def _start(
         seq = CaseSequence()
         s.add(seq)
         await s.commit()
-    case_id = f"{PREFIX[kind]}-{date.today().year}-{seq.id}"
+    case_id = f"{PREFIX.get(kind, 'SOL')}-{date.today().year}-{seq.id}"
     refs = [await _store(case_id, d) for d in documents]
     ref = refs[0] if refs else None
     if calls:
@@ -164,8 +171,15 @@ async def _start(
         sla_seconds=sla_seconds,
     )
     client = await connect(namespace)
-    await client.start_workflow(WORKFLOW[kind][0], inp, id=case_id, task_queue=config.TQ_WORKFLOWS)
+    await client.start_workflow(
+        WORKFLOW.get(kind, LINE_WORKFLOW)[0], inp, id=case_id, task_queue=config.TQ_WORKFLOWS
+    )
     return {"case_id": case_id, "kind": kind, "namespace": namespace, "status": "RECEIVED"}
+
+
+async def _accepted(kind: str | None) -> bool:
+    async with Session() as s:
+        return await accepts(s, kind)
 
 
 def written(text: str) -> str:
@@ -209,7 +223,7 @@ async def submit(
     channel: Channel,
     broker_id: str,
     files: Sequence[Upload] = (),
-    kind: Kind | None = None,
+    kind: str | None = None,
     structured: dict[str, Any] | None = None,
     force_qa: bool = False,
     sla_seconds: int | None = None,
@@ -246,14 +260,14 @@ async def submit(
     apart = len(envelope.parts) > 1 or bool(foreign)
     documents = envelope.files
     if case:
-        kind = Kind(case.kind)
+        kind = case.kind
         if message and not apart:
             documents = [_letter(f"{MAIL_TITLE} sobre {case.id}", message), *documents]
         if not documents:
             raise HTTPException(422, "La respuesta está vacía: escribe los datos o adjunta un PDF")
     elif files and not apart:
         kind = kind or envelope.kind
-        if kind not in SPECS:
+        if not await _accepted(kind):
             raise HTTPException(422, "No se reconoce el tipo de documento. Indícalo al enviarlo por la API")
 
     async def execute() -> dict[str, Any]:
@@ -352,11 +366,11 @@ class Envelope:
     text: str
 
     @property
-    def kinds(self) -> list[Kind]:
+    def kinds(self) -> list[str]:
         return [p.kind for p in self.parts if p.kind]
 
     @property
-    def kind(self) -> Kind | None:
+    def kind(self) -> str | None:
         return self.parts[0].kind if self.parts else None
 
 
@@ -448,7 +462,7 @@ async def join_mail(
 
 
 async def open_mail(
-    kind: Kind,
+    kind: str,
     broker_id: str,
     text: str,
     files: list[Attachment],
@@ -595,7 +609,7 @@ def clean_reference(text: str | None) -> str | None:
 async def documents(
     file: Annotated[list[UploadFile], File()],
     broker_id: Annotated[str | None, Form()] = None,
-    kind: Annotated[Kind | None, Form()] = None,
+    kind: Annotated[KindCode | None, Form()] = None,
     force_qa: Annotated[bool, Form()] = False,
     reference: Annotated[str | None, Form()] = None,
     broker_reference: BrokerReference = None,
@@ -735,7 +749,7 @@ async def _model(kind: str) -> type[BaseModel]:
     """Con los campos que pide hoy la Compañía. Los suyos son opcionales: si hacen falta, los pide el Expediente."""
     async with Session() as s:
         specs = await fields_now(s, kind)
-    shared = {s.name for s in SPECS[kind]}
+    shared = {s.name for s in specs_of(kind)}
     types = {s.name: Literal[s.options] if s.options else PY[s.type] for s in specs}
     fields: dict[str, Any] = {
         s.name: (types[s.name], ...) if s.critical and s.name in shared else (types[s.name] | None, None)
@@ -745,7 +759,7 @@ async def _model(kind: str) -> type[BaseModel]:
 
 
 class Submission(BaseModel):
-    kind: Kind
+    kind: KindCode
     broker_id: str | None = None
     data: dict[str, Any]
     force_qa: bool = False
@@ -754,7 +768,7 @@ class Submission(BaseModel):
 
 
 async def validate_structured(kind: str, data: dict[str, Any]) -> dict[str, Any]:
-    if kind not in SPECS:
+    if not await _accepted(kind):
         raise HTTPException(422, f"Tipo no admitido: {kind}")
     try:
         return (await _model(kind)).model_validate(data).model_dump(mode="json")
@@ -764,9 +778,9 @@ async def validate_structured(kind: str, data: dict[str, Any]) -> dict[str, Any]
 
 
 @router.get("/schemas/{kind}")
-async def schema(kind: Kind) -> dict[str, Any]:
+async def schema(kind: KindCode) -> dict[str, Any]:
     """JSON Schema que valida cada tipo de envío estructurado."""
-    if kind not in SPECS:
+    if not await _accepted(kind):
         raise HTTPException(404, "Tipo no admitido")
     return (await _model(kind)).model_json_schema()
 

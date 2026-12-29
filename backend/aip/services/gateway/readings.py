@@ -14,24 +14,25 @@ from temporalio.exceptions import ApplicationError
 
 from ...activities.budget import reservation
 from ...activities.core import load_agent_config
-from ...contracts import Identity, Kind, Role
+from ...contracts import Identity, KindCode, Role
 from ...db import AuditEvent, Case, ReadingReview, dump
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError
 from ...llm.reading import interpret
-from ...llm.schemas import SPECS, FieldSpec
-from ...registry import AGENT_BY_KIND
+from ...llm.schemas import FieldSpec
+from ...registry import agent_for
 from ...rules.reading import confirmation_reason
 from ...security.access import CASEWORK
 from ...security.identity import require
 from ..common import Db
 from .deps import (
+    accepts,
     check_visible,
     counter,
     fields_now,
     fields_of,
     require_case_authority,
-    visible_kinds,
+    visible,
     workflow_update,
 )
 from .sorting import Calls, sort
@@ -78,7 +79,7 @@ async def _recent(s: Db, ident: Identity) -> list[tuple[Case, ReadingReview | No
         select(Case, ReadingReview)
         .outerjoin(ReadingReview, ReadingReview.case_id == Case.id)
         .where(
-            Case.kind.in_(visible_kinds(ident)),
+            visible(ident),
             Case.created_at >= since,
             Case.data["extraction"]["reading"]["format"].astext.is_not(None),
         )
@@ -171,7 +172,7 @@ async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(ca
 async def preview(
     s: Db,
     file: Annotated[UploadFile, File()],
-    kind: Annotated[Kind | None, Form()] = None,
+    kind: Annotated[KindCode | None, Form()] = None,
     ident: Identity = Depends(tester),
 ) -> dict[str, Any]:
     """Qué se entendería de un PDF, sin abrir ningún Expediente ni guardar el documento."""
@@ -185,10 +186,10 @@ async def preview(
     sorting = None
     if kind is None:
         _, kind, sorting = await sort(pages, digest, Calls(f"preview:{ident.sub}"))
-    if kind not in SPECS:
+    if kind is None or not await accepts(s, kind):
         why = f" {sorting.doubt}." if sorting and sorting.doubt else ""
         raise HTTPException(422, f"No se reconoce el tipo de documento.{why} Indícalo")
-    cfg = await load_agent_config(AGENT_BY_KIND[kind])
+    cfg = await load_agent_config(agent_for(kind))
 
     count = counter(s, f"preview:{ident.sub}", digest)
     specs = await fields_now(s, kind)

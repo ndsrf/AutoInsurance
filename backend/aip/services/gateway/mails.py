@@ -10,10 +10,10 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...contracts import Channel, Identity, Kind
+from ...contracts import Channel, Identity, KindCode
 from ...db import AuditEvent, Case, Mail, Session, dump
 from ...documents.reader import MAX_DOCUMENTS
-from ...llm.schemas import SPECS
+from ...llm.schemas import is_read
 from ...rules.matching import awaited
 from ...rules.requests import labels
 from ...security.access import CASEWORK
@@ -21,7 +21,7 @@ from ...security.crypto import KeyDestroyed
 from ...security.identity import require
 from ...storage import delete_sealed, load_sealed
 from ..common import Db
-from .deps import check_visible, visible_kinds
+from .deps import accepts, check_visible, opens
 from .ingest import KEYED, join_mail, open_mail
 from .placement import Attachment, mail_key
 
@@ -39,12 +39,12 @@ def _visible(mail: Mail, cases: dict[str, Case], ident: Identity) -> bool:
     """Lo ve quien puede abrir alguno de sus posibles Expedientes. Si no hay ninguna pista, todos."""
     kinds = {cases[i].kind for i in mail.candidates if i in cases} | set(mail.kinds or [])
     kinds |= {mail.kind} if mail.kind else set()
-    return bool(visible_kinds(ident)) and (not kinds or bool(kinds & set(visible_kinds(ident))))
+    return not kinds or any(opens(ident, k) for k in kinds)
 
 
 def _view(mail: Mail, cases: dict[str, Case], ident: Identity) -> dict[str, Any]:
     found = [cases[i] for i in mail.candidates if i in cases]
-    seen = [c for c in found if c.kind in visible_kinds(ident)]
+    seen = [c for c in found if opens(ident, c.kind)]
     return dump(mail, "candidates", "content_uri", "content_sha256") | {
         "id": mail_key(mail.id),
         "candidates": [
@@ -102,7 +102,7 @@ def _placed(mail: Mail) -> dict[int, str]:
 
 def _may_open(file: Attachment, ident: Identity) -> bool:
     """El cuestionario médico de una solicitud de Life no lo ve quien solo tramita el siniestro que la acompaña."""
-    return file.kind is None or file.kind in visible_kinds(ident)
+    return file.kind is None or opens(ident, file.kind)
 
 
 @router.get("/{mail_id}")
@@ -145,7 +145,7 @@ class Assign(BaseModel):
 
 
 class Open(BaseModel):
-    kind: Kind
+    kind: KindCode
 
 
 class SplitPart(BaseModel):
@@ -153,7 +153,7 @@ class SplitPart(BaseModel):
 
     files: list[int]
     case_id: str | None = None
-    kind: Kind | None = None
+    kind: KindCode | None = None
 
     @model_validator(mode="after")
     def _one_target(self) -> "SplitPart":
@@ -214,12 +214,15 @@ async def _distribute(
     parts: list[SplitPart] | None = None,
     *,
     case_id: str | None = None,
-    kind: Kind | None = None,
+    kind: KindCode | None = None,
 ) -> list[dict[str, Any]]:
     """Con `case_id` o `kind`, todo lo que queda va junto."""
     for opened in [kind] if parts is None else [p.kind for p in parts]:
-        if opened and (opened not in SPECS or opened not in visible_kinds(ident)):
+        if opened and not (is_read(opened) and opens(ident, opened)):
             raise HTTPException(403, "Tu rol no puede abrir ese tipo de expediente")
+        async with Session() as s:
+            if opened and not await accepts(s, opened):
+                raise HTTPException(422, f"La Compañía no tiene el ramo {opened.capitalize()}")
     results = []
     async with KEYED, Session() as s:
         mail = await _pending(s, mail_id, ident)

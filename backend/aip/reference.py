@@ -105,6 +105,15 @@ SITES = {
 }  # fmt: skip
 
 
+# Lo que ve el análisis externo de cada dominio ficticio.
+DOMAINS = {
+    "alameda-distribuciones.example": {"exposed_services": 0, "mail_protected": True, "leaks": 0},
+    "ferreteria-ebro.example": {"exposed_services": 1, "mail_protected": True, "leaks": 0},
+    "textil-moncayo.example": {"exposed_services": 7, "mail_protected": False, "leaks": 3},
+    "asesoria-prado.example": {"exposed_services": 0, "mail_protected": True, "leaks": 1},
+}
+
+
 def iban(bank: str, branch: str, account: str) -> str:
     """IBAN español con dígitos de control válidos."""
     bban = f"{bank}{branch}{_ccc_digit(bank + branch)}{_ccc_digit(account)}{account}"

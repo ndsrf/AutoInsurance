@@ -50,6 +50,8 @@ def coverage(
     needed = next((c for k, c in (types or COVERAGE_BY_TYPE).items() if k in kind), None)
     covered = needed in policy["terms"].get("coberturas", []) if needed else None
     limit = float(policy["terms"].get("suma_asegurada") or policy["terms"].get("capital") or 0)
+    # Solo los llevan las pólizas de un Ramo configurable.
+    limit = min(limit, float((policy["terms"].get("sublimites") or {}).get(needed, limit)))
     amount = float(claim.get("importe") or 0)
     payable = round(max(min(amount, limit) - float(policy["deductible"]), 0), 2)
     return {

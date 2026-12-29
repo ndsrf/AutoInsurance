@@ -8,8 +8,6 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from ..contracts import Kind
-
 
 class Place(StrEnum):
     JOIN = "JOIN"
@@ -46,7 +44,7 @@ def awaited(status: str, data: dict[str, Any]) -> list[str]:
 
 
 def place(
-    found: list[Candidate], *, kind: Kind | None, complete: bool, pdf: bool, identified: bool
+    found: list[Candidate], *, kind: str | None, complete: bool, pdf: bool, identified: bool
 ) -> Verdict:
     """`kind`: lo que parece pedir el correo. `complete`: trae la solicitud entera, no un dato suelto."""
     if kind and complete:

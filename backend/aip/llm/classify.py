@@ -1,8 +1,12 @@
 """La Clasificación: el modelo dice qué es un documento, de una lista cerrada. No lo reparte ni decide (ADR 013)."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import replace
+from functools import partial
 
+from .. import lines
 from ..contracts import AgentConfig, DocType, Kind, StepUse, TypeProposal
+from ..documents.classify import Known
 from ..documents.reader import contains_quote
 from . import mock
 from .client import Step, Tracer, ask_model, build_document
@@ -12,7 +16,7 @@ from .schemas import TYPE_SCHEMA
 SORT = Step(TYPE_SCHEMA, mock.sort, span="llm.classify")
 UNKNOWN = "UNKNOWN"
 # Lo que puede contestar el modelo: qué significa, y el tipo y el trámite que le corresponden.
-LABELS: dict[str, tuple[str, DocType, Kind | None]] = {
+LABELS: dict[str, tuple[str, DocType, str | None]] = {
     "PROPERTY": ("Solicitud de seguro de un edificio, local o nave", DocType.APPLICATION, Kind.PROPERTY),
     "LIFE": ("Solicitud de seguro de vida", DocType.APPLICATION, Kind.LIFE),
     "ENDORSEMENT": ("Petición de cambiar una póliza vigente", DocType.APPLICATION, Kind.ENDORSEMENT),
@@ -29,12 +33,23 @@ MAX_PAGES, MAX_PAGE_TEXT = 4, 3_000
 MAX_WHY = 200  # acaba en el Expediente
 
 
-def label_of(type_: DocType | None, kind: Kind | None) -> str:
+def labels(ramos: Sequence[Known] = ()) -> dict[str, tuple[str, DocType, str | None]]:
+    """La lista cerrada de esta Compañía: la del producto y sus Ramos configurables."""
+    own = {
+        lines.kind(x.id): (f"Solicitud de seguro. {x.descripcion}", DocType.APPLICATION, lines.kind(x.id))
+        for x in ramos
+    }
+    return own | LABELS
+
+
+def label_of(type_: DocType | None, kind: str | None) -> str:
+    if type_ == DocType.APPLICATION and kind and lines.is_line(kind):
+        return kind
     return next((name for name, (_, t, k) in LABELS.items() if (t, k) == (type_, kind)), UNKNOWN)
 
 
-def build_prompt(cfg: AgentConfig, pages: list[str]) -> tuple[str, str]:
-    kinds = "\n".join(f"- {name}: {use}" for name, (use, *_) in LABELS.items())
+def build_prompt(cfg: AgentConfig, pages: list[str], ramos: Sequence[Known] = ()) -> tuple[str, str]:
+    kinds = "\n".join(f"- {name}: {use}" for name, (use, *_) in labels(ramos).items())
     return f"{cfg.prompt_template}\n\nTipos:\n{kinds}\n- {UNKNOWN}: No está claro", build_document(pages)
 
 
@@ -43,12 +58,14 @@ async def propose(
     pages: list[str],
     reserve: Callable[[int], Awaitable[None]] | None = None,
     trace: Tracer | None = None,
+    ramos: Sequence[Known] = (),
 ) -> TypeProposal:
     redactor = Redactor()
     safe = [p[:MAX_PAGE_TEXT] for p in redactor.redact_pages(pages)[:MAX_PAGES]]
-    raw = await ask_model(cfg, SORT, "DOCUMENT", build_prompt(cfg, safe), safe, reserve, trace)
+    step = replace(SORT, mock=partial(SORT.mock, ramos=ramos)) if ramos else SORT
+    raw = await ask_model(cfg, step, "DOCUMENT", build_prompt(cfg, safe, ramos), safe, reserve, trace)
     p = raw.payload
-    _, type_, kind = LABELS.get(p["type"].strip().upper(), ("", None, None))
+    _, type_, kind = labels(ramos).get(p["type"].strip().upper(), ("", None, None))
     page = p["page"]
     return TypeProposal(
         type=type_,

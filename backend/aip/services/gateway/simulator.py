@@ -11,15 +11,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import config
-from ...contracts import Channel, Identity, Kind
+from ...contracts import Channel, Identity
 from ...db import Case, Endorsement, IncomingTransfer, Policy
 from ...documents.variants import extras, prose, render, sample_pdf
-from ...llm.schemas import SPECS
+from ...llm.schemas import specs_of
 from ...reference import BLOCKED_BROKER, BROKERS
-from ...samples import EXTRA_FILES, SAMPLE_FILES, SCENARIOS
+from ...rulebook import Package
+from ...samples import EXTRA_FILES, SAMPLE_FILES, SCENARIOS, Scenario
 from ...temporal import connect
 from ..common import Db
-from .deps import check_visible, fields_of, http, visible_kinds
+from .deps import check_visible, fields_now, fields_of, http, opens, rules_now, visible
 from .ingest import receive_email, simulating, submit, validate_structured
 
 router = APIRouter(prefix="/sim", tags=["Simulador"], dependencies=[Depends(simulating)])
@@ -46,20 +47,25 @@ class Launch(BaseModel):
     force_qa: bool = False
 
 
+def _offered(x: Scenario, ident: Identity, package: Package) -> bool:
+    """Los de un Ramo configurable, solo si esta Compañía lo tiene."""
+    return opens(ident, x.kind) and (x.line is None or x.line in package.sections())
+
+
 @router.get("/scenarios")
-async def scenarios(ident: Identity = Depends(simulating)) -> list[dict[str, str]]:
-    kinds = visible_kinds(ident)
+async def scenarios(s: Db, ident: Identity = Depends(simulating)) -> list[dict[str, str]]:
+    package = await rules_now(s)
     return [
-        {"id": s.id, "kind": s.kind, "label": s.label, "expected": s.expected}
-        for s in SCENARIOS.values()
-        if s.kind in kinds
+        {"id": x.id, "kind": x.kind, "label": x.label, "expected": x.expected}
+        for x in SCENARIOS.values()
+        if _offered(x, ident, package)
     ]
 
 
 @router.get("/mailbox")
 async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any]:
     """Remitentes, adjuntos y peticiones sin contestar para escribir un correo como bróker. El envío va a `POST /ingest/email`."""
-    kinds = visible_kinds(ident)
+    package = await rules_now(s)
     senders = [{"address": f"produccion@{d}", "name": n} for _, n, d in [*BROKERS, BLOCKED_BROKER]]
     senders.append({"address": "ventas@desconocido.example", "name": "Remitente desconocido"})
     samples = [
@@ -71,17 +77,17 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
             "with": [extra for extra, (main, _) in EXTRA_FILES.items() if main == name],
         }
         for name, scenario in SAMPLE_FILES.items()
-        if SCENARIOS[scenario].kind in kinds
+        if _offered(SCENARIOS[scenario], ident, package)
     ]
     emails = []
     for kind, scenario in EMAILS.items():
-        if kind not in kinds:
+        if not opens(ident, kind):
             continue
         subject, body = prose(kind, SCENARIOS[scenario].build(random.Random(secrets.randbits(64))))
         emails.append({"kind": kind, "subject": subject, "body": body})
     waiting = await s.scalars(
         select(Case)
-        .where(Case.status == "WAITING_BROKER", Case.kind.in_(kinds))
+        .where(Case.status == "WAITING_BROKER", visible(ident))
         .order_by(Case.updated_at.desc())
         .limit(20)
     )
@@ -111,7 +117,7 @@ async def complete(case_id: str, s: Db, ident: Identity = Depends(simulating)) -
     known = {k: f["value"] for k, f in case.data["extraction"]["fields"].items() if f["value"] is not None}
     known = {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in known.items()}
     data = SCENARIOS[COMPLETE[case.kind]].build(random.Random(case_id)) | known
-    own = [f for f in await fields_of(s, case) if f.name not in {x.name for x in SPECS[case.kind]}]
+    own = [f for f in await fields_of(s, case) if f.name not in {x.name for x in specs_of(case.kind)}]
     for f in own:
         data.setdefault(f.name, f.options[0] if f.options else EXAMPLE[f.type])
     return Response(render("standard", case.kind, data, own), media_type="application/pdf")
@@ -181,16 +187,19 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
     accompanied = getattr(SCENARIOS.get(body.scenario), "extras", ())
     if accompanied and body.channel == "API_JSON":
         raise HTTPException(422, "Este caso lleva varios documentos: no se puede enviar por la API JSON")
+    package = await rules_now(s)
+    if (line := getattr(SCENARIOS.get(body.scenario), "line", None)) and line not in package.sections():
+        raise HTTPException(409, f"Esta Compañía no tiene el ramo {line.capitalize()}")
     kind, data = await build(s, body.scenario)
+    own = await fields_now(s, kind)
     await s.close()  # devuelve la conexión: el envío abre las suyas
     broker_id, name, domain = random.choice(BROKERS)
     if body.channel == "API_JSON":
-        allowed = {f.name for f in SPECS[kind]}
-        clean = {k: v for k, v in data.items() if k in allowed and v is not None}
+        clean = {k: v for k, v in data.items() if k in {f.name for f in own} and v is not None}
         return await submit(
             channel=Channel.API_JSON,
             broker_id=broker_id,
-            kind=Kind(kind),
+            kind=kind,
             structured=await validate_structured(kind, clean),
             force_qa=body.force_qa,
         )
@@ -205,7 +214,7 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
             body=text,
             new=True,
         )
-    pdf = render(SCENARIOS[body.scenario].layout, kind, {**data, "broker": name})
+    pdf = render(SCENARIOS[body.scenario].layout, kind, {**data, "broker": name}, own)
     code = secrets.token_hex(3)
     filename = f"{body.scenario}_{code}.pdf"
     files = [(filename, pdf), *extras(accompanied, {**data, "broker": name})]
@@ -253,16 +262,15 @@ async def pending(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
         .order_by(Endorsement.created_at.desc())
     )
     transit = await s.scalars(select(IncomingTransfer).where(IncomingTransfer.status == "IN_TRANSIT"))
-    kinds = visible_kinds(ident)
     return {
         "signatures": [
             *({"reference": e.id, "label": f"Suplemento de {e.policy_id}"} for e in endorsements),
             *({"reference": p.id, "label": p.holder_name} for p in policies),
         ]
-        if "PROPERTY" in kinds
+        if opens(ident, "PROPERTY")
         else [],
         "transfers": [{"reference": t.reference, "amount": float(t.amount)} for t in transit]
-        if "PREMIUM" in kinds
+        if opens(ident, "PREMIUM")
         else [],
     }
 

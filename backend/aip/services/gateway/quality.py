@@ -1,5 +1,6 @@
 """Inspección aleatoria (QA Sampling)."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -9,6 +10,7 @@ from sqlalchemy import func, select
 
 from ...contracts import Identity, Role
 from ...db import AuditEvent, Case, GoldenCandidate, QaReview, dump
+from ...lines import KIND, is_line
 from ...rules.alerts import OVERRIDE_LIMIT as OVERRIDE_ALERT
 from ...security.access import SCREENS, UW
 from ...security.identity import require
@@ -21,13 +23,13 @@ viewer = require(*SCREENS["/qa"])
 underwriter = require(*UW)
 reviewer = require(Role.SENIOR_UNDERWRITER)
 
-KINDS = ("PROPERTY", "LIFE", "ENDORSEMENT")
+# Todo lo que decide suscripción, también los Ramos configurables.
+OTHERS = ("CLAIM", "PAYOUT", "PREMIUM")
 
 
 async def kpis_for(s: Db, kind: str | None = None) -> dict[str, Any]:
     since = datetime.now(UTC) - timedelta(days=30)
-    kinds = [kind] if kind else list(KINDS)
-    scope = [Case.kind.in_(kinds), Case.created_at >= since]
+    scope = [Case.kind == kind if kind else Case.kind.not_in(OTHERS), Case.created_at >= since]
     closed = await s.scalar(select(func.count()).where(*scope, Case.closed_at.is_not(None)))
     auto = await s.scalar(
         select(func.count()).where(
@@ -65,7 +67,7 @@ async def kpis_for(s: Db, kind: str | None = None) -> dict[str, Any]:
 
 @router.get("/kpis")
 async def kpis(s: Db, kind: str | None = None, _: Identity = Depends(viewer)) -> dict[str, Any]:
-    if kind and kind not in KINDS:
+    if kind in OTHERS or (kind and is_line(kind) and not re.fullmatch(KIND, kind)):
         raise HTTPException(422, "Ramo no válido")
     return await kpis_for(s, kind)
 

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from ..contracts import Decision, Evidence, Extraction, ProductTerms, Rating, Route
-from ..llm.schemas import SPECS, FieldSpec
+from ..llm.schemas import SPECS, FieldSpec, specs_of
 from ..money import euros
 from ..products import INITIAL
 from ..reference import EXCLUDED_ACTIVITIES, EXCLUDED_PROFESSIONS
@@ -143,7 +143,7 @@ def critical_doubts(
 ) -> list[str]:
     """`specs`: los campos de la Compañía, desde la v10. Sin ellos, los de siempre."""
     doubts = []
-    for spec in SPECS[kind] if specs is None else specs:
+    for spec in specs_of(kind) if specs is None else specs:
         f = ex.fields.get(spec.name, Evidence())
         if not spec.critical or f.confidence >= minimum:
             continue
@@ -285,13 +285,13 @@ def endorsement_diff(changes: dict[str, Any], terms: dict[str, Any]) -> list[dic
 
 def endorsement_facts(ex: Extraction, lob: str, terms: dict[str, Any], minimum: float) -> dict[str, Any]:
     """Condiciones de la póliza, completadas con lo que falta si el Suplemento lo aporta con garantías."""
-    given = {k: ex.val(k) for k in POLICY_FACTS[lob] if terms.get(k) is None and sure(ex, k, minimum)}
+    given = {k: ex.val(k) for k in POLICY_FACTS.get(lob, ()) if terms.get(k) is None and sure(ex, k, minimum)}
     return {**terms, **given}
 
 
 def missing_policy_facts(lob: str, facts: dict[str, Any]) -> list[str]:
     labels = {s.name: s.label for s in SPECS["ENDORSEMENT"]}
-    return [labels[k] for k in POLICY_FACTS[lob] if facts.get(k) is None]
+    return [labels[k] for k in POLICY_FACTS.get(lob, ()) if facts.get(k) is None]
 
 
 def rate_endorsement(

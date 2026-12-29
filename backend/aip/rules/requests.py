@@ -5,7 +5,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from ..contracts import Evidence, Extraction, Gap
-from ..llm.schemas import SPECS, FieldSpec, expected
+from ..llm.schemas import FieldSpec, expected, specs_of
 from .reading import confirmation_reason
 from .underwriting import FOLLOWS_FROM, unverified
 
@@ -16,7 +16,7 @@ Specs = Sequence[FieldSpec] | None  # los campos de la Compañía, desde la v10.
 
 
 def of(kind: str, specs: Specs) -> Sequence[FieldSpec]:
-    return SPECS.get(kind, []) if specs is None else specs
+    return specs_of(kind) if specs is None else specs
 
 
 def critical(kind: str, specs: Specs = None) -> list[str]:

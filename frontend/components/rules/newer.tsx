@@ -13,7 +13,7 @@ export function NewerRules({ c, reload }: { c: CaseDetail; reload: () => void })
   const { user, call } = useSession();
   const { busy, run } = useAction();
   const [reason, setReason] = useState("");
-  const limit = useMyLimit(c.kind === "LIFE" || c.kind === "PROPERTY" || c.kind === "CLAIM" ? c.kind : null);
+  const limit = useMyLimit(["ENDORSEMENT", "PAYOUT", "PREMIUM"].includes(c.kind) ? null : c.kind);
   const senior = c.kind === "CLAIM" ? "senior_claims" : "senior_underwriter";
   // Un pago y un cobro siguen con sus reglas hasta el final.
   const moves = c.kind !== "PAYOUT" && c.kind !== "PREMIUM";

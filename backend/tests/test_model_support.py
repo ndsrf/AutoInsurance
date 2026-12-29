@@ -136,7 +136,7 @@ def with_rules(db: Database, package: Any, version: str = "v1") -> None:
         RuleVersion(
             version=version, number=int(version[1:]), company=package.compania, digest=package.digest(),
             content=package.model_dump(mode="json"), notes="", origin={"type": "inicial"}, created_by="seed",
-            approvals=[], responsibles=RULES_RESPONSIBLE, approved_at=now, effective_at=now, created_at=now,
+            approvals=[], responsibles={k: v for k, v in RULES_RESPONSIBLE.items() if k in package.sections()}, approved_at=now, effective_at=now, created_at=now,
         )
     )  # fmt: skip
 

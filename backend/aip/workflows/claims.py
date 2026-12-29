@@ -4,7 +4,7 @@ from typing import Any
 
 from temporalio import workflow
 
-from .base import CaseWorkflow, run
+from .base import CaseWorkflow, rules_responsible, run
 
 with workflow.unsafe.imports_passed_through():
     from .. import config
@@ -18,7 +18,9 @@ with workflow.unsafe.imports_passed_through():
         Queue,
         Role,
         Route,
+        RulesConfig,
     )
+    from ..lines import is_line
     from ..money import euros
     from ..rules import claims as rules
     from ..rules import company
@@ -37,11 +39,28 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
         super().__init__()
         self.policy: dict[str, Any] | None = None
         self.gate: Decision | None = None
+        self.claim_rules: RulesConfig | None = None  # las que deciden este siniestro
         self.cover: dict[str, Any] = {}
         self.fraud: dict[str, Any] = {"level": "UNKNOWN", "alerts": []}
 
     def scope(self) -> tuple[str | None, float]:
         return "CLAIM", float(self.cover.get("payable") or 0)
+
+    def rules_section(self) -> str:
+        return company.claims_section(self.policy["lob"]) if self.policy else super().rules_section()
+
+    def responsibles(self) -> list[dict[str, Any]]:
+        out = super().responsibles()
+        if self.claim_rules and self.rules and self.claim_rules.version != self.rules.version:
+            out.append(rules_responsible(self.claim_rules, self.rules_section()))
+        return out
+
+    async def _claim_rules(self, lob: str) -> RulesConfig | None:
+        """Las que rigen o, si la Compañía ha retirado el ramo, las de la póliza: el contrato sigue en pie."""
+        assert self.policy
+        if self.rules is None or company.has_claims(self.rules.package, lob):
+            return self.rules
+        return await run(core.load_rules, self.policy["rules_version"], queue=config.TQ_INGESTION)
 
     def approval_blocker(self) -> str | None:
         if self.gate:
@@ -80,9 +99,11 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
                 )
         else:
             assert self.policy
-            package = self.rules.package if self.rules else None
+            lob = self.policy["lob"]
+            self.claim_rules = await self._claim_rules(lob)
+            package = self.claim_rules.package if self.claim_rules else None
             self.cover = rules.coverage(
-                claim, self.policy, company.coverage_types(package) if package else None
+                claim, self.policy, company.coverage_types(package, lob) if package else None
             )
             self.fraud = await run(
                 internal.score_fraud,
@@ -98,10 +119,18 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
             )
             if package:
                 self.decision = company.decide_claim(
-                    self.ex, self.policy, self.cover, self.fraud, package, self.t["min_confidence"]
+                    self.ex,
+                    self.policy,
+                    self.cover,
+                    self.fraud,
+                    package,
+                    self.t["min_confidence"],
+                    company.papers_of(self.replies),
                 )
             else:
                 self.decision = rules.decide_claim(self.ex, self.cover, self.fraud, self.t)
+                if is_line(lob):
+                    self.to_human("Este Expediente es anterior al ramo de la póliza: decide una persona")
             data |= {"coverage": self.cover, "fraud": self.fraud}
         if self.rules:
             data["rules"] = {"version": self.rules.version}

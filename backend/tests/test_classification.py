@@ -56,7 +56,7 @@ def model(monkeypatch):
     honest = client.PROVIDERS["mock"]
 
     async def ask(name, kind, system, user, material, step):
-        if step is not SORT:
+        if step.span != SORT.span:
             return await honest(name, kind, system, user, material, step)
         m.seen.append((system, user))
         await asyncio.sleep(m.delay)
@@ -240,6 +240,7 @@ async def test_the_active_version_passes_its_dataset():
     assert report["passed"] and report["cases"] == len(classification.dataset())
     assert set(report["types"]) == {
         "PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM", "MEDICAL", "REPORT", "INVOICE", "NO_DATA", "OTHER",
+        "CIBER",
     }  # fmt: skip
 
 
@@ -248,8 +249,8 @@ def clumsy(monkeypatch):
     """Un modelo que se equivoca solo en los casos que se le digan: `falla:T05,T09`."""
     ids = {tuple(c["pages"]): c["id"] for c in classification.dataset()}
 
-    async def ask(cfg, pages, *a):
-        p = await propose(cfg, pages, *a)
+    async def ask(cfg, pages, **kw):
+        p = await propose(cfg, pages, **kw)
         wrong = ids.get(tuple(pages)) in cfg.model.removeprefix("falla:").split(",")
         return p.model_copy(update={"type": DocType.REPORT, "kind": None, "cited": True}) if wrong else p
 

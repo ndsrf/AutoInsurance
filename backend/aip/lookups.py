@@ -17,6 +17,7 @@ class Lookup:
     fact: str | None = None
 
 
+# Las que puede pedir la Investigación: las elige el modelo.
 LOOKUPS = {
     x.name: x
     for x in (
@@ -54,3 +55,26 @@ LOOKUPS = {
         ),
     )
 }
+
+# Las que puede pedir un Ramo configurable (ADR 015). Las elige quien escribe el ramo, no un modelo, y se hacen
+# siempre. Lo que responden y qué datos salen de ahí está en `rulebook.LOOKUP_FACTS`.
+LINE_LOOKUPS = {
+    "dominio": Lookup(
+        "evaluation.domain",
+        "Análisis externo del dominio",
+        "Servicios expuestos, protección del correo y filtraciones conocidas de una web o un dominio",
+        "domain",
+        "domain",
+    ),
+    "siniestralidad": Lookup(
+        "evaluation.losses", "Siniestralidad previa", "Siniestros de los últimos 3 años", "losses", "nif"
+    ),
+    "ubicacion": Lookup(
+        "evaluation.geo",
+        "Geolocalización",
+        "Riesgo de inundación y de incendio de una dirección",
+        "geo",
+        "address",
+    ),
+}
+CATALOGUE = LOOKUPS | {x.name: x for x in LINE_LOOKUPS.values()}

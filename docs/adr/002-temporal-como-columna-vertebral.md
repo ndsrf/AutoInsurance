@@ -10,7 +10,7 @@ Los procesos duran desde segundos hasta días: esperan firmas, personas o fondos
 
 ## Decisión
 
-Cada Expediente es un workflow de Temporal. Hay seis clases de workflow, cuatro namespaces (`uw-property`, `uw-life`, `claims`, `finance-prod`) y un pool de workers por tipo de trabajo, cada uno con sus credenciales. Las decisiones humanas son updates validados dentro del workflow. Como un child workflow no puede cruzar namespaces, siniestros lanza el pago con una activity y un `workflow_id` determinista (`payout-<siniestro>`). Las escrituras externas llevan Clave de idempotencia.
+Cada Expediente es un workflow de Temporal. Hay siete clases de workflow, cinco namespaces (`uw-property`, `uw-life`, `uw-ramos`, `claims`, `finance-prod`) y un pool de workers por tipo de trabajo, cada uno con sus credenciales. Las decisiones humanas son updates validados dentro del workflow. Como un child workflow no puede cruzar namespaces, siniestros lanza el pago con una activity y un `workflow_id` determinista (`payout-<siniestro>`). Las escrituras externas llevan Clave de idempotencia.
 
 ## Consecuencias
 

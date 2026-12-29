@@ -12,15 +12,15 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Clasificación | `classification-agent`, `backend/aip/llm/classify.py` | Agente que propone, de una lista cerrada, qué es un documento que no lleva un Formato conocido. Si duda, lo mira una persona. |
 | Reserva de la Clasificación | `fall_back` en `backend/aip/rules/sorting.py` | Las palabras del documento, que dicen su tipo cuando la IA no responde. Con ella nada sigue sin una persona. |
 | Ingesta | `ingestion-agent`, `INGEST` en `backend/aip/llm/client.py` | Primer paso del Agente de extracción: localiza el fragmento literal donde está cada dato. Es la misma para todos los ramos. |
-| Interpretación | Agente de cada ramo, `INTERPRET` en `backend/aip/llm/client.py` | Segundo paso del Agente de extracción: dice qué vale cada dato a partir de los fragmentos de la Ingesta. |
+| Interpretación | Agente de Property, de Life o de los Ramos configurables, `INTERPRET` en `backend/aip/llm/client.py` | Segundo paso del Agente de extracción: dice qué vale cada dato a partir de los fragmentos de la Ingesta. |
 | Investigación | `research-agent`, `backend/aip/workflows/research.py` | Bucle en el que un agente elige Consultas cuando la tarifa de Property no reconoce la actividad. No clasifica ni pone precio: lo hace el Motor de reglas. |
-| Consulta | `backend/aip/lookups.py` | Pregunta a una fuente interna que la Investigación puede pedir. Solo se hace si está en la lista de su versión (`tool_allowlist`). |
+| Consulta | `backend/aip/lookups.py` | Pregunta a una fuente de una lista cerrada. En la Investigación la elige el agente, si está en su versión (`tool_allowlist`). En un Ramo configurable está en su definición y se hace siempre. |
 | Lectura | `backend/aip/llm/reading.py` | Paso de un PDF o un correo a datos con su página y su cita, antes de decidir nada con ellos. |
 | Formato conocido | `backend/aip/documents/formats.py` | Maquetación de PDF que el código sabe leer entera sin IA. Si un documento no encaja del todo, no lo es. |
 | Revisión de lectura | `core.reading_reviews` | Lo que una persona dice de una Lectura: correcta, o qué campos están mal. No aprueba el Expediente. |
 | Cita verificada | `backend/aip/llm/client.py` | Texto que aparece literalmente en la página indicada y, para cifras, fechas y NIF, contiene el valor propuesto. |
 | Cola humana | `Queue` en `backend/aip/contracts.py` | Expedientes en `PENDING_REVIEW` que esperan la decisión de una persona (suscripción, siniestros o finanzas). |
-| Autorización | `core.authority_limits`, `backend/aip/rules/authority.py` | Importe máximo que una persona puede aprobar en un área: Property, Life, siniestros, pagos o primas. Con 0 no puede hacer nada en ella. No es el rol. |
+| Autorización | `core.authority_limits`, `backend/aip/rules/authority.py` | Importe máximo que una persona puede aprobar en un área: Property, Life, cada Ramo configurable, siniestros, pagos o primas. Con 0 no puede hacer nada en ella. No es el rol. |
 | Responsable | `assigned_to` en `core.cases` | Persona a la que se ha asignado un Expediente de suscripción. Es la única que lo decide, corrige o pide datos. |
 | Carga | `effort` en `backend/aip/rules/authority.py` | Suma de lo que pesan los Expedientes pendientes de una persona, según su dificultad y su plazo. |
 | Responsable de las reglas | `responsible` en `core.agent_versions`, `responsibles` en `core.rule_versions` | Persona que responde de la versión de un agente, o de una parte de una Versión de reglas: quien la aprobó. Aparece en lo que esa versión decide sin intervención. |
@@ -42,10 +42,10 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | SIU | Estado `SIU` | Unidad de investigación de fraude a la que se deriva un siniestro. |
 | Tope diario | `core.daily_payouts` | Suma máxima de pagos automáticos por día natural de Madrid, según las reglas de la Compañía (50.000 EUR en la A). |
 | Clave de idempotencia | Cabecera `Idempotency-Key` | Identificador que hace que repetir una petición no repita su efecto. |
-| Golden Dataset | `backend/aip/evals/golden_dataset.json` | Quince casos con resultado esperado que una versión de agente debe superar, más los Casos guardados. |
+| Golden Dataset | `backend/aip/evals/golden_dataset.json` | Veintidós casos con resultado esperado que una versión de agente debe superar, más los Casos guardados. |
 | Golden Dataset de lectura | `backend/aip/evals/reading_dataset/` | Documentos y correos con los datos que hay que sacar de cada uno. Una versión que los lea peor que la activa no se promociona. |
 | Golden Dataset de Investigación | `backend/aip/evals/research_dataset.json` | Once actividades raras, con lo que contesta cada fuente y las Consultas que hay que hacer. Una versión de la Investigación debe superarlo para promocionarse. |
-| Golden Dataset de Clasificación | `backend/aip/evals/classification_dataset.json` | Treinta y nueve documentos ficticios con su tipo. Una versión que acierte menos que la activa en un tipo, o que falle un documento médico, no se promociona. |
+| Golden Dataset de Clasificación | `backend/aip/evals/classification_dataset.json` | Cuarenta y tres documentos ficticios con su tipo. Una versión que acierte menos que la activa en un tipo, o que falle un documento médico, no se promociona. |
 | Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto: la decisión y los datos, o el tipo de un documento. Se suma al Golden Dataset de ese agente. |
 | Superusuario | `super.lectura`, rol `superuser` | Usuario que consulta todo y gestiona los usuarios. No puede aprobar ni cambiar nada más. Maneja el simulador. |
 | Perfil | `PROFILES` en `backend/aip/security/access.py` | Lo que se elige al dar de alta a una persona: suscripción, siniestros o Finanzas, cada una también sénior, Gobierno IA o Superusuario. Lleva sus roles, no sus límites. |
@@ -60,6 +60,8 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Versión de workflow | `backend/aip/workflow_versions.py` | Número entero del comportamiento con el que arrancó un Expediente; lo conserva hasta que se cierra. No es la versión de un agente. |
 | Compañía | `COMPANY`, `companias/` | Aseguradora para la que se instala la plataforma. Cada una tiene su instalación, su base de datos y sus reglas. |
 | Paquete de reglas | `companias/<compañía>/`, `backend/aip/rulebook.py` | Reglas de una Compañía en ficheros: criterios, fórmula de la prima, límites, Campos propios y casos de cada parte. |
+| Ramo configurable | `ramos/<id>/` de un Paquete de reglas, `Line` en `backend/aip/rulebook.py` | Producto que define una Compañía sin programar, como Ciber: campos, criterios, prima, coberturas, Consultas y siniestros. Property y Life no lo son. |
+| Sublímite | `sublimites` en `condiciones.yaml` | Lo más que se paga por una cobertura de un Ramo configurable, aunque la suma asegurada sea mayor. |
 | Versión de reglas | `core.rule_versions` | Contenido de un Paquete de reglas en un momento dado. Una aprobada no se cambia. Cada Expediente conserva la suya. |
 | Criterio | `criterios.yaml` | Condiciones sobre datos conocidos, con un resultado y un motivo: rechazar, que lo mire una persona, SIU. |
 | Campo propio | `campos.yaml` | Dato que una Compañía necesita y el producto no conoce, con su pregunta para el bróker. |

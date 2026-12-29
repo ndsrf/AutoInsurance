@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { User } from "./types";
+import { nameLines } from "./format";
+import type { Line, User } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -41,6 +42,8 @@ interface Session {
   active: User[];
   user: User;
   token: string;
+  /** Los Ramos configurables que hay o ha habido. */
+  lines: Line[];
   switchTo: (username: string) => Promise<void>;
   /** Vuelve a leer los usuarios y renueva la sesión, tras cambiar alguno. */
   refresh: () => Promise<void>;
@@ -58,6 +61,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [users, setUsers] = useState<User[]>([]);
   const [login, setLogin] = useState<{ user: User; token: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lines, setLines] = useState<Line[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const next = useRef(1);
 
@@ -111,6 +115,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [token, username, enter],
   );
 
+  // Una versión de reglas nueva puede traer un Ramo: se vuelve a mirar cada minuto.
+  useEffect(() => {
+    if (!token) return;
+    const load = async () => {
+      const found = await call<Line[]>("/lines").catch(() => null);
+      if (!found) return;
+      nameLines(found);
+      setLines((old) => (JSON.stringify(old) === JSON.stringify(found) ? old : found));
+    };
+    load();
+    const timer = setInterval(load, 60000);
+    return () => clearInterval(timer);
+  }, [token, call]);
+
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
   const notify = useCallback<Session["notify"]>(
     (text, tone = "ok", action) => {
@@ -134,6 +152,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         active: users.filter((u) => !u.deleted_at),
         user: login.user,
         token: login.token,
+        lines,
         switchTo,
         refresh: () => enter(login.user.username),
         call,
@@ -146,6 +165,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     </Context.Provider>
   );
 }
+
+/** Lo que puede abrir como Expediente nuevo. Los Ramos configurables van con Property, como en el servidor. */
+export const canStart = (user: User, lines: Line[]) => [
+  ...user.kinds.filter((k) => k !== "PAYOUT"),
+  ...(user.kinds.includes("PROPERTY") ? lines.filter((l) => l.active).map((l) => l.kind) : []),
+];
 
 /** El superusuario lo ve todo, pero el servidor solo le deja cambiar usuarios. */
 export const isReadOnly = (user: User) => user.roles.includes("superuser");

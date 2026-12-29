@@ -17,14 +17,15 @@ from typing import Any
 
 from .. import config, registry
 from ..contracts import AgentConfig, Decision, Extraction, Rating, Route
-from ..documents.generator import GENERATORS
 from ..documents.reader import pages_text
+from ..documents.variants import render
+from ..lines import is_line
 from ..llm.client import extract
 from ..reference import SEED_POLICIES
-from ..rulebook import SECTION_OF, SECTIONS, Package
+from ..rulebook import Package, line_of, section_of
 from ..rulebook_files import HEADER, read_folder
 from ..rules import claims, company, requests, underwriting
-from ..rules.engine import try_example
+from ..rules.engine import try_example, untried
 from ..rules.form import fields
 from ..samples import SCENARIOS
 from ..services import evaluation
@@ -38,6 +39,9 @@ ROUTES = {
     "rechazar": Route.AUTO_REJECT,
     "siu": Route.SIU,
 }
+
+# La misma lógica que contestan los servicios simulados, sin red.
+LOOK = {"dominio": evaluation.exposure, "siniestralidad": evaluation.losses, "ubicacion": evaluation.geo}
 
 Overrides = dict[str, tuple[dict[str, float], str]]
 
@@ -81,11 +85,13 @@ def _policy(pid: str) -> dict[str, Any] | None:
     }
 
 
-def pages_of(case: dict[str, Any]) -> list[str]:
+def pages_of(case: dict[str, Any], package: Package | None = None) -> list[str]:
+    """`package` hace falta en un Ramo configurable: sus casillas salen de la definición."""
     if "pages" in case:
         return case["pages"]
+    own = is_line(case["kind"])
     data = SCENARIOS[case["scenario"]].build(random.Random(case["id"])) | case["data"]
-    return pages_text(GENERATORS[case["kind"]](data))
+    return pages_text(render("standard", case["kind"], data, fields(case["kind"], package) if own else ()))
 
 
 @lru_cache(maxsize=8)
@@ -93,13 +99,36 @@ def company_package(name: str) -> Package:
     return read_folder(Path(config.COMPANIES_DIR) / name)
 
 
+def case_package(case: dict[str, Any], package: Package | None) -> Package | None:
+    """Con qué ramos se examina un documento: los de la instalación o, en CI, los de la Compañía del caso."""
+    return package or (company_package(case["company"]) if "company" in case else None)
+
+
+def offered(kind: str, package: Package | None) -> bool:
+    """Una instalación no se examina de un Ramo configurable que no tiene."""
+    return not (package and is_line(kind)) or section_of(kind) in package.sections()
+
+
 def companies() -> list[str]:
     return sorted(f.parent.name for f in Path(config.COMPANIES_DIR).glob(f"*/{HEADER}"))
 
 
+def section_for(case: dict[str, Any]) -> str:
+    """La sección que lo decide. Un siniestro, la del ramo de su póliza."""
+    if case["kind"] == "CLAIM" and (policy := _policy(case["expected"]["fields"].get("poliza", ""))):
+        return company.claims_section(policy["lob"])
+    return section_of(case["kind"])
+
+
+def decides(case: dict[str, Any], package: Package) -> bool:
+    """Los casos de un Ramo configurable solo los examina la Compañía que lo tiene."""
+    section = section_for(case)
+    return line_of(section) is None or section in package.sections()
+
+
 def expected_route(case: dict[str, Any], package: Package) -> str:
     """Lo que dice el dataset, salvo que la Compañía haya escrito que ella decide otra cosa en ese documento."""
-    own = package.section(SECTION_OF[case["kind"]]).pruebas.documentos.get(case["id"])
+    own = package.section(section_for(case)).pruebas.documentos.get(case["id"])
     return ROUTES[own] if own else case["expected"]["route"]
 
 
@@ -114,13 +143,18 @@ def assess(
             return None, gate
         assert policy
         fraud = {"level": case["fraud"], "alerts": ["Factura duplicada"] if case["fraud"] == "RED" else []}
-        cover = claims.coverage(values, policy, company.coverage_types(package))
-        return None, company.decide_claim(ex, policy, cover, fraud, package, minimum)
+        cover = claims.coverage(values, policy, company.coverage_types(package, policy["lob"]))
+        return None, company.decide_claim(ex, policy, cover, fraud, package, minimum, case.get("sent", []))
     if case["kind"] == "LIFE":
         known = values.get("edad") is not None and values.get("fumador") is not None
         enrichment = (
             {"actuarial": evaluation.mortality(int(values["edad"]), values["fumador"])} if known else {}
         )
+    elif is_line(case["kind"]):
+        uses = package.section(section_of(case["kind"])).consultas
+        enrichment = {
+            "lookups": {u.consulta: LOOK[u.consulta](str(values[u.con])) for u in uses if u.con in values}
+        }
     elif "enrichment" in case:
         enrichment = case["enrichment"]
     else:
@@ -140,7 +174,7 @@ def cases_for(agent_id: str) -> int:
 
 async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package) -> dict[str, Any]:
     specs = fields(case["kind"], package)
-    ex, _ = await extract(cfg, case["kind"], pages_of(case), specs=specs)
+    ex, _ = await extract(cfg, case["kind"], pages_of(case, package), specs=specs)
     asked = {s.name for s in specs}  # un caso guardado puede llevar un campo que las reglas ya no tienen
     wrong = {
         k: {"expected": v, "got": ex.val(k)}
@@ -182,6 +216,16 @@ def _accuracy(results: list[dict[str, Any]], sizes: list[int]) -> tuple[float, f
     return 1 - wrong / sum(sizes), routes / len(results)
 
 
+def groups(source: Sequence[dict[str, Any]]) -> list[list[int]]:
+    """Los casos del código que tienen que bastar por sí solos: los de los ramos fijos y los de cada Ramo configurable.
+
+    Ampliar el dataset, o guardar casos fáciles, no puede diluir un fallo de los demás."""
+    found: dict[str | None, list[int]] = {}
+    for i, case in enumerate(source):
+        found.setdefault(line_of(section_for(case)), []).append(i)
+    return list(found.values())
+
+
 async def run_evals(
     overrides: Overrides | None = None,
     saved: Sequence[dict[str, Any]] = (),
@@ -194,7 +238,8 @@ async def run_evals(
     Decide con las reglas de `package` o, sin él, con las de la Compañía de esta instalación."""
     package = package or company_package(config.COMPANY)
     overrides = overrides or {}
-    source = json.loads(DATASET.read_text())
+    source = [c for c in json.loads(DATASET.read_text()) if decides(c, package)]
+    saved = [c for c in saved if decides(c, package)]
     results = [
         await run_case(
             c, agent_config(c["agent"], overrides, (models or {}).get(c["agent"]), ingestion), package
@@ -203,9 +248,7 @@ async def run_evals(
     ]
     sizes = [len(c["expected"]["fields"]) for c in [*source, *saved]]
     in_fields, routes = _accuracy(results, sizes)
-    # Los casos del código tienen que bastar por sí solos: los guardados no pueden diluir un fallo suyo.
-    n = len(source)
-    alone = _accuracy(results[:n], sizes[:n])
+    alone = [_accuracy([results[i] for i in g], [sizes[i] for i in g]) for g in groups(source)]
     # El fallo más caro: aprobar solo lo que debía ver una persona.
     unsafe = [r["id"] for r in results if r["got"] == "AUTO_APPROVE" and r["expected"] != "AUTO_APPROVE"]
     # Pedir al bróker algo que ya había enviado.
@@ -217,8 +260,8 @@ async def run_evals(
         "route_accuracy": round(routes, 4),
         "unsafe_approvals": unsafe,
         "needless_requests": needless_requests,
-        "passed": min(in_fields, alone[0]) >= MIN_FIELD_ACCURACY
-        and min(routes, alone[1]) >= MIN_ROUTE_ACCURACY
+        "passed": min(in_fields, *(a[0] for a in alone)) >= MIN_FIELD_ACCURACY
+        and min(routes, *(a[1] for a in alone)) >= MIN_ROUTE_ACCURACY
         and not unsafe
         and not needless_requests,
         # El lector simulado no lee el prompt: solo un modelo real lo pone a prueba.
@@ -236,11 +279,14 @@ def main() -> int:
 def _company_passes(name: str) -> bool:
     package = company_package(name)
     print(f"\n{package.nombre}")
-    own = [try_example(s, package, c) for s in SECTIONS for c in package.section(s).pruebas.casos]
+    own = [try_example(s, package, c) for s in package.sections() for c in package.section(s).pruebas.casos]
     for c in own:
         if not c["ok"]:
             print(f"FALLO {c['section']}/{c['id']}: se esperaba {c['expected']} {c['premium_expected'] or ''}, "
                   f"se obtuvo {c['got']} {c['premium'] or ''}")  # fmt: skip
+    missing = untried(package)
+    for x in missing:
+        print(f"FALLO sin casos: {x}")
     print(f"Casos de la Compañía: {sum(c['ok'] for c in own)} de {len(own)}")
     report = asyncio.run(run_evals(package=package))
     for r in report["results"]:
@@ -255,7 +301,7 @@ def _company_passes(name: str) -> bool:
         f"Aprobaciones indebidas {len(report['unsafe_approvals'])} | "
         f"Peticiones innecesarias {len(report['needless_requests'])}"
     )
-    passed = report["passed"] and bool(own) and all(c["ok"] for c in own)
+    passed = report["passed"] and bool(own) and not missing and all(c["ok"] for c in own)
     print("RESULTADO:", "APTO" if passed else "BLOQUEADO")
     return passed
 

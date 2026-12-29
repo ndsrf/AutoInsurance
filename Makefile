@@ -39,7 +39,7 @@ lint: tools ## Estilo, eval prohibido y formato
 test: tools ## Reglas, seguridad, workflows, arquitectura y documentación
 	$(TESTS)
 
-eval: tools ## Los cuatro Golden Datasets: 15 casos de decisión, 19 de lectura, 11 de Investigación y 39 de Clasificación
+eval: tools ## Los cuatro Golden Datasets: 22 casos de decisión, 24 de lectura, 11 de Investigación y 43 de Clasificación
 	$(TESTS) sh -c "python -m aip.evals.runner && python -m aip.evals.reading && python -m aip.evals.research && python -m aip.evals.classification"
 
 spec: ## Valida las especificaciones y los cambios de OpenSpec

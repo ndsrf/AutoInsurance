@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Badge, Button, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
 import { SortedBy } from "@/components/case";
 import { DOCUMENT, KIND, num, when } from "@/lib/format";
-import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
+import { canStart, isReadOnly, useAction, useApi, useSession } from "@/lib/session";
 import type { DocType, Kind, Sorting } from "@/lib/types";
 
 interface Candidate {
@@ -115,7 +115,8 @@ export default function Page() {
 }
 
 function Detail({ id, onDone }: { id: string; onDone: () => void }) {
-  const { user, users, call, token } = useSession();
+  const { user, users, lines, call, token } = useSession();
+  const kinds = canStart(user, lines);
   const { busy, run } = useAction();
   const { data: m, error, reload } = useApi<MailDetail>(`/mails/${id}`, 5000);
   const [other, setOther] = useState("");
@@ -145,7 +146,7 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
   // Con solicitudes distintas no se puede mover el envío entero sin mirarlo.
   const several = m.status !== "ASSIGNED" && new Set(left.map((f) => f.part)).size + (m.hidden_files ? 1 : 0) > 1;
   const who = users.find((u) => u.username === m.resolved_by)?.name ?? m.resolved_by;
-  const chosen = kind || m.kind || user.kinds.find((k) => k !== "PAYOUT") || "";
+  const chosen = kind || m.kind || kinds[0] || "";
 
   return (
     <section aria-label={`Correo ${id}`} className="min-w-0 space-y-4">
@@ -252,13 +253,11 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
               <label className="flex items-center gap-2">
                 <span className="w-32 text-muted">Abrir uno nuevo</span>
                 <select value={chosen} onChange={(e) => setKind(e.target.value)} className={FIELD}>
-                  {user.kinds
-                    .filter((k) => k !== "PAYOUT")
-                    .map((k) => (
-                      <option key={k} value={k}>
-                        {KIND[k]}
-                      </option>
-                    ))}
+                  {kinds.map((k) => (
+                    <option key={k} value={k}>
+                      {KIND[k]}
+                    </option>
+                  ))}
                 </select>
               </label>
               <Button disabled={busy} onClick={() => act("open", { kind: chosen }, "Expediente abierto con este correo")}>
@@ -305,7 +304,7 @@ function Distribute({
   busy: boolean;
   onSend: (parts: { files: number[]; kind?: string; case_id?: string }[]) => void;
 }) {
-  const { user } = useSession();
+  const { user, lines } = useSession();
   // Las solicitudes que se ven, numeradas desde 1. Siempre cabe una más, por si el código las ha juntado.
   const proposed = [...new Set(files.flatMap((f) => (f.part === null ? [] : [f.part])))];
   const [groups, setGroups] = useState(() =>
@@ -314,7 +313,7 @@ function Distribute({
   const [place, setPlace] = useState<Record<number, string>>(() =>
     Object.fromEntries(files.map((f) => [f.number, f.part === null ? KEEP : String(f.part)])),
   );
-  const kinds = user.kinds.filter((k) => k !== "PAYOUT");
+  const kinds = canStart(user, lines);
   const parts = groups
     .map((g) => ({
       files: files.filter((f) => place[f.number] === String(g.part)).map((f) => f.number),

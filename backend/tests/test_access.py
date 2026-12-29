@@ -10,8 +10,10 @@ from unittest import mock
 
 import httpx
 import pytest
+from conftest import COMPANY_A
 from fastapi import HTTPException, Request
 from fastapi.routing import APIRoute
+from test_model_support import Database, with_rules
 
 from aip import config
 from aip.contracts import Identity, Role
@@ -173,10 +175,14 @@ def test_temporal_is_decoded_with_the_same_permissions(user, namespace, sees):
 
 
 async def test_the_simulator_only_offers_the_kinds_the_person_sees():
+    base = Database()
+    with_rules(base, COMPANY_A)
+
     async def kinds(user: str) -> set[str]:
         ident = Identity(sub=user, roles=ROLES[user])
-        return {s["kind"] for s in await simulator.scenarios(ident)}
+        async with base.session() as s:
+            return {x["kind"] for x in await simulator.scenarios(s, ident)}
 
-    assert await kinds("ana.underwriter") == {"PROPERTY", "LIFE", "ENDORSEMENT"}
+    assert await kinds("ana.underwriter") == {"PROPERTY", "LIFE", "CIBER", "ENDORSEMENT"}
     assert await kinds("laura.claims") == {"CLAIM", "PREMIUM"}
-    assert len(await kinds(SUPERUSER)) == 5
+    assert len(await kinds(SUPERUSER)) == 6

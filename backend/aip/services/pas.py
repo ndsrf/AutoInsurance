@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import config
+from .. import config, lines
 from ..db import Endorsement, PasIdempotency, Policy, PolicySequence, dump, idempotent
 from .common import Db, IdempotencyKey, api_key, make_app
 
@@ -18,7 +18,7 @@ write = [Depends(api_key(config.PAS_API_KEY))]
 
 
 class NewPolicy(BaseModel):
-    lob: Literal["PROPERTY", "LIFE"]
+    lob: str = Field(pattern=lines.KIND)
     broker_id: str
     holder_name: str
     holder_nif: str

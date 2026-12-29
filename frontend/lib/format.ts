@@ -1,3 +1,5 @@
+import type { Line } from "./types";
+
 const money = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", useGrouping: "always" });
 const whole = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0, useGrouping: "always" });
 
@@ -35,6 +37,18 @@ export const KIND: Record<string, string> = {
   PAYOUT: "Pago",
   PREMIUM: "Prima",
 };
+
+const FIXED = Object.keys(KIND);
+export const isLine = (kind: string) => !FIXED.includes(kind);
+
+/** Los Ramos configurables se llaman como dice la Compañía: se añaden al entrar y cuando cambian. */
+export function nameLines(lines: Line[]) {
+  for (const l of lines) {
+    KIND[l.kind] = l.label;
+    if (l.active) RIGHT_TYPE[l.kind] = `Solicitud de ${l.label}`;
+    else delete RIGHT_TYPE[l.kind];
+  }
+}
 
 export const CHANNEL: Record<string, string> = {
   EMAIL: "Email",
@@ -107,6 +121,21 @@ export const LOOKUP: Record<string, string> = {
   "evaluation.activities": "Catálogo de actividades",
   "evaluation.cnae": "Ficha CNAE",
   "evaluation.inspection": "Última inspección",
+};
+/** Lo que contestan las Consultas de un Ramo configurable. */
+export const ANSWER: Record<string, string> = {
+  exposed_services: "Servicios expuestos en internet",
+  mail_protected: "Correo protegido contra suplantación",
+  leaks: "Filtraciones de credenciales conocidas",
+  count: "Siniestros previos",
+  flood: "Inundación",
+  fire: "Incendio en la zona",
+  covered: "Zona con cobertura",
+};
+export const LINE_LOOKUP: Record<string, string> = {
+  dominio: "Dominio web",
+  siniestralidad: "Siniestralidad previa",
+  ubicacion: "Geolocalización",
 };
 export const RESEARCH_END: Record<string, string> = {
   DONE: "Terminada",

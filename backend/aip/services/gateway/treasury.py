@@ -29,14 +29,14 @@ async def summary(s: Db, _: Identity = Depends(viewer)) -> dict[str, Any]:
             )
         )
     ).one()
-    limits = rulebook_store.package_of(await rulebook_store.active(s)).pagos.controles
+    limits = rulebook_store.package_of(await rulebook_store.active(s)).pagos.condiciones
     transfers = await http("GET", f"{config.BANK_URL}/transfers")
     return {
         "day": today.isoformat(),
         "used": float(used),
         "automatic_count": count,
-        "daily_cap": limits["daily_cap"],
-        "max_auto_payout": limits["max_auto_payout"],
+        "daily_cap": limits.tope_diario,
+        "max_auto_payout": limits.automatico_hasta,
         "kill_switch": await s.scalar(
             select(KillSwitch.engaged).where(KillSwitch.agent_id == "finance-payout-agent")
         ),

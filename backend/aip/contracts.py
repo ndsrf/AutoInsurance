@@ -3,20 +3,26 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
+from . import lines
 from .rulebook import Package
 
 
 class Kind(StrEnum):
+    """Los tipos fijos. Un Ramo configurable abre Expedientes con el suyo: ver `lines.py`."""
+
     PROPERTY = "PROPERTY"
     LIFE = "LIFE"
     ENDORSEMENT = "ENDORSEMENT"
     CLAIM = "CLAIM"
     PAYOUT = "PAYOUT"
     PREMIUM = "PREMIUM"
+
+
+KindCode = Annotated[str, StringConstraints(pattern=lines.KIND)]
 
 
 class Channel(StrEnum):
@@ -102,7 +108,7 @@ class TypeProposal(BaseModel):
     """Lo que dice la Clasificación. Sin `type`, no lo sabe."""
 
     type: DocType | None = None
-    kind: Kind | None = None  # el trámite, si es una solicitud
+    kind: KindCode | None = None  # el trámite, si es una solicitud
     confidence: float = 0.0
     cited: bool = False  # la cita está en la página que dice
     why: str = ""
@@ -122,7 +128,7 @@ class Sorting(BaseModel):
     why: str = ""
     doubt: str | None = None  # por qué no se ha dado por bueno
     proposed: DocType | None = None  # lo que parecía, aunque se dude
-    proposed_kind: Kind | None = None
+    proposed_kind: KindCode | None = None
     confidence: float | None = None
     step: StepUse | None = None
 
@@ -150,7 +156,7 @@ class Enclosure(BaseModel):
 
 class CaseInput(BaseModel):
     case_id: str
-    kind: Kind
+    kind: KindCode
     channel: Channel
     broker_id: str
     document: DocumentRef | None = None

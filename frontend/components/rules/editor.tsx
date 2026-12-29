@@ -7,7 +7,23 @@ import { Button, Tabs } from "../ui";
 import { CasesEditor, matches } from "./cases";
 import { CriteriaEditor } from "./criteria";
 import { INPUT, Labelled, Problems } from "./inputs";
-import { clean, factsOf, type Content, type FullVersion, type SectionInfo, type SectionKey, type Trial } from "./model";
+import { AddLine, LineEditor } from "./line";
+import {
+  basesOf,
+  clean,
+  factsOf,
+  isLineClaims,
+  lineOf,
+  sectionOf,
+  sectionsOf,
+  type Catalogue,
+  type Content,
+  type FullVersion,
+  type RuleLine,
+  type Section,
+  type SectionKey,
+  type Trial,
+} from "./model";
 import { FieldsEditor } from "./own-fields";
 import { PriceEditor } from "./price";
 import { TermsEditor } from "./terms";
@@ -23,12 +39,12 @@ export interface Source {
 
 export function Editor({
   source,
-  sections,
+  catalogue,
   onSaved,
   onClose,
 }: {
   source: Source;
-  sections: SectionInfo[];
+  catalogue: Catalogue;
   onSaved: (v: FullVersion) => void;
   onClose: () => void;
 }) {
@@ -55,15 +71,28 @@ export function Editor({
   }, [dirty]);
   useEffect(() => () => void (unsaved.current = false), []);
 
+  const sections = sectionsOf(content, catalogue);
   const info = sections.find((s) => s.key === key)!;
-  const section = content[key];
+  const section = sectionOf(content, key);
+  const line = lineOf(content, key);
   const facts = factsOf(info, section);
-  const update = (change: (s: Content[SectionKey]) => void) =>
+  const edit = (change: (c: Content) => void) =>
     setContent((c) => {
       const next = structuredClone(c);
-      change(next[key]);
+      change(next);
       return next;
     });
+  const update = (change: (s: Section) => void) => edit((c) => change(sectionOf(c, key)));
+  const updateLine = (change: (l: RuleLine) => void) => edit((c) => change(lineOf(c, key)!));
+
+  const addLine = (added: RuleLine) => {
+    edit((c) => void (c.ramos = [...(c.ramos ?? []), added]));
+    setKey(added.id);
+  };
+  const removeLine = () => {
+    setKey("property");
+    edit((c) => void (c.ramos = c.ramos?.filter((x) => x.id !== line?.id)));
+  };
 
   /** El navegador enfoca el primer campo mal relleno; lo demás lo dice la API. */
   const attempt = async (action: () => Promise<void>) => {
@@ -116,8 +145,9 @@ export function Editor({
   const results = tried && tried.length === section.pruebas.casos.length ? tried : null;
   const failing = trial?.own.filter((t) => {
     const i = trial.own.filter((x) => x.section === t.section).indexOf(t);
-    const c = content[t.section].pruebas.casos[i];
-    return c && !matches(c.esperado, t);
+    const known = sections.some((s) => s.key === t.section);
+    const c = known && sectionOf(content, t.section).pruebas.casos[i];
+    return !!c && !matches(c.esperado, t);
   }).length;
 
   return (
@@ -147,11 +177,15 @@ export function Editor({
         }}
         options={sections.map((s) => ({ id: s.key, label: s.label }))}
       />
+      <AddLine key={content.ramos?.length ?? 0} taken={(content.ramos ?? []).map((x) => x.id)} onAdd={addLine} />
       <div key={key} className="space-y-4">
+        {line && !isLineClaims(key) && (
+          <LineEditor line={line} lookups={catalogue.new_line.lookups} update={updateLine} onRemove={removeLine} />
+        )}
         <CriteriaEditor rules={section.criterios} facts={facts} info={info} update={(change) => update((s) => change(s.criterios))} />
-        {section.prima && <PriceEditor price={section.prima} facts={facts} update={(change) => update((s) => change(s.prima!))} />}
+        {section.prima && <PriceEditor price={section.prima} facts={facts} bases={line && basesOf(line)} update={(change) => update((s) => change(s.prima!))} />}
         {info.base && <FieldsEditor section={section} info={info} update={update} />}
-        <TermsEditor section={key} terms={section.condiciones} update={(change) => update((s) => change(s.condiciones))} />
+        <TermsEditor section={key} terms={section.condiciones} covers={line?.condiciones.coberturas as string[] | undefined} update={(change) => update((s) => change(s.condiciones))} />
         <CasesEditor
           section={section}
           info={info}

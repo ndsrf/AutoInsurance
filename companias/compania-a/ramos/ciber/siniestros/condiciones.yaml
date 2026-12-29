@@ -1,0 +1,9 @@
+automatico_hasta: 3000           # importe a pagar, ya descontada la Franquicia
+# Texto del parte -> cobertura y documentos que tienen que venir. Gana el primero que aparece.
+# Sin los documentos, el siniestro lo ve una persona.
+tipos:
+  - {tipo: extorsión, cobertura: Rescate, documentos: [factura, informe]}
+  - {tipo: secuestro de datos, cobertura: Recuperación de datos, documentos: [factura]}
+  - {tipo: pérdida de datos, cobertura: Recuperación de datos, documentos: [factura]}
+  - {tipo: fuga de datos, cobertura: Respuesta a incidentes, documentos: [factura]}
+  - {tipo: reclamación de un tercero, cobertura: Responsabilidad frente a terceros, documentos: [informe]}

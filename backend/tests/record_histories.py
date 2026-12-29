@@ -295,7 +295,42 @@ async def premium_mismatch_open(h):
     return handle
 
 
+async def ciber_auto(h):
+    """Un Ramo que solo existe en las reglas de la Compañía."""
+    handle = await start_case(h, "LineUnderwritingWorkflow", "CIBER", "SOL", "ciber_auto")
+    await result(handle)
+    return handle
+
+
+async def ciber_waiting_open(h):
+    data = {k: v for k, v in scenario("ciber_auto").items() if k != "copias"}
+    handle = await h.start("LineUnderwritingWorkflow", case_input("CIBER", "SOL", data), "SOL-ciber")
+    await event(h, "INFO_REQUESTED_AUTOMATICALLY")
+    return handle
+
+
+async def ciber_claim_open(h):
+    """Decide con las reglas de siniestros de su Ramo: falta la factura."""
+    handle = await start_case(h, "ClaimsProcessingWorkflow", "CLAIM", "CLM", "ciber_claim_no_invoice")
+    await reviewing(h, handle)
+    return handle
+
+
+async def ciber_endorsement_open(h):
+    data = scenario("endorsement_auto") | {
+        "poliza": "POL-2026-1006", "tomador": "Clínica Dental Arenal SL", "nif": "B48330039",
+        "suma_asegurada": 600_000, "cobertura": None,
+    }  # fmt: skip
+    handle = await h.start("EndorsementWorkflow", case_input("ENDORSEMENT", "SUP", data), "SUP-ciber")
+    await reviewing(h, handle)
+    return handle
+
+
 SITUATIONS = [
+    ciber_auto,
+    ciber_waiting_open,
+    ciber_claim_open,
+    ciber_endorsement_open,
     property_auto,
     property_one_signature_open,
     property_reassigned_open,

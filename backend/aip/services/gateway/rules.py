@@ -21,8 +21,9 @@ from ...db import AuditEvent, Case, RuleVersion, dump
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError
 from ...llm.manual import MAX_PROPOSALS, Proposal, apply, propose
-from ...registry import AGENT_BY_KIND, READERS, RULES_WRITER
-from ...rulebook import KIND_OF, SECTIONS, Package
+from ...lookups import LINE_LOOKUPS
+from ...registry import AGENT_BY_KIND, LINE_AGENT, READERS, RULES_WRITER
+from ...rulebook import Package, is_claims, kind_of, line_of
 from ...rulebook_files import MAX_BYTES, MAX_FILES, InvalidPackage, as_zip, parse
 from ...rulebook_files import check as validate
 from ...rulebook_files import dump as to_files
@@ -47,6 +48,13 @@ APPROVER = {
     "pagos": Role.SENIOR_FINANCE,
     "primas": Role.SENIOR_FINANCE,
 }
+
+
+def approver(section: str) -> Role:
+    """Los Ramos configurables, como Property; sus siniestros, como los demás siniestros."""
+    return APPROVER.get(section) or APPROVER["siniestros" if is_claims(section) else "property"]
+
+
 MANUAL_BYTES = 10 * 1024 * 1024
 RECENT = 200  # Expedientes con los que se calcula el efecto de un borrador
 
@@ -127,25 +135,48 @@ def _checked(content: Any) -> Package:
 
 
 # --- Consulta ------------------------------------------------------------------------------------
+def _fact(f: rulebook.Fact, own: bool = False) -> dict[str, Any]:
+    return {
+        "name": f.name,
+        "label": f.label,
+        "type": f.type,
+        "options": f.options,
+        "operators": rulebook.OPERATORS_FOR[f.type],
+        "may_miss": f.may_miss,
+        "own": own,
+    }
+
+
+def _new_line() -> dict[str, Any]:
+    """Con qué se describe un Ramo que todavía no existe: sus datos fijos y las Consultas que puede pedir."""
+    return {
+        "facts": [_fact(f) for f in rulebook.LINE_FACTS],
+        "claim_facts": [_fact(f) for f in rulebook.FACTS["siniestros"].values()],
+        "actions": rulebook.ACTIONS["property"],
+        "claim_actions": rulebook.ACTIONS["siniestros"],
+        "lookups": [
+            {
+                "id": name,
+                "label": use.label,
+                "description": use.use,
+                "facts": [_fact(f) for f in rulebook.LOOKUP_FACTS[name].values()],
+            }
+            for name, use in LINE_LOOKUPS.items()
+        ],
+    }
+
+
 def _section(name: str, package: Package) -> dict[str, Any]:
     return {
         "key": name,
-        "label": SECTIONS[name],
-        "approver": APPROVER[name],
-        "kind": KIND_OF[name],
-        "actions": rulebook.ACTIONS[name],
-        "base": rulebook.BASES.get(name),
+        "label": package.sections()[name],
+        "line": line_of(name),
+        "approver": approver(name),
+        "kind": kind_of(name),
+        "actions": rulebook.actions_of(name),
+        "base": package.base(name),
         "facts": [
-            {
-                "name": f.name,
-                "label": f.label,
-                "type": f.type,
-                "options": f.options,
-                "operators": rulebook.OPERATORS_FOR[f.type],
-                "may_miss": f.may_miss,
-                "own": f.name not in rulebook.FACTS[name],
-            }
-            for f in package.facts(name).values()
+            _fact(f, own=f.name not in package.known_facts(name)) for f in package.facts(name).values()
         ],
     }
 
@@ -164,7 +195,8 @@ async def catalogue(s: Db, _: Identity = Depends(viewer)) -> dict[str, Any]:
     return {
         "company": {"id": package.compania, "name": package.nombre},
         "active": active.version,
-        "sections": [_section(name, package) for name in SECTIONS],
+        "sections": [_section(name, package) for name in package.sections()],
+        "new_line": _new_line(),
         "versions": [_summary(rows, r) | {"open_cases": open_cases.get(r.version, 0)} for r in rows],
     }
 
@@ -296,7 +328,11 @@ async def import_files(
 async def check_files(file: Files, _: Identity = Depends(editor)) -> dict[str, Any]:
     """Comprueba los ficheros de cualquier Compañía sin guardar nada."""
     package = await _uploaded(file)
-    own = [try_example(name, package, c) for name in SECTIONS for c in package.section(name).pruebas.casos]
+    own = [
+        try_example(name, package, c)
+        for name in package.sections()
+        for c in package.section(name).pruebas.casos
+    ]
     return {
         "company": package.compania,
         "digest": package.digest(),
@@ -314,9 +350,11 @@ async def try_content(body: Trial, _: Identity = Depends(editor)) -> dict[str, A
     """Lo que decide un paquete a medio escribir en sus propios casos. No guarda nada."""
     package = _checked(body.content)
     return {
-        "sections": [_section(name, package) for name in SECTIONS],
+        "sections": [_section(name, package) for name in package.sections()],
         "own": [
-            try_example(name, package, c) for name in SECTIONS for c in package.section(name).pruebas.casos
+            try_example(name, package, c)
+            for name in package.sections()
+            for c in package.section(name).pruebas.casos
         ],
     }
 
@@ -417,7 +455,7 @@ async def run_evaluation(version: str, s: Db, ident: Identity = Depends(editor))
     row, active = _pick(rows, version), _active(rows)
     if rulebook_store.status(row, rows, _now()) != "draft":
         raise HTTPException(409, "Solo se evalúan los borradores")
-    agents = {a: await load_agent_config(a) for a in AGENT_BY_KIND.values()}
+    agents = {a: await load_agent_config(a) for a in [*AGENT_BY_KIND.values(), LINE_AGENT]}
     saved = [c for a in READERS for c in await saved_cases(s, a)]
     recent = await s.scalars(
         select(Case)
@@ -442,13 +480,15 @@ class Approval(BaseModel):
     effective_at: AwareDatetime | None = None
 
 
-async def _mine(s: AsyncSession, ident: Identity, sections: list[str]) -> list[str]:
+async def _mine(s: AsyncSession, ident: Identity, sections: list[str], active: Package) -> list[str]:
     """Las secciones que esta persona puede aprobar: con el rol y con Autorización en el área."""
     out = []
     for section in sections:
-        # Los Suplementos no son de un solo ramo: basta con tener Autorización en alguno.
-        area = None if section == "suplementos" else KIND_OF[section]
-        if APPROVER[section] not in ident.roles:
+        # Los Suplementos no son de un solo ramo: basta con tener Autorización en alguno. En un Ramo que todavía
+        # no existe no la puede tener nadie.
+        new = section not in active.sections() and not is_claims(section)
+        area = None if section == "suplementos" or new else kind_of(section)
+        if approver(section) not in ident.roles:
             continue
         if authority.denial(await staffing.authority_of(s, ident.sub, area), area):
             continue
@@ -471,10 +511,14 @@ async def approve(version: str, body: Approval, s: Db, ident: Identity = Depends
         if why := await new_cases_blocker(s, agent, row.evaluation):
             raise HTTPException(409, why)
     needs = _needs(rows, row)
-    mine = await _mine(s, ident, needs)
+    mine = await _mine(s, ident, needs, rulebook_store.package_of(active))
     if not mine:
+        labels = {
+            **rulebook_store.package_of(active).sections(),
+            **rulebook_store.package_of(row).sections(),
+        }
         raise HTTPException(
-            403, f"No tienes autorización para aprobar: {', '.join(SECTIONS[x] for x in needs)}"
+            403, f"No tienes autorización para aprobar: {', '.join(labels.get(x, x) for x in needs)}"
         )
     when = body.effective_at
     if when and when <= now:
@@ -521,7 +565,7 @@ async def cancel(version: str, body: Reason, s: Db, ident: Identity = Depends(ed
     row = _pick(rows, version)
     if rulebook_store.status(row, rows, _now()) != "scheduled":
         raise HTTPException(409, "Solo se cancela una versión programada")
-    if not await _mine(s, ident, _changes(rows, row)):
+    if not await _mine(s, ident, _changes(rows, row), rulebook_store.package_of(_active(rows))):
         raise HTTPException(403, "No cambia nada que puedas aprobar")
     row.approved_at, row.effective_at, row.approvals, row.responsibles = None, None, [], {}
     _audit(s, ident, "RULES_CANCELLED", row, reason=body.reason)

@@ -1,31 +1,40 @@
 """Quién decide: autorizaciones de cada persona y, en suscripción, disponibilidad y carga (ADR 007)."""
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ... import staffing
+from ... import lines, staffing
 from ...contracts import Identity, Role
 from ...db import AuditEvent, AuthorityLimit, Case, User
-from ...rules.authority import AREAS, ROLE_OF
+from ...rulebook import kind_of
+from ...rules.authority import AREAS, ROLE_OF, role_for
 from ...security.access import STAFF, can_see
 from ...security.identity import require
 from ..common import Db
+from .deps import rules_now
 
 router = APIRouter(prefix="/team", tags=["Equipo"])
 viewer = require(*STAFF)
 # Quien decide no fija límites, tampoco los suyos.
 owner = require(Role.GOVERNANCE)
 underwriting = require(Role.UNDERWRITER)
-Area = Literal["PROPERTY", "LIFE", "CLAIM", "PAYOUT", "PREMIUM"]
 
 
-def _view(m: staffing.Member) -> dict[str, Any]:
+async def _areas(s: AsyncSession) -> dict[str, str]:
+    """Las fijas y una por cada Ramo configurable en vigor, detrás de Property y Life."""
+    own = {kind_of(x.id): x.nombre for x in (await rules_now(s)).ramos}
+    fixed = list(AREAS.items())
+    return dict([*fixed[:2], *own.items(), *fixed[2:]])
+
+
+def _view(m: staffing.Member, areas: Iterable[str]) -> dict[str, Any]:
     """`limits` solo trae las áreas de su rol. El reparto, la carga y la disponibilidad son de suscripción."""
     return {
         "username": m.user.username,
@@ -33,7 +42,7 @@ def _view(m: staffing.Member) -> dict[str, Any]:
         "title": m.user.title,
         "senior": Role.SENIOR_UNDERWRITER in m.user.roles,
         "available": m.user.available,
-        "limits": {a: m.limits.get(a, 0) for a in AREAS if ROLE_OF[a] in m.user.roles},
+        "limits": {a: m.limits.get(a, 0) for a in areas if role_for(a) in m.user.roles},
         "load": m.load,
         "open_cases": m.open_cases,
     }
@@ -57,7 +66,12 @@ async def members(s: Db, ident: Identity = Depends(viewer)) -> dict[str, Any]:
             Case.status == "PENDING_REVIEW", Case.queue == "UNDERWRITING", Case.assigned_to.is_(None)
         )
     )
-    return {"members": [_view(m) for m in await staffing.team(s, roles)], "unassigned": unassigned}
+    areas = await _areas(s)
+    return {
+        "members": [_view(m, areas) for m in await staffing.team(s, roles)],
+        "unassigned": unassigned,
+        "areas": [{"area": a, "label": label, "line": lines.is_line(a)} for a, label in areas.items()],
+    }
 
 
 class Limit(BaseModel):
@@ -67,12 +81,14 @@ class Limit(BaseModel):
 
 @router.put("/{username}/limits/{area}")
 async def set_limit(
-    username: str, area: Area, body: Limit, s: Db, ident: Identity = Depends(owner)
+    username: str, area: str, body: Limit, s: Db, ident: Identity = Depends(owner)
 ) -> dict[str, Any]:
     """Vale desde la siguiente acción: el workflow la vuelve a leer cada vez."""
     if username == ident.sub:
         raise HTTPException(403, "Nadie cambia su propio límite")
-    await _member(s, username, ROLE_OF[area])
+    if area not in await _areas(s):
+        raise HTTPException(422, f"No existe el área {area}")
+    await _member(s, username, role_for(area))
     row = await s.get(AuthorityLimit, (username, area))
     before = float(row.amount) if row else 0
     if row is None:

@@ -3,6 +3,7 @@
 import copy
 import random
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from hypothesis import given, settings
@@ -23,6 +24,7 @@ from aip.rules.engine import try_example
 from aip.rules.form import fields
 from aip.samples import SCENARIOS
 from aip.services import evaluation
+from aip.services.gateway import treasury
 
 ROOT = Path(config.COMPANIES_DIR)
 A, B = (read_folder(ROOT / name) for name in ("compania-a", "compania-b"))
@@ -45,7 +47,7 @@ def edited(base=A, **changes):
 @pytest.mark.parametrize("package", [A, B], ids=["A", "B"])
 def test_a_package_survives_the_round_trip(package):
     files = dump(package)
-    assert sorted(files) == sorted(FILES)
+    assert sorted(f for f in files if not f.startswith("ramos/")) == sorted(FILES)
     assert parse(files) == package
     assert check(package.model_dump(mode="json")).digest() == package.digest()
     assert problems(package) == []
@@ -53,7 +55,9 @@ def test_a_package_survives_the_round_trip(package):
 
 @pytest.mark.parametrize("package", [A, B], ids=["A", "B"])
 def test_each_company_passes_its_own_cases(package):
-    results = [try_example(s, package, c) for s in SECTIONS for c in package.section(s).pruebas.casos]
+    results = [
+        try_example(s, package, c) for s in package.sections() for c in package.section(s).pruebas.casos
+    ]
     assert len(results) > 10
     assert [r for r in results if not r["ok"]] == []
 
@@ -444,6 +448,20 @@ def test_finance_rules_of_each_company():
     assert company.premium_reviews(3200, 3199, A) == []
     assert company.premium_reviews(3200, 3050, A) == ["Descuadre de -150,00 EUR respecto a la prima del PAS"]
     assert company.premium_reviews(3200, 3199, B)
+
+
+@pytest.mark.parametrize("package", [A, B])
+async def test_the_finance_summary_shows_the_limits_in_force(monkeypatch, package):
+    row = mock.Mock(digest=f"resumen-{id(package)}", content=package.model_dump(mode="json"))
+    monkeypatch.setattr(treasury.rulebook_store, "active", mock.AsyncMock(return_value=row))
+    monkeypatch.setattr(treasury, "http", mock.AsyncMock(return_value=[{"replays": 1}, {"replays": 0}]))
+    session = mock.AsyncMock()
+    session.execute.return_value = mock.Mock(one=lambda: (250, 2))
+    session.scalar.return_value = False
+    summary = await treasury.summary(session, None)
+    terms = package.pagos.condiciones
+    assert (summary["daily_cap"], summary["max_auto_payout"]) == (terms.tope_diario, terms.automatico_hasta)
+    assert (summary["used"], summary["automatic_count"], summary["deduplicated"]) == (250.0, 2, 1)
 
 
 # --- Campos: solo los que hacen falta -----------------------------------------------------------------

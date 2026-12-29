@@ -31,7 +31,7 @@ class Paper:
     """Un documento del envío, visto por lo que dice de sí mismo."""
 
     type: DocType
-    kind: Kind | None = None  # el trámite, si es una solicitud, o el que sugiere su tipo
+    kind: str | None = None  # el trámite, si es una solicitud, o el que sugiere su tipo
     subjects: frozenset[str] = frozenset()  # DNI, NIF y pólizas que nombra
     identity: dict[str, str] = field(default_factory=dict)
 
@@ -40,7 +40,7 @@ class Paper:
 class Part:
     """Documentos que irían a un mismo Expediente. El primero es la solicitud."""
 
-    kind: Kind | None
+    kind: str | None
     files: tuple[int, ...]
 
 

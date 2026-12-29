@@ -1,9 +1,12 @@
 """Suscripción multirramo y suplementos."""
 
 import asyncio
+from datetime import timedelta
 from typing import Any
 
 from temporalio import workflow
+from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError
 
 from .base import CaseWorkflow, agent_responsible, rules_responsible, run
 from .research import investigate
@@ -26,15 +29,19 @@ with workflow.unsafe.imports_passed_through():
         Route,
         RulesConfig,
     )
+    from ..lines import is_line
     from ..llm.schemas import SPECS
-    from ..lookups import LOOKUPS
+    from ..lookups import LINE_LOOKUPS, LOOKUPS
     from ..money import euros
     from ..products import INITIAL, INITIAL_VERSION, LABELS
     from ..registry import RESEARCH
-    from ..rulebook import SECTION_OF, CoverTerms
+    from ..rulebook import CoverTerms, Package, section_of
     from ..rules import company
     from ..rules import research as research_rules
     from ..rules import underwriting as rules
+
+
+LOOKUP_RETRY = RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=4)
 
 
 def product_responsible(product: ProductConfig) -> dict[str, Any]:
@@ -80,7 +87,7 @@ class UnderwritingWorkflow(CaseWorkflow):
     @property
     def terms(self) -> CoverTerms:
         assert self.rules
-        return self.rules.package.section(SECTION_OF[self.kind]).condiciones
+        return self.rules.package.section(section_of(self.kind)).condiciones
 
     def _decide(self, risk: dict[str, Any], t: dict[str, float]) -> tuple[Rating | None, Decision]:
         if self.rules:
@@ -133,8 +140,12 @@ class UnderwritingWorkflow(CaseWorkflow):
     async def underwrite(self, inp: CaseInput) -> CaseResult:
         self.inp = inp
         await self.begin(inp.case_id, inp.kind, inp.broker_id, inp.channel)
+        if self.rules and section_of(self.kind) not in self.rules.package.sections():
+            # La entrada ya lo comprueba: se ha retirado justo entonces.
+            return await self._reject(["La Compañía ya no ofrece este ramo"], automatic=True)
         # Antes de la versión 3 los precios estaban en el código, con los valores de la inicial.
-        self.product = INITIAL[self.kind]
+        if self.kind in INITIAL:
+            self.product = INITIAL[self.kind]
         if 3 <= self.version < 10:
             self.product = await run(core_acts.load_product, self.kind, queue=config.TQ_INGESTION)
         problem = await self.extract()
@@ -171,6 +182,10 @@ class UnderwritingWorkflow(CaseWorkflow):
             coverages, deductible = self.product.terms.coverages, self.product.terms.deductible
             pinned = {"product_version": self.product.version} if self.version >= 3 else {}
         terms["coberturas"] = coverages
+        if self.rules and is_line(self.kind):
+            # Van en el contrato: el siniestro paga con ellos aunque el ramo cambie después.
+            limits = self.rules.package.section(section_of(self.kind)).condiciones.sublimites
+            terms["sublimites"] = {x.cobertura: x.hasta for x in limits}
         policy = await run(
             pas.pas_create_policy,
             {
@@ -310,6 +325,34 @@ class LifeUnderwritingWorkflow(UnderwritingWorkflow):
         return await self.underwrite(inp)
 
 
+async def _ask(tool: str, value: str) -> dict[str, Any]:
+    """Una fuente que no responde no detiene el Expediente: el dato falta y decide una persona."""
+    try:
+        return await run(internal.run_lookup, tool, value, queue=config.TQ_INTERNAL, retry=LOOKUP_RETRY)
+    except ActivityError:
+        return {"found": False}
+
+
+async def ask_lookups(package: Package, kind: str, values: dict[str, Any]) -> dict[str, Any]:
+    """Las Consultas del Ramo que ya se pueden hacer. Se hacen todas, siempre las mismas y a la vez."""
+    uses = [u for u in package.section(section_of(kind)).consultas if values.get(u.con) is not None]
+    answers = await asyncio.gather(*(_ask(LINE_LOOKUPS[u.consulta].name, str(values[u.con])) for u in uses))
+    return {"lookups": {u.consulta: answer for u, answer in zip(uses, answers, strict=True)}}
+
+
+@workflow.defn
+class LineUnderwritingWorkflow(UnderwritingWorkflow):
+    """El de todos los Ramos configurables. Lo que cambia de uno a otro está en su definición (ADR 015)."""
+
+    async def enrich(self, risk: dict[str, Any]) -> dict[str, Any]:
+        assert self.rules
+        return await ask_lookups(self.rules.package, self.kind, risk)
+
+    @workflow.run
+    async def run(self, inp: CaseInput) -> CaseResult:
+        return await self.underwrite(inp)
+
+
 @workflow.defn
 class EndorsementWorkflow(CaseWorkflow):
     rules_roles = (Role.SENIOR_UNDERWRITER,)
@@ -334,7 +377,7 @@ class EndorsementWorkflow(CaseWorkflow):
     def responsibles(self) -> list[dict[str, Any]]:
         out = super().responsibles()
         if self.tariff and self.rules and self.tariff.version != self.rules.version:
-            out.append(rules_responsible(self.tariff, self.kind))
+            out.append(rules_responsible(self.tariff, self.rules_section()))
         return [*out, *([product_responsible(self.product)] if self.product else [])]
 
     def approval_blocker(self) -> str | None:
@@ -357,24 +400,32 @@ class EndorsementWorkflow(CaseWorkflow):
         enrichment: dict[str, Any] = {}
         self.changes, self.delta, self.missing, self.product = {}, 0.0, [], None
         self.tariff = None
+        unsupported: list[str] = []
         if self.policy:
             await self.bind(self.policy["holder_name"], self.policy["holder_nif"])
             terms, lob = self.policy["terms"], self.policy["lob"]
             self.changes = rules.endorsement_changes(self.ex, terms)
-            product, facts = INITIAL[lob], terms
+            product, facts = INITIAL.get(lob), terms
             # La tarifa es la del contrato, no la vigente.
             if self.rules and self.policy.get("rules_version"):
                 self.tariff = await run(
                     core_acts.load_rules, self.policy["rules_version"], queue=config.TQ_INGESTION
                 )
-            elif self.version >= 3:
+            elif self.version >= 3 and product:
                 pinned = self.policy.get("product_version") or INITIAL_VERSION
                 product = await run(core_acts.load_product, lob, pinned, queue=config.TQ_INGESTION)
                 self.product = product
             if self.version >= 3:
                 facts = rules.endorsement_facts(self.ex, lob, terms, self.t["min_confidence"])
                 self.missing = rules.missing_policy_facts(lob, facts)
-            if lob == "LIFE":
+            if is_line(lob):
+                if self.tariff:
+                    package = self.tariff.package
+                    self.changes, unsupported = company.line_changes(lob, self.changes, package)
+                    enrichment = await ask_lookups(package, lob, facts)
+                else:
+                    self.missing = ["las reglas de su ramo"]
+            elif lob == "LIFE":
                 if not self.missing:
                     # Los 40 años solo quedan para las versiones 1 y 2.
                     age, smoker = int(facts.get("edad", 40)), bool(facts.get("fumador"))
@@ -396,6 +447,7 @@ class EndorsementWorkflow(CaseWorkflow):
                         lob, policy, self.changes, enrichment, self.tariff.package
                     )
                 else:
+                    assert product
                     rating, self.delta = rules.rate_endorsement(
                         lob, policy, self.changes, enrichment, product.terms
                     )
@@ -428,6 +480,9 @@ class EndorsementWorkflow(CaseWorkflow):
             )
         if self.missing and self.decision.route != Route.AUTO_REJECT:
             self.to_human(f"Prima sin calcular: la póliza no guarda {', '.join(self.missing)}")
+        if self.decision.route != Route.AUTO_REJECT:
+            for reason in unsupported:
+                self.to_human(reason)
         key = rules.sum_key(self.policy["terms"]) if self.policy else ""
         await self.project(
             "ENDORSEMENT_ASSESSED",

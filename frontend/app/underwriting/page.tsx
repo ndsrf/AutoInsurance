@@ -16,11 +16,11 @@ import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
 import { Assignment } from "@/components/team";
 import { Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
-import { KIND, LOOKUP, RESEARCH_END, eur, eur0, show, timeLeft, when } from "@/lib/format";
+import { ANSWER, KIND, LINE_LOOKUP, LOOKUP, RESEARCH_END, eur, eur0, show, timeLeft, when } from "@/lib/format";
 import { useApi, useSession } from "@/lib/session";
 import type { CaseDetail, CaseRow, Research, User } from "@/lib/types";
 
-const UW = "PROPERTY,LIFE,ENDORSEMENT";
+const FIXED = ["PROPERTY", "LIFE", "ENDORSEMENT"];
 const TERMS: Record<string, string> = {
   suma_asegurada: "Suma asegurada",
   capital: "Capital",
@@ -39,15 +39,17 @@ export default function Page() {
 }
 
 function Workbench() {
-  const { user, users } = useSession();
+  const { user, users, lines } = useSession();
+  const kinds = [...FIXED, ...lines.map((l) => l.kind)];
+  const uw = kinds.join(",");
   const [view, setView] = useState<"mine" | "team" | "waiting" | "all">(
     user.roles.includes("underwriter") ? "mine" : "team",
   );
   const [kind, setKind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const queue = useApi<CaseRow[]>("/cases?queue=UNDERWRITING");
-  const waiting = useApi<CaseRow[]>(`/cases?kind=${UW}&status=WAITING_BROKER`);
-  const all = useApi<CaseRow[]>(view === "all" ? `/cases?kind=${UW}` : null);
+  const waiting = useApi<CaseRow[]>(`/cases?kind=${uw}&status=WAITING_BROKER`);
+  const all = useApi<CaseRow[]>(view === "all" ? `/cases?kind=${uw}` : null);
   const source = { mine: queue, team: queue, waiting, all }[view];
   const own = queue.data?.filter((c) => isMine(c, user));
   const rows = (view === "mine" ? own : source.data)?.filter((c) => !kind || c.kind === kind);
@@ -84,7 +86,7 @@ function Workbench() {
               className="flex-1 rounded-md border border-line bg-surface px-2 py-1 text-ink"
             >
               <option value="">Todos</option>
-              {UW.split(",").map((k) => (
+              {kinds.map((k) => (
                 <option key={k} value={k}>
                   {KIND[k]}
                 </option>
@@ -200,7 +202,7 @@ function Detail({ id }: { id: string }) {
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!c) return <Panel><Empty>Cargando…</Empty></Panel>;
   const { enrichment: en, rating, diff } = c.data;
-  const { geo, building, losses, actuarial } = en ?? {};
+  const { geo, building, losses, actuarial, lookups } = en ?? {};
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">
@@ -256,6 +258,21 @@ function Detail({ id }: { id: string }) {
                 <Row label="Siniestros previos">
                   {show(losses.count)} en {show(losses.years)} años
                 </Row>
+              )}
+              {Object.entries(lookups ?? {}).map(([name, found]) =>
+                (found as Record<string, unknown>).found === false ? (
+                  <Row key={name} label={LINE_LOOKUP[name] ?? name}>
+                    Sin respuesta
+                  </Row>
+                ) : (
+                  Object.entries(found as Record<string, unknown>)
+                    .filter(([key]) => key in ANSWER)
+                    .map(([key, value]) => (
+                      <Row key={`${name}-${key}`} label={ANSWER[key]}>
+                        {show(value)}
+                      </Row>
+                    ))
+                ),
               )}
               {actuarial && (
                 <Row label="Mortalidad anual">

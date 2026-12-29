@@ -6,7 +6,7 @@ import random
 
 import httpx
 import pytest
-from conftest import CARLOS, LAURA, case_input
+from conftest import CARLOS, COMPANY_A, LAURA, case_input
 from fastapi import HTTPException
 from PIL import Image
 from sqlalchemy import select
@@ -37,6 +37,7 @@ from aip.llm.client import from_structured
 from aip.llm.reading import read_document
 from aip.rules import envelope
 from aip.rules.envelope import Paper, Part, split
+from aip.rules.form import fields
 from aip.samples import SCENARIOS
 from aip.services.gateway import ingest, mails
 
@@ -60,8 +61,10 @@ def extra(name: str, d: dict | None = None) -> bytes:
 @pytest.mark.parametrize("scenario", [s for s in SCENARIOS if SCENARIOS[s].layout != "email"])
 def test_every_application_is_recognised(scenario):
     sc = SCENARIOS[scenario]
-    pages = [p.text for p in read_pages(render(sc.layout, sc.kind, data(scenario)), 1)]
-    assert classify_document(pages) == (A, sc.kind)
+    pages = [
+        p.text for p in read_pages(render(sc.layout, sc.kind, data(scenario), fields(sc.kind, COMPANY_A)), 1)
+    ]
+    assert classify_document(pages, ramos=COMPANY_A.ramos) == (A, sc.kind)
 
 
 @pytest.mark.parametrize(

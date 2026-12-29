@@ -13,7 +13,7 @@ from pydantic import BaseModel, ValidationError
 from .. import rulebook
 from ..contracts import AgentConfig
 from ..documents.reader import contains_quote
-from ..rulebook import ACTIONS, BASES, OPERATORS_FOR, SECTIONS, OwnField, Package, Rule
+from ..rulebook import OPERATORS_FOR, OwnField, Package, Rule, actions_of, is_claims, is_cover, line_of
 from ..rulebook import Step as PriceStep
 from ..rulebook_files import InvalidPackage, check, dump, load
 from . import mock_manual
@@ -45,13 +45,13 @@ class Reading(BaseModel):
 
 def _catalogue(package: Package) -> str:
     out = []
-    for name in SECTIONS:
+    for name in package.sections():
         facts = "\n".join(
             f"- {f.name}: {f.label} ({' '.join(OPERATORS_FOR[f.type])}"
             f"{'; ' + ', '.join(f.options) if f.options else ''})"
             for f in package.facts(name).values()
         )
-        out.append(f"## {name}\nResultados: {', '.join(ACTIONS[name])}\nDatos:\n{facts}")
+        out.append(f"## {name}\nResultados: {', '.join(actions_of(name))}\nDatos:\n{facts}")
     return "\n\n".join(out)
 
 
@@ -92,7 +92,7 @@ async def propose(
 
 
 def _verified(item: Any, pages: list[str], package: Package, redactor: Redactor) -> Proposal | None:
-    if not isinstance(item, dict) or item.get("section") not in SECTIONS:
+    if not isinstance(item, dict) or item.get("section") not in package.sections():
         return None
     quote, page = redactor.restore(str(item.get("quote") or "")), item.get("page")
     if not isinstance(page, int) or not 1 <= page <= len(pages) or not contains_quote(pages[page - 1], quote):
@@ -146,18 +146,25 @@ def apply(package: Package, chosen: list[Proposal]) -> Package:
     """El paquete con las propuestas elegidas. Pasa las mismas comprobaciones que si lo escribiera una persona."""
     content = package.model_dump(mode="json")
     for p in chosen:
+        where = package.sections()[p.section]
         try:
-            _apply(content[p.section], p)
+            _apply(_section(content, p.section), p, where)
         except ValidationError as e:
-            raise InvalidPackage([f"{SECTIONS[p.section]}: {x['msg']}" for x in e.errors()]) from e
+            raise InvalidPackage([f"{where}: {x['msg']}" for x in e.errors()]) from e
         except KeyError as e:
-            raise InvalidPackage([f"{SECTIONS[p.section]}: falta {e} en la propuesta"]) from e
+            raise InvalidPackage([f"{where}: falta {e} en la propuesta"]) from e
     return check(content)
 
 
-def _apply(section: dict[str, Any], p: Proposal) -> None:
-    where = SECTIONS[p.section]
-    if p.part in ("prima", "paso", "valor", "campo") and p.section not in BASES:
+def _section(content: dict[str, Any], name: str) -> dict[str, Any]:
+    if (line := line_of(name)) is None:
+        return content[name]
+    found = next(x for x in content["ramos"] if x["id"] == line)
+    return found["siniestros"] if is_claims(name) else found
+
+
+def _apply(section: dict[str, Any], p: Proposal, where: str) -> None:
+    if p.part in ("prima", "paso", "valor", "campo") and not is_cover(p.section):
         raise InvalidPackage([f"{where}: esta sección no lleva prima ni campos propios"])
     if p.part == "criterio":
         _put(section["criterios"], "id", Rule.model_validate(p.content).model_dump(mode="json"))

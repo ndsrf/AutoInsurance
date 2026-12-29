@@ -426,6 +426,8 @@ def claims() -> None:
     ok(decide("elena.finance2", pay))
     wait(c, "PAID")
     check("4 ojos: pagado con dos firmantes", True)
+    r = api("elena.finance2", "GET", "/finance/summary")
+    check("Finanzas ve el tope diario y lo pagado hoy", r.status_code == 200 and r.json()["used"] > 0, r.text)
 
     c = wait(launch("claim_review"), "PENDING_REVIEW")
     ok(decide("laura.claims", c["id"], "REJECT", justification="Daño excluido en la póliza"))
@@ -758,8 +760,89 @@ def company_rules() -> None:
     check("...y no cambia nada por su cuenta", version(back)["status"] == "active")
 
 
+def configurable_lines() -> None:
+    """Todo lo de aquí se hace con datos: ni la plataforma ni sus workflows saben qué es un dron."""
+    section("13. Ramos configurables")
+    c = wait(launch("ciber_auto"), "PENDING_SIGNATURE")
+    asked = c["data"]["enrichment"]["lookups"]
+    check(
+        "Ciber: se consulta el dominio y la siniestralidad",
+        set(asked) == {"dominio", "siniestralidad"},
+        asked,
+    )
+    check("...y se aprueba solo, con la prima de sus reglas", c["route"] == "AUTO_APPROVE", c["route"])
+    c = wait(launch("ciber_unanswered"), "WAITING_BROKER")
+    check(
+        "Se pide al bróker el dato propio que falta",
+        c["data"]["review"]["gaps"]["ask"] == ["copias"],
+        c["data"],
+    )
+    c = wait(launch("ciber_claim"), "PAID")
+    cover = c["data"]["coverage"]
+    check("Siniestro de Ciber pagado sin la franquicia", cover["payable"] == cover["claimed"] - 500, cover)
+    c = wait(launch("ciber_claim_no_invoice"), "PENDING_REVIEW")
+    check("Sin la factura que exige el ramo, lo ve una persona", "actura" in reasons(c), reasons(c))
+
+    def content_of(version: str) -> dict[str, Any]:
+        return ok(api("carlos.qa", "GET", f"/rules/versions/{version}"))["content"]
+
+    def publish(content: dict[str, Any], notes: str) -> dict[str, Any]:
+        body = {"content": content, "notes": notes}
+        name = ok(api("carlos.qa", "POST", "/rules/drafts", json=body))["version"]
+        row = ok(api("carlos.qa", "POST", f"/rules/versions/{name}/evaluate"))
+        check(f"{notes}: supera la evaluación", row["evaluation"]["passed"], row["evaluation"])
+        ok(api("marta.senior", "POST", f"/rules/versions/{name}/approve", json={}))
+        return ok(api("rosa.claims", "POST", f"/rules/versions/{name}/approve", json={}))
+
+    def submit(kind: str) -> httpx.Response:
+        nif = f"B{random.randrange(10**8):08d}"
+        data = {
+            "tomador": "Vuelos De Prueba SL", "nif": nif, "suma_asegurada": 200000, "sector": "Comercio",
+            "facturacion": 900000, "web": "vuelos.example", "doble_factor": True, "copias": "diarias",
+        }  # fmt: skip
+        headers = {"Authorization": f"Bearer {tokens['ana.underwriter']}", "Idempotency-Key": f"demo-{nif}"}
+        body = {"kind": kind, "broker_id": "BRK-ATLAS", "data": data}
+        return http.post(f"{GATEWAY}/ingest/submissions", json=body, headers=headers)
+
+    before = content_of(ok(api("carlos.qa", "GET", "/rules"))["active"])
+    check("Un ramo que no existe se rechaza", submit("DRONES").status_code == 422)
+    drones = copy.deepcopy(next(x for x in before["ramos"] if x["id"] == "ciber"))
+    drones |= {
+        "id": "drones",
+        "nombre": "Drones",
+        "descripcion": "Seguro de vuelo de drones de uso profesional",
+        "titulos": ["seguro para mis drones"],
+        "palabras": ["aeronave no tripulada", "licencia de vuelo"],
+    }
+    drones["condiciones"]["automatico_hasta"] = 100000
+    # Las reglas exigen al menos un caso que acabe aprobado.
+    drones["pruebas"]["casos"][0]["datos"]["suma_asegurada"] = 90000
+    # Con otro límite automático, los casos de Ciber que salían solos los ve una persona.
+    trial = {**before, "ramos": [*before["ramos"], drones]}
+    tried = ok(api("carlos.qa", "POST", "/rules/try", json={"content": trial}))["own"]
+    got = {t["id"]: t for t in tried if t["section"] == "drones"}
+    for example in drones["pruebas"]["casos"]:
+        example["esperado"] = {"decision": got[example["id"]]["got"], "prima": got[example["id"]]["premium"]}
+    row = publish(trial, "Ramo «Drones», creado por make demo")
+    check("Un ramo nuevo entra en vigor sin desplegar nada", row["status"] == "active", row["status"])
+    try:
+        c = wait(ok(submit("DRONES"))["case_id"], "PENDING_REVIEW")
+        check("Nadie lo tiene autorizado: queda sin asignar", c["assigned_to"] is None, c["assigned_to"])
+        r = decide("marta.senior", c["id"])
+        check("...y nadie lo decide", r.status_code == 403, r.text)
+        limit = {"limit": 500000, "reason": "Creado por make demo"}
+        ok(api("admin.arch", "PUT", "/team/marta.senior/limits/DRONES", json=limit))
+        c = wait(ok(submit("DRONES"))["case_id"], "PENDING_REVIEW")
+        check("Con límite, le llega a esa persona", assignee(c["id"]) == "marta.senior", c["assigned_to"])
+        ok(decide("marta.senior", c["id"]))
+        check("...y se emite", wait(c["id"], "PENDING_SIGNATURE")["policy_id"] is not None)
+    finally:
+        publish(before, "Retirada de «Drones», creada por make demo")
+    check("Retirado, ya no se acepta", submit("DRONES").status_code == 422)
+
+
 def team() -> None:
-    section("13. Reparto y autorizaciones")
+    section("14. Reparto y autorizaciones")
 
     def members() -> dict[str, dict[str, Any]]:
         return {m["username"]: m for m in ok(api("admin.arch", "GET", "/team"))["members"]}
@@ -843,7 +926,7 @@ def team() -> None:
 
 
 def accounts() -> None:
-    section("14. Usuarios")
+    section("15. Usuarios")
     who = f"irene.gil{uuid.uuid4().hex[:6]}"  # un usuario borrado no libera su nombre
     new = {"username": who, "name": "Irene Gil", "title": "Suscriptora", "profile": "underwriter"}
     r = api("admin.arch", "POST", "/users", json=new)
@@ -868,7 +951,7 @@ def accounts() -> None:
 
 
 def missing_data() -> None:
-    section("15. Datos que faltan")
+    section("16. Datos que faltan")
     c = wait(launch("life_unanswered"), "WAITING_BROKER")
     asked = c["data"]["request"]
     check("Falta un dato: se pide solo y sin pasar por la cola", asked["automatic"] and not c["queue"], asked)
@@ -928,6 +1011,7 @@ def main() -> int:
         governance()
         golden_cases()
         company_rules()
+        configurable_lines()
         team()
         accounts()
         missing_data()

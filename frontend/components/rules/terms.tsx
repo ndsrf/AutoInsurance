@@ -2,17 +2,20 @@
 
 import { Button, Panel } from "../ui";
 import { INPUT, Labelled, ListInput, NumberInput, Order } from "./inputs";
-import { termLabel, type SectionKey, type Terms } from "./model";
+import { termLabel, type ClaimPaper, type Mapping, type SectionKey, type Sublimit, type Terms } from "./model";
 
-type Mapping = { tipo: string; cobertura: string }[];
+const PAPERS: ClaimPaper[] = ["factura", "informe"];
 
 export function TermsEditor({
   section,
   terms,
+  covers = [],
   update,
 }: {
   section: SectionKey;
   terms: Terms;
+  /** Las coberturas de un Ramo configurable, para elegir entre ellas. */
+  covers?: string[];
   update: (change: (t: Terms) => void) => void;
 }) {
   return (
@@ -26,8 +29,10 @@ export function TermsEditor({
                 <ListInput required value={value as string[]} onChange={(v) => update((t) => void (t[key] = v))} />
               </Labelled>
             );
-          if (key === "cobertura_por_tipo")
-            return <MappingEditor key={key} label={label} rows={value as Mapping} onChange={(v) => update((t) => void (t[key] = v))} />;
+          if (key === "sublimites")
+            return <SublimitEditor key={key} label={label} rows={value as Sublimit[]} covers={covers} onChange={(v) => update((t) => void (t[key] = v))} />;
+          if (key === "cobertura_por_tipo" || key === "tipos")
+            return <MappingEditor key={key} label={label} rows={value as Mapping[]} covers={key === "tipos" ? covers : undefined} onChange={(v) => update((t) => void (t[key] = v))} />;
           return (
             <Labelled key={key} label={label}>
               <NumberInput required value={value as number | null} onChange={(v) => update((t) => void (t[key] = v))} />
@@ -39,19 +44,81 @@ export function TermsEditor({
   );
 }
 
-function MappingEditor({ label, rows, onChange }: { label: string; rows: Mapping; onChange: (v: Mapping) => void }) {
-  const set = (i: number, change: Partial<Mapping[number]>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...change } : r)));
+/** La cobertura que ya no existe sigue a la vista hasta que se elija otra. */
+function CoverSelect({ label, value, covers, onChange }: { label: string; value: string; covers: string[]; onChange: (v: string) => void }) {
+  return (
+    <select aria-label={label} required value={value} onChange={(e) => onChange(e.target.value)} className={`${INPUT} flex-1 basis-28`}>
+      {!covers.includes(value) && <option value={value}>{value ? `${value} (ya no existe)` : "Elige una cobertura"}</option>}
+      {covers.map((c) => (
+        <option key={c}>{c}</option>
+      ))}
+    </select>
+  );
+}
+
+function SublimitEditor({ label, rows, covers, onChange }: { label: string; rows: Sublimit[]; covers: string[]; onChange: (v: Sublimit[]) => void }) {
+  const set = (i: number, change: Partial<Sublimit>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...change } : r)));
   return (
     <fieldset className="space-y-2 sm:col-span-2">
-      <legend className="mb-1 text-sm text-muted">{label} (gana el primer tipo que aparece en el parte)</legend>
+      <legend className="mb-1 text-sm text-muted">{label}. Las demás llegan a la suma asegurada.</legend>
       {rows.map((r, i) => (
         <div key={i} className="flex flex-wrap items-center gap-2">
+          <CoverSelect label={`Cobertura con límite ${i + 1}`} value={r.cobertura} covers={covers} onChange={(cobertura) => set(i, { cobertura })} />
+          <NumberInput required aria-label={`Límite de la cobertura ${i + 1}`} value={r.hasta} onChange={(hasta) => set(i, { hasta })} className="w-36!" />
+          <Order what="límite de cobertura" index={i} total={rows.length} onRemove={() => onChange(rows.filter((_, j) => j !== i))} />
+        </div>
+      ))}
+      <Button onClick={() => onChange([...rows, { cobertura: "", hasta: null }])}>Añadir límite</Button>
+    </fieldset>
+  );
+}
+
+/** Con `covers`, el de un Ramo configurable: la cobertura se elige y se dice qué documentos hacen falta. */
+function MappingEditor({
+  label,
+  rows,
+  covers,
+  onChange,
+}: {
+  label: string;
+  rows: Mapping[];
+  covers?: string[];
+  onChange: (v: Mapping[]) => void;
+}) {
+  const set = (i: number, change: Partial<Mapping>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...change } : r)));
+  return (
+    <fieldset className="space-y-2 sm:col-span-2">
+      <legend className="mb-1 text-sm text-muted">
+        {label} (gana el primer tipo que aparece en el parte){covers && ". Sin los documentos marcados, lo ve una persona."}
+      </legend>
+      {rows.map((r, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
           <input aria-label={`Tipo de siniestro ${i + 1}`} required value={r.tipo} onChange={(e) => set(i, { tipo: e.target.value })} className={`${INPUT} flex-1 basis-28`} />
-          <input aria-label={`Cobertura del tipo ${i + 1}`} required value={r.cobertura} onChange={(e) => set(i, { cobertura: e.target.value })} className={`${INPUT} flex-1 basis-28`} />
+          {covers ? (
+            <>
+              <CoverSelect label={`Cobertura del tipo ${i + 1}`} value={r.cobertura} covers={covers} onChange={(cobertura) => set(i, { cobertura })} />
+              {PAPERS.map((p) => (
+                <label key={p} className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    aria-label={`Exigir ${p} en el tipo ${i + 1}`}
+                    checked={!!r.documentos?.includes(p)}
+                    onChange={(e) => set(i, { documentos: PAPERS.filter((x) => (x === p ? e.target.checked : r.documentos?.includes(x))) })}
+                    className="accent-brand"
+                  />
+                  {p}
+                </label>
+              ))}
+            </>
+          ) : (
+            <input aria-label={`Cobertura del tipo ${i + 1}`} required value={r.cobertura} onChange={(e) => set(i, { cobertura: e.target.value })} className={`${INPUT} flex-1 basis-28`} />
+          )}
           <Order what="tipo de siniestro" index={i} total={rows.length} onRemove={() => onChange(rows.filter((_, j) => j !== i))} />
         </div>
       ))}
-      <Button onClick={() => onChange([...rows, { tipo: "", cobertura: "" }])}>Añadir tipo</Button>
+      <Button onClick={() => onChange([...rows, covers ? { tipo: "", cobertura: "", documentos: [] } : { tipo: "", cobertura: "" }])}>
+        Añadir tipo
+      </Button>
     </fieldset>
   );
 }

@@ -1,0 +1,11 @@
+- id: rescate
+  si:
+    - tipo contiene [extorsión, rescate]
+  entonces: revisar
+  motivo: Un rescate lo decide siempre una persona
+
+- id: poliza-reciente
+  si:
+    - dias_desde_efecto < 30
+  entonces: revisar
+  motivo: "Siniestro a los {dias_desde_efecto} días de contratar"

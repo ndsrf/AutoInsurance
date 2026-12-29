@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from ..lines import is_line
 from ..reference import is_nif
 
 # Palabras que hacen dudoso el valor al que acompañan.
@@ -101,6 +102,24 @@ SPECS: dict[str, list[FieldSpec]] = {
         F("ref_banco", "Referencia bancaria", "text", False),
     ],
 }  # fmt: skip
+
+# Lo que lleva la solicitud de cualquier Ramo configurable. Lo demás son campos de la Compañía.
+LINE_SPECS = [
+    F("tomador", "Tomador", "text"),
+    F("nif", "NIF/CIF", "nif"),
+    F("suma_asegurada", "Suma asegurada", "money"),
+    F("efecto", "Fecha de efecto", "date", False),
+]
+
+
+def specs_of(kind: str) -> list[FieldSpec]:
+    """Los campos que el producto conoce de un trámite. Vacío si no se lee ningún documento."""
+    return SPECS.get(kind) or (LINE_SPECS if is_line(kind) else [])
+
+
+def is_read(kind: str | None) -> bool:
+    return kind is not None and bool(specs_of(kind))
+
 
 # Cómo se le explica a una persona qué se espera en cada casilla.
 EXPECTED = {

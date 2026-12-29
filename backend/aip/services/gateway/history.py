@@ -13,7 +13,7 @@ from ...history import timeline
 from ...security.access import CASEWORK
 from ...security.identity import require
 from ..common import Db
-from .deps import case_view, check_visible, http, visible_kinds
+from .deps import case_view, check_visible, http, opens
 
 router = APIRouter(tags=["Historial"])
 caseworker = require(*CASEWORK)
@@ -25,7 +25,9 @@ async def _timeline(
     ids = [c.id for c in cases]
     events = await s.scalars(select(AuditEvent).where(AuditEvent.case_id.in_(ids)))
     notices = await s.scalars(select(Notification).where(Notification.case_id.in_(ids)))
-    return timeline(cases, events, notices, visible=visible_kinds(ident), pas=pas or [])
+    return timeline(
+        cases, events, notices, visible={c.kind for c in cases if opens(ident, c.kind)}, pas=pas or []
+    )
 
 
 @router.get("/cases/{case_id}/history")
@@ -52,9 +54,8 @@ async def policy_history(policy_id: str, s: Db, ident: Identity = Depends(casewo
     cases = list(
         await s.scalars(select(Case).where(Case.policy_id.in_(references)).order_by(Case.created_at))
     )
-    kinds = visible_kinds(ident)
     return {
         "policy": {k: v for k, v in policy.items() if k != "holder_nif"},
-        "cases": [case_view(c) for c in cases if c.kind in kinds],
+        "cases": [case_view(c) for c in cases if opens(ident, c.kind)],
         **await _timeline(s, cases, ident, [policy, *endorsements]),
     }

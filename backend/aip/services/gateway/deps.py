@@ -4,6 +4,7 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException
+from sqlalchemy import ColumnElement, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import WorkflowUpdateFailedError
 from temporalio.exceptions import ApplicationError
@@ -12,22 +13,32 @@ from temporalio.service import RPCError, RPCStatusCode
 from ... import rulebook_store, staffing, workflow_versions
 from ...contracts import Identity
 from ...db import Case, LlmCall, dump
+from ...lines import FIXED, is_line
 from ...llm.client import Attempt, Tracer
-from ...llm.schemas import SPECS, FieldSpec
+from ...llm.schemas import SPECS, FieldSpec, is_read
+from ...rulebook import Package, kind_of, section_of
 from ...rules import authority
 from ...rules.form import fields
-from ...security.access import kinds_for
+from ...security.access import UW, can_open, can_see, kinds_for
 from ...temporal import connect
 
 
-def visible_kinds(ident: Identity) -> list[str]:
-    return kinds_for(ident.roles)
+def opens(ident: Identity, kind: str) -> bool:
+    return can_open(ident.roles, kind)
+
+
+def visible(ident: Identity) -> ColumnElement[bool]:
+    """Los Expedientes que puede abrir. Los de un Ramo retirado siguen ahí: no depende de cuáles rigen hoy."""
+    fixed = kinds_for(ident.roles)
+    if can_see(ident.roles, UW):
+        return or_(Case.kind.in_(fixed), Case.kind.not_in(FIXED))
+    return Case.kind.in_(fixed)
 
 
 def check_visible(case: Case | None, ident: Identity) -> Case:
     if case is None:
         raise HTTPException(404, "Expediente inexistente")
-    if case.kind not in visible_kinds(ident):
+    if not opens(ident, case.kind):
         raise HTTPException(403, "Tu rol no da acceso a este expediente")
     return case
 
@@ -43,7 +54,7 @@ async def require_authority(
 
 def area_of(case: Case) -> str | None:
     """Área que autoriza el Expediente. El de un Suplemento es el de su póliza, si se ha localizado."""
-    if case.kind in authority.AREAS:
+    if case.kind in authority.AREAS or is_line(case.kind):
         return case.kind
     data = case.data or {}
     return (data.get("review") or {}).get("area") or (data.get("product") or {}).get("lob")
@@ -57,14 +68,25 @@ async def require_case_authority(
     await require_authority(s, ident, area_of(case), float(amount) if approving else None)
 
 
+async def rules_now(s: AsyncSession) -> Package:
+    return rulebook_store.package_of(await rulebook_store.active(s))
+
+
+async def accepts(s: AsyncSession, kind: str | None) -> bool:
+    """Si hoy se puede enviar una solicitud de ese tipo: un trámite fijo o un Ramo que la Compañía tiene."""
+    if kind is None or not is_line(kind):
+        return is_read(kind)
+    return section_of(kind) in (await rules_now(s)).sections()
+
+
 async def fields_now(s: AsyncSession, kind: str) -> tuple[FieldSpec, ...]:
     """Los que pide hoy la Compañía en una solicitud nueva."""
-    return fields(kind, rulebook_store.package_of(await rulebook_store.active(s)))
+    return fields(kind, await rules_now(s))
 
 
 async def forms_now(s: AsyncSession) -> dict[str, tuple[FieldSpec, ...]]:
-    package = rulebook_store.package_of(await rulebook_store.active(s))
-    return {kind: fields(kind, package) for kind in SPECS}
+    package = await rules_now(s)
+    return {kind: fields(kind, package) for kind in [*SPECS, *(kind_of(x.id) for x in package.ramos)]}
 
 
 async def fields_of(s: AsyncSession, case: Case) -> tuple[FieldSpec, ...]:

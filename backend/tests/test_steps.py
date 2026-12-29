@@ -19,7 +19,8 @@ from aip.evals import reading
 from aip.evals.runner import agent_config, cases_for
 from aip.llm import client
 from aip.llm.reading import read_document
-from aip.llm.schemas import SPECS
+from aip.llm.schemas import SPECS, specs_of
+from aip.rulebook import section_of
 from aip.samples import SCENARIOS
 from aip.services.gateway import governance, ingest, placement, simulator
 
@@ -156,12 +157,13 @@ def test_the_reading_dataset_covers_every_way_a_request_arrives():
     assert layouts == {
         "Formato conocido", "Formato cambiado", "Logo y tabla", "Carta", "Escaneado", "Correo sin PDF",
     }  # fmt: skip
-    assert {c["kind"] for c in cases} == set(SPECS)
+    assert {c["kind"] for c in cases} == {*SPECS, "CIBER"}
     assert len({c["id"] for c in cases}) == len(cases)
     files = {p.name for p in reading.FOLDER.iterdir()} - {"cases.json", "README.md"}
     assert files == {c["file"] for c in cases}
     for c in cases:
-        assert not set(c["expected"]) - {s.name for s in SPECS[c["kind"]]}, c["id"]
+        own = {f.id for f in COMPANY_A.own_fields(section_of(c["kind"]))}
+        assert not set(c["expected"]) - {s.name for s in specs_of(c["kind"])} - own, c["id"]
 
 
 def test_the_reading_dataset_passes(capsys):
@@ -298,7 +300,7 @@ async def test_agents_say_which_step_they_do(db):
         steps = {a["agent_id"]: a["step"] for a in await governance.agents(s, CREATOR)}
     assert steps[registry.INGESTION] == "ingestion" and steps[PROPERTY] == "interpretation"
     assert steps["finance-payout-agent"] is None
-    assert cases_for(registry.INGESTION) == 15
+    assert cases_for(registry.INGESTION) == 22
 
 
 # --- Solicitud solo por correo -------------------------------------------------------------
@@ -391,11 +393,13 @@ async def test_an_email_that_is_not_a_request_is_rejected(body, reason, mailbox)
 
 @pytest.mark.parametrize(
     ("role", "kinds"),
-    [(Role.UNDERWRITER, {"PROPERTY", "LIFE", "ENDORSEMENT"}), (Role.CLAIMS, {"CLAIM"})],
+    [(Role.UNDERWRITER, {"PROPERTY", "LIFE", "CIBER", "ENDORSEMENT"}), (Role.CLAIMS, {"CLAIM"})],
 )
 async def test_the_example_emails_are_of_the_kinds_you_can_see(role, kinds):
     who = Identity(sub="x", name="x", roles=[role])
-    async with Database().session() as s:
+    base = Database()
+    with_rules(base, COMPANY_A)
+    async with base.session() as s:
         emails = (await simulator.mailbox(s, who))["emails"]
     assert {e["kind"] for e in emails} == kinds
 

@@ -35,6 +35,15 @@ La Clasificación recibe las 4 primeras páginas de todo documento sin Formato c
 - La actividad la escribe un tercero. Si intenta dar instrucciones, lo peor que consigue es que el agente consulte de menos, y entonces
   decide una persona. El texto libre del modelo solo llega al catálogo de actividades y a la pantalla.
 
+## Ramos configurables
+
+- Quien define un ramo elige datos, no pasos. Los 4 ojos, el Kill Switch, el tope diario, la Cita verificada y el paso a SIU son del producto y ninguna
+  definición los quita (`backend/aip/rules/company.py`).
+- Las Consultas de un ramo salen de una lista cerrada y son de lectura. Al analizar un dominio solo se envía ese dominio, tal como lo escribe el bróker: es un
+  tercero y puede poner el de otra empresa. En la demo la fuente es ficticia; con una real habría que limitarla a análisis que no toquen los sistemas ajenos.
+- La descripción de un ramo llega al prompt de la Clasificación. La escribe un sénior o Gobierno IA y la aprueba otra persona; ocupa un renglón y 200 caracteres como mucho.
+- Los Expedientes de un Ramo configurable los ven los mismos que los de Property y Life. No hay permisos distintos por ramo: lo que se limita es quién puede aprobar.
+
 ## Casos guardados en el Golden Dataset
 
 - `backend/aip/documents/anonymize.py` sustituye nombres, NIF, direcciones, contactos, cuentas y referencias por datos

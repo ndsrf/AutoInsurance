@@ -364,5 +364,110 @@
       "capital": 120000.0,
       "efecto": null
     }
+  },
+  {
+    "id": "L20",
+    "title": "Ciber, solicitud estándar",
+    "kind": "CIBER",
+    "company": "compania-a",
+    "layout": "Formato conocido",
+    "format": "STANDARD",
+    "file": "L20.pdf",
+    "expected": {
+      "tomador": "Ferretería Ebro SL",
+      "nif": "B50220028",
+      "suma_asegurada": 300000,
+      "efecto": "2027-02-01",
+      "sector": "Comercio al por menor",
+      "facturacion": 1800000,
+      "web": "ferreteria-ebro.example",
+      "doble_factor": true,
+      "copias": "diarias",
+      "plan_respuesta": null
+    }
+  },
+  {
+    "id": "L21",
+    "title": "Ciber en una tabla con logo",
+    "kind": "CIBER",
+    "company": "compania-a",
+    "layout": "Logo y tabla",
+    "format": "OTHER",
+    "file": "L21.pdf",
+    "expected": {
+      "tomador": "Ferretería Ebro SL",
+      "nif": "B50220028",
+      "suma_asegurada": 300000,
+      "efecto": "2027-02-01",
+      "sector": "Comercio al por menor",
+      "facturacion": 1800000,
+      "web": "ferreteria-ebro.example",
+      "doble_factor": true,
+      "copias": "diarias",
+      "plan_respuesta": null
+    }
+  },
+  {
+    "id": "L22",
+    "title": "Ciber escaneada",
+    "kind": "CIBER",
+    "company": "compania-a",
+    "layout": "Escaneado",
+    "format": "SCANNED",
+    "file": "L22.pdf",
+    "expected": {
+      "tomador": "Ferretería Ebro SL",
+      "nif": "B50220028",
+      "suma_asegurada": 300000,
+      "efecto": "2027-02-01",
+      "sector": "Comercio al por menor",
+      "facturacion": 1800000,
+      "web": "ferreteria-ebro.example",
+      "doble_factor": true,
+      "copias": "diarias",
+      "plan_respuesta": null
+    }
+  },
+  {
+    "id": "L23",
+    "title": "Ciber escrita en un correo",
+    "kind": "CIBER",
+    "company": "compania-a",
+    "layout": "Correo sin PDF",
+    "format": "EMAIL",
+    "file": "L23.txt",
+    "expected": {
+      "tomador": "Ferretería Ebro SL",
+      "nif": "B50220028",
+      "suma_asegurada": 300000,
+      "efecto": "2027-02-01",
+      "sector": "Comercio al por menor",
+      "facturacion": 1800000,
+      "web": "ferreteria-ebro.example",
+      "doble_factor": true,
+      "copias": "diarias",
+      "plan_respuesta": null
+    }
+  },
+  {
+    "id": "L24",
+    "title": "Ciber con una casilla sin contestar",
+    "kind": "CIBER",
+    "company": "compania-a",
+    "layout": "Formato conocido",
+    "format": "CHANGED",
+    "file": "L24.pdf",
+    "expected": {
+      "tomador": "Ferretería Ebro SL",
+      "nif": "B50220028",
+      "suma_asegurada": 300000,
+      "efecto": "2027-02-01",
+      "sector": "Comercio al por menor",
+      "facturacion": 1800000,
+      "web": "ferreteria-ebro.example",
+      "doble_factor": true,
+      "copias": null,
+      "plan_respuesta": null
+    }
   }
 ]

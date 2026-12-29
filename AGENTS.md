@@ -32,7 +32,7 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el comando está mal escrito.
 
 ```bash
-./seguros verificar                      # los 30 escenarios contra su estado esperado
+./seguros verificar                      # los 36 escenarios contra su estado esperado
 ./seguros lanzar property_low_confidence # un caso, con motivos, citas y eventos
 ./seguros correo data/samples/06_claim_normal.pdf --de produccion@nortebrokers.example
 ./seguros correo data/samples/19_life_con_cuestionario.pdf data/samples/19b_cuestionario_medico.pdf   # varios documentos
@@ -93,6 +93,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   con `self.version`; la rama anterior se queda. Después `make histories` graba la versión nueva ([ADR 005](docs/adr/005-versiones-de-workflow.md)).
 - **Las reglas de una Compañía son datos,** no código: criterios, fórmula, límites y Campos propios. Se cambian con una Versión de reglas nueva,
   desde `/rules` o con `./seguros reglas`. No pongas en `backend/` nada que sea de una sola Compañía ([ADR 014](docs/adr/014-reglas-por-compania.md)).
+- **Un ramo nuevo es una carpeta `ramos/<id>/`,** no un workflow. Lo que valga para todos va en `backend/aip/rulebook.py` y `backend/aip/rules/`; nada pregunta
+  por un ramo concreto. Una fuente externa nueva va en `LINE_LOOKUPS` y `LOOKUP_FACTS` ([ADR 015](docs/adr/015-ramos-configurables.md)).
 - **Los controles que ningún paquete quita** están en `backend/aip/rules/company.py`. Un dato o una operación nuevos para las reglas van en
   `backend/aip/rulebook.py` y `backend/aip/rules/engine.py`, con su caso en `companias/`. `backend/aip/products.py` no se edita: es de los Expedientes antiguos.
 - **Un dato que falta se pide al bróker o lo escribe una persona.** Ninguna regla lo sustituye por un valor supuesto.

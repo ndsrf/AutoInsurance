@@ -177,6 +177,15 @@ cambiarían. Después lo aprueba otra persona.
 
 ![Dos reglas propuestas a partir de un manual, cada una con su cita](docs/capturas/reglas-manual.webp)
 
+**Un ramo nuevo también se crea con formularios.** Se dice cómo se reconoce, qué se consulta fuera, qué se pregunta y cómo se calcula la
+prima, sin programar.
+
+![Editor de reglas con un ramo nuevo, Mascotas](docs/capturas/ramo-nuevo.webp)
+
+**Ciber es el primer ramo hecho así.** Sus solicitudes pasan por la misma pantalla que las demás.
+
+![Solicitud de Ciber aprobada, con sus datos, sus consultas y su prima](docs/capturas/ciber.webp)
+
 ### Pedir lo que falta
 
 **Un dato que falta se pide al bróker, no se supone.** La solicitud no dice si la persona fuma: la petición sale sola, con la
@@ -253,7 +262,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent
 
-# Comprobar los 30 casos contra su resultado esperado
+# Comprobar los 36 casos contra su resultado esperado
 ./seguros verificar
 ```
 
@@ -562,14 +571,28 @@ versiones del portal, y se pueden descargar. Desde la terminal:
 
 Ver [ADR 014](docs/adr/014-reglas-por-compania.md).
 
+### Añadir un ramo sin programar
+
+Ciber no está en el código: es la carpeta [`ramos/ciber`](companias/compania-a/ramos/ciber/) de la compañía A. Dice qué se pregunta, qué se consulta fuera, cómo
+se calcula la prima, qué cubre y hasta cuánto, y qué documentos pide cada siniestro. Con eso la plataforma reconoce sus solicitudes, las lee, las
+decide, emite la póliza y tramita sus siniestros y suplementos. Sus cifras son ficticias.
+
+1. En **Reglas**, abre un borrador y pulsa **Añadir un ramo**, o copia la carpeta de Ciber y usa `./seguros reglas importar`.
+2. Escribe sus casos. Cada criterio necesita uno que lo haga saltar: sin ellos no se puede aprobar.
+3. Lo aprueban el sénior de suscripción y el de siniestros, y ninguno puede ser quien lo ha escrito.
+4. Gobierno IA fija en **Equipo** quién puede aprobar en ese ramo y hasta cuánto. Nace con 0 para todos.
+
+Sigue haciendo falta programar una fuente externa nueva, un proceso con otros pasos y la conexión con un PAS real. Ver
+[ADR 015](docs/adr/015-ramos-configurables.md).
+
 ## Controles
 
 | Comando | Qué comprueba |
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 15 casos del Golden Dataset, los 19 de lectura, los 11 de Investigación y los 39 de Clasificación. Una aprobación indebida o un dato inventado lo bloquean |
-| `make gates` | Rompe diez reglas a propósito y exige que cada control lo detecte |
+| `make eval` | Los 22 casos del Golden Dataset, los 24 de lectura, los 11 de Investigación y los 43 de Clasificación. Una aprobación indebida o un dato inventado lo bloquean |
+| `make gates` | Rompe 19 reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |
 | `make e2e` | El recorrido de arriba en un navegador, con capturas en `data/evidence` |

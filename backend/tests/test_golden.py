@@ -193,6 +193,15 @@ async def test_saved_cases_do_not_hide_a_failure_of_the_ones_in_the_code():
     assert not report["passed"]
 
 
+async def test_more_cases_of_a_line_do_not_hide_a_failure_of_the_others():
+    """Un caso de Ciber mal son 21 aciertos de 22, pero solo 6 de los 7 suyos."""
+    raw = COMPANY_A.model_dump(mode="json")
+    raw["ramos"][0]["criterios"] = [r for r in raw["ramos"][0]["criterios"] if r["id"] != "sector-excluido"]
+    report = await run_evals(package=check(raw))
+    assert report["route_accuracy"] >= 0.95 and not report["unsafe_approvals"]
+    assert not report["passed"]
+
+
 async def test_asking_for_what_a_saved_case_already_says_blocks():
     case = saved("life_auto", "HUMAN_REVIEW")
     silent = [p.replace("Fumador: No", "") for p in case["pages"]]
@@ -348,6 +357,14 @@ async def test_a_right_type_is_saved_only_after_a_person_reads_the_text(api):
 async def test_a_wrong_answer_of_the_ai_is_shown_before_saving(api):
     shown = (await api.post("/qa/cases/SOL-1/golden-type/preview", json=right_type(label="REPORT"))).json()
     assert not shown["today"]["ok"] and shown["today"]["got"] == "PROPERTY"
+
+
+async def test_a_document_can_be_of_a_configurable_line(api):
+    path = "/qa/cases/SOL-1/golden-type/preview"
+    r = await api.post(path, json=right_type(label="CIBER"))
+    assert r.status_code == 200 and not r.json()["today"]["ok"], r.text
+    r = await api.post(path, json=right_type(label="DRONES"))
+    assert r.status_code == 422 and "CIBER" in r.json()["detail"]
 
 
 async def test_an_invented_type_is_not_saved(api):

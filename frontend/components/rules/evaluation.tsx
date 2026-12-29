@@ -21,7 +21,7 @@ export function EvaluationPanel({ version, evaluation: e, sections }: { version:
           Casos propios: {num(e.own.length - failed.length)} de {num(e.own.length)} coinciden. Documentos: {pct(e.route_accuracy, 1)} de decisiones
           correctas, {num(e.unsafe_approvals.length)} aprobaciones indebidas.
         </p>
-        {e.untried.length > 0 && <p className="text-bad">Sin ningún caso de prueba: {e.untried.join(", ")}.</p>}
+        {e.untried.length > 0 && <p className="text-bad">Falta probar: {e.untried.join("; ")}.</p>}
         {failed.map((c) => (
           <p key={`${c.section}-${c.id}`} className="rounded-md bg-bad-soft px-3 py-1.5 text-bad">
             <span className="font-semibold">

@@ -1,19 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { eur0, num } from "@/lib/format";
+import { KIND, eur0, num } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
-import type { Area, CaseDetail, Lob, User } from "@/lib/types";
+import type { Area, CaseDetail, User } from "@/lib/types";
 import { Button, Panel } from "./ui";
 
-export const LOBS: Lob[] = ["PROPERTY", "LIFE"];
-export const AREA: Record<Area, string> = {
-  PROPERTY: "Property",
-  LIFE: "Life",
-  CLAIM: "Siniestros",
-  PAYOUT: "Pagos",
-  PREMIUM: "Primas",
-};
+const NOT_LOBS = ["CLAIM", "PAYOUT", "PREMIUM"];
+const COLUMN: Record<Area, string> = { CLAIM: "Siniestros", PAYOUT: "Pagos", PREMIUM: "Primas" };
 
 export interface Member {
   username: string;
@@ -30,14 +24,18 @@ export interface Member {
 export interface Team {
   members: Member[];
   unassigned: number;
+  /** Las del producto y las de los Ramos configurables en vigor, en orden. */
+  areas: { area: Area; label: string; line: boolean }[];
 }
 
+export const areaLabel = (team: Team | undefined, area: Area) =>
+  COLUMN[area] ?? team?.areas.find((a) => a.area === area)?.label ?? KIND[area] ?? area;
 export const isSenior = (user: User) => user.roles.includes("senior_underwriter");
 export const limitText = (v: number) => (v > 0 ? `Hasta ${eur0(v)}` : "Sin autorización");
 
 // Sin ramo conocido (póliza sin localizar) cuenta el mayor límite de la persona, como en el servidor.
 const limitIn = (m: Member, area: Area | null | undefined) =>
-  area ? (m.limits[area] ?? 0) : Math.max(...LOBS.map((l) => m.limits[l] ?? 0));
+  area ? (m.limits[area] ?? 0) : Math.max(0, ...Object.entries(m.limits).map(([a, v]) => (NOT_LOBS.includes(a) ? 0 : (v ?? 0))));
 
 /** Autorización de quien ha entrado, para no ofrecerle lo que el servidor va a negarle. */
 export function useMyLimit(area: Area | null | undefined) {
@@ -124,7 +122,7 @@ export function Assignment({ c, reload }: { c: CaseDetail; reload: () => void })
           {assignee?.name ?? "Sin asignar: nadie disponible tiene límite suficiente."}
         </p>
         <p className="text-xs text-muted">
-          Hace falta autorización {area ? `en ${AREA[area]}` : "de suscripción"} para {eur0(amount)}.
+          Hace falta autorización {area ? `en ${areaLabel(team.data, area)}` : "de suscripción"} para {eur0(amount)}.
         </p>
         {open && (
           <form

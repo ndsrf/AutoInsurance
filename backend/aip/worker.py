@@ -19,6 +19,7 @@ from .workflows.finance import LowValuePayoutWorkflow, PremiumReconciliationWork
 from .workflows.underwriting import (
     EndorsementWorkflow,
     LifeUnderwritingWorkflow,
+    LineUnderwritingWorkflow,
     PropertyUnderwritingWorkflow,
 )
 
@@ -27,10 +28,11 @@ log = logging.getLogger("aip.worker")
 WORKFLOWS = {
     config.NS_PROPERTY: [PropertyUnderwritingWorkflow, EndorsementWorkflow],
     config.NS_LIFE: [LifeUnderwritingWorkflow, EndorsementWorkflow],
+    config.NS_LINES: [LineUnderwritingWorkflow, EndorsementWorkflow],
     config.NS_CLAIMS: [ClaimsProcessingWorkflow],
     config.NS_FINANCE: [LowValuePayoutWorkflow, PremiumReconciliationWorkflow],
 }
-UNDERWRITING = [config.NS_PROPERTY, config.NS_LIFE]
+UNDERWRITING = [config.NS_PROPERTY, config.NS_LIFE, config.NS_LINES]
 
 RUNNER = SandboxedWorkflowRunner(
     restrictions=SandboxRestrictions.default.with_passthrough_modules(

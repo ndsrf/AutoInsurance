@@ -45,6 +45,7 @@ VERSIONS = (
         "workflow-v10",
         "Decide con el paquete de reglas de la Compañía, fijado al empezar; pide solo los campos que usa",
     ),
+    Version(11, "workflow-v11", "Tramita los Ramos configurables y sus siniestros"),
 )
 CURRENT = VERSIONS[-1].number
 

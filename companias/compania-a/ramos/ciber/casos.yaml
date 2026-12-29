@@ -1,0 +1,53 @@
+casos:
+  - id: empresa-protegida
+    titulo: Distribuidora con todo en orden
+    datos: {sector: Distribución alimentaria, facturacion: 2000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 300000, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0}
+    esperado: {decision: aprobar, prima: 918}
+  - id: sector-excluido
+    titulo: Casa de apuestas
+    datos: {sector: Apuestas deportivas, facturacion: 2000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 300000, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0}
+    esperado: {decision: rechazar, prima: 2295}
+  - id: sin-copias
+    titulo: Sin copias de seguridad
+    datos: {sector: Distribución alimentaria, facturacion: 2000000, web: empresa.example, doble_factor: sí, copias: ninguna, suma_asegurada: 300000, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0}
+    esperado: {decision: rechazar, prima: 1530}
+  - id: sin-doble-factor
+    titulo: Sin doble factor
+    datos: {sector: Distribución alimentaria, facturacion: 2000000, web: empresa.example, doble_factor: no, copias: diarias, suma_asegurada: 300000, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0}
+    esperado: {decision: revisar, prima: 1512}
+  - id: servicios-expuestos
+    titulo: Seis servicios expuestos
+    datos: {sector: Distribución alimentaria, facturacion: 2000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 300000, servicios_expuestos: 6, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0}
+    esperado: {decision: revisar, prima: 918}
+  - id: servicios-justo
+    titulo: Cinco servicios expuestos, justo en el límite
+    datos: {sector: Distribución alimentaria, facturacion: 2000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 300000, servicios_expuestos: 5, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0}
+    esperado: {decision: aprobar, prima: 918}
+  - id: credenciales-filtradas
+    titulo: Tres filtraciones de credenciales
+    datos: {sector: Distribución alimentaria, facturacion: 2000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 300000, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 3, siniestros_previos: 0}
+    esperado: {decision: revisar, prima: 1138.32}
+  - id: grande-sin-plan
+    titulo: Empresa grande sin plan de respuesta
+    datos: {sector: Distribución alimentaria, facturacion: 6000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 300000, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0, plan_respuesta: no}
+    esperado: {decision: revisar, prima: 2754}
+  - id: grande-con-plan
+    titulo: Empresa grande con plan de respuesta
+    datos: {sector: Distribución alimentaria, facturacion: 6000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 300000, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0, plan_respuesta: sí}
+    esperado: {decision: aprobar, prima: 2754}
+  - id: prima-alta
+    titulo: Prima por encima del límite
+    datos: {sector: Distribución alimentaria, facturacion: 30000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 300000, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0, plan_respuesta: sí}
+    esperado: {decision: revisar, prima: 13770}
+  - id: justo-en-el-limite
+    titulo: Suma justo en el límite automático
+    datos: {sector: Distribución alimentaria, facturacion: 2000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 500000, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0}
+    esperado: {decision: aprobar, prima: 918}
+  - id: sobre-el-limite
+    titulo: Un euro por encima del límite
+    datos: {sector: Distribución alimentaria, facturacion: 2000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 500001, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0}
+    esperado: {decision: revisar, prima: 1147.5}
+  - id: sector-desconocido
+    titulo: Sector que la tarifa no reconoce
+    datos: {sector: Circo, facturacion: 2000000, web: empresa.example, doble_factor: sí, copias: diarias, suma_asegurada: 300000, servicios_expuestos: 0, correo_protegido: sí, filtraciones: 0, siniestros_previos: 0}
+    esperado: {decision: revisar, prima: 2295}

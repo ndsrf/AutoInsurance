@@ -10,7 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ..contracts import Evidence, Gap
-from ..llm.schemas import HEDGES, SPECS, FieldSpec, is_blank, read_value
+from ..lines import form_title, is_line
+from ..llm.schemas import HEDGES, FieldSpec, is_blank, read_value, specs_of
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ def _standard(
     name: str, kind: str, title: str, boilerplate: tuple[str, ...] = (), blocks: dict[str, str] | None = None
 ) -> Format:
     blocks = blocks or {}
-    labels = {s.label: s.name for s in SPECS[kind] if s.name not in blocks.values()}
+    labels = {s.label: s.name for s in specs_of(kind) if s.name not in blocks.values()}
     return Format(name, kind, title, labels, (*COMMON, *boilerplate), blocks)
 
 
@@ -74,6 +75,14 @@ FORMATS = (
     ),
 )
 
+
+def formats_of(kind: str) -> tuple[Format, ...]:
+    """El de un Ramo configurable se deduce de su definición: sus casillas son sus campos."""
+    if is_line(kind):
+        return (_standard(f"{kind.lower()}-1", kind, form_title(kind)),)
+    return tuple(f for f in FORMATS if f.kind == kind)
+
+
 LABEL = re.compile(r"\s*([^\W\d_][^:]{1,48}):(?:\s+(\S.*?))?\s*")
 HEADING = re.compile(r"\s*\d+\.\s+(.+?)\s*")
 # El valor entero tiene que ser un dato: «de 30.000 a 40.000 EUR» no lo es.
@@ -102,9 +111,9 @@ def match(kind: str, pages: list[str], specs: Sequence[FieldSpec] | None = None)
     """El formato conocido que mejor encaja. Solo lleva datos si encaja del todo."""
     head = {line.strip().lower() for line in (pages[0].splitlines() if pages else [])}
     tried = [
-        _read(f, pages, SPECS[kind] if specs is None else specs)
-        for f in FORMATS
-        if f.kind == kind and f.title.lower() in head
+        _read(f, pages, specs_of(kind) if specs is None else specs)
+        for f in formats_of(kind)
+        if f.title.lower() in head
     ]
     if not tried:
         return Match(None, {}, [])

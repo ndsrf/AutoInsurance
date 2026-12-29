@@ -19,6 +19,7 @@ from ...evals import reading
 from ...evals.classification import run_classification
 from ...evals.research import run_research
 from ...evals.runner import cases_for, run_evals
+from ...lines import FIXED
 from ...llm.client import ProviderError
 from ...rulebook import Package
 from ...rules.authority import AREAS
@@ -39,6 +40,7 @@ STOPPERS = {
     registry.RESEARCH: Role.SENIOR_UNDERWRITER,
     registry.RULES_WRITER: Role.SENIOR_UNDERWRITER,
     "life-uw-agent": Role.SENIOR_UNDERWRITER,
+    registry.LINE_AGENT: Role.SENIOR_UNDERWRITER,
     "endorsement-agent": Role.SENIOR_UNDERWRITER,
     "claims-agent": Role.CLAIMS,
     "finance-payout-agent": Role.FINANCE,
@@ -73,8 +75,8 @@ async def set_switch(
     if Role.GOVERNANCE not in ident.roles and not can_stop:
         raise HTTPException(403, "Tu rol no permite cambiar este Kill Switch")
     if Role.GOVERNANCE not in ident.roles:
-        # Los Suplementos no son de un solo ramo: basta con tener autorización en alguno.
-        area = next((k for k in AREAS if registry.AGENT_BY_KIND[k] == agent_id), None)
+        # Los Suplementos y los Ramos configurables no son de un solo ramo: basta con tener autorización en alguno.
+        area = next((k for k in AREAS if registry.agent_for(k) == agent_id), None)
         await require_authority(s, ident, area)
     row.engaged, row.changed_by, row.changed_at = body.engaged, ident.sub, datetime.now(UTC)
     await _audit(s, ident, "KILL_SWITCH", {"agent": agent_id, "engaged": body.engaged})
@@ -96,9 +98,8 @@ def step_of(agent_id: str) -> str | None:
 async def _shadow_stats(s: AsyncSession, agent_id: str, version: str) -> dict[str, int]:
     """En cuántos Expedientes recientes la versión en Shadow habría decidido otra cosa."""
     kinds = [kind for kind, agent in registry.AGENT_BY_KIND.items() if agent == agent_id]
-    rows = await s.scalars(
-        select(Case.data).where(Case.kind.in_(kinds)).order_by(Case.created_at.desc()).limit(500)
-    )
+    mine = Case.kind.not_in(FIXED) if agent_id == registry.LINE_AGENT else Case.kind.in_(kinds)
+    rows = await s.scalars(select(Case.data).where(mine).order_by(Case.created_at.desc()).limit(500))
     seen = [d["shadow"] for d in rows if d and (d.get("shadow") or {}).get("version") == version]
     return {"compared": len(seen), "differ": sum(not x["agrees"] for x in seen)}
 
@@ -241,15 +242,13 @@ def _with_draft(active: dict[str, AgentConfig], draft: AgentConfig) -> dict[str,
     return {a: draft.model_copy(update={"ingestion": c.ingestion}) for a, c in active.items()}
 
 
-async def _evaluate(
-    draft: AgentConfig, saved: list[dict[str, Any]], package: Package | None
-) -> dict[str, Any]:
+async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]], package: Package) -> dict[str, Any]:
     """Primero, si decide bien; después, si lee al menos tan bien como la versión activa."""
     if draft.agent_id == registry.RESEARCH:
         return await run_research(draft)
     if draft.agent_id == registry.CLASSIFICATION:
         current = await load_agent_config(draft.agent_id)
-        report = await run_classification(draft, current, saved)
+        report = await run_classification(draft, current, saved, package)
         return report | {"evaluated_with": {current.agent_id: current.version}}
     active = await _active_readers(draft.agent_id)
     candidate = _with_draft(active, draft) or {draft.agent_id: draft}
@@ -262,8 +261,8 @@ async def _evaluate(
     )
     if active:
         cases = reading.dataset(draft.agent_id)
-        read = await reading.run_reading(candidate, cases)
-        report["reading"] = reading.compare(read, await reading.run_reading(active, cases))
+        read = await reading.run_reading(candidate, cases, package)
+        report["reading"] = reading.compare(read, await reading.run_reading(active, cases, package))
         report["passed"] = report["passed"] and report["reading"]["passed"]
     if not cases_for(draft.agent_id):
         # Aprobar sin un solo caso propio sería dar por probado lo que nadie ha probado.
@@ -276,12 +275,10 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
     """Puerta de calidad: los dos Golden Datasets con los umbrales, el prompt y el modelo del borrador."""
     row = await _version(s, agent_id, version)
     try:
-        package, rules = None, None
-        if agent_id in (registry.INGESTION, *registry.READERS):
-            rules = await rulebook_store.active(s)
-            package = rulebook_store.package_of(rules)
+        rules = await rulebook_store.active(s)
+        package = rulebook_store.package_of(rules)
         report = await _evaluate(config_of(row), await saved_cases(s, agent_id), package)
-        if rules:
+        if agent_id in (registry.INGESTION, *registry.READERS):
             report["evaluated_with"]["las reglas"] = rules.version
     except ProviderError as e:
         raise HTTPException(503, f"No se ha podido evaluar: {e}") from e

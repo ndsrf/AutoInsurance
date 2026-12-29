@@ -5,11 +5,11 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from conftest import ANA, CARLOS, DAVID, ELENA, LAURA, MARTA, case_input, policy
+from conftest import ANA, CARLOS, COMPANY_A, DAVID, ELENA, LAURA, MARTA, case_input, policy
 from sqlalchemy import select
 from temporalio.client import WorkflowUpdateFailedError
 from test_model_review import Case as RunningCase
-from test_model_support import Database
+from test_model_support import Database, with_rules
 from test_product import correct_and_approve, last
 from test_workflows import (
     APPROVE,
@@ -106,6 +106,7 @@ def store():
             for area, amount in limits.items()
         )
     )
+    with_rules(base, COMPANY_A)
     return base
 
 
@@ -496,7 +497,11 @@ async def test_only_governance_sets_limits_and_never_its_own(api):
     assert (await api.call(both, "PUT", path, body)).status_code == 403
     assert (await api.call(ALEX, "PUT", path, body)).status_code == 200
     team = (await api.call(ANA, "GET", "/team")).json()["members"]
-    assert next(m for m in team if m["username"] == ANA.sub)["limits"] == {"PROPERTY": 5_000_000, "LIFE": 0}
+    assert next(m for m in team if m["username"] == ANA.sub)["limits"] == {
+        "PROPERTY": 5_000_000,
+        "LIFE": 0,
+        "CIBER": 0,
+    }
     event = api.store.rows(select(AuditEvent))[-1]
     assert (event.actor, event.event, event.details["before"], event.details["after"]) == (
         ALEX.sub, "LIMIT_CHANGED", 500_000, 0,

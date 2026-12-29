@@ -7,6 +7,7 @@ aprobar ni configurar nada: eso lo exige cada operación con `require`. Lo únic
 from collections.abc import Collection
 
 from ..contracts import Role
+from ..lines import is_line
 
 UW = frozenset({Role.UNDERWRITER, Role.SENIOR_UNDERWRITER})
 OPS = frozenset({Role.CLAIMS, Role.FINANCE})
@@ -63,7 +64,17 @@ def profile_of(roles: Collection[str]) -> str | None:
     return next((name for name, given in PROFILES.items() if set(given) == set(roles)), None)
 
 
+def viewers(kind: str) -> frozenset[Role]:
+    """Los Ramos configurables no tienen fila propia: los abre suscripción, como Property y Life."""
+    return UW if is_line(kind) else VIEW[kind]
+
+
+def can_open(roles: Collection[str], kind: str) -> bool:
+    return can_see(roles, viewers(kind))
+
+
 def kinds_for(roles: Collection[str]) -> list[str]:
+    """Los tipos fijos. Para saber si se abre uno cualquiera, `can_open`."""
     return [kind for kind, allowed in VIEW.items() if can_see(roles, allowed)]
 
 

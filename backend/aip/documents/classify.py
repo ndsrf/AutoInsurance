@@ -5,9 +5,12 @@ Con seguridad solo dice lo que es un Formato conocido. Las palabras son la reser
 
 import re
 from collections.abc import Mapping, Sequence
+from typing import Protocol
 
 from ..contracts import DocType, Kind
-from ..llm.schemas import SPECS, FieldSpec
+from ..lines import form_title
+from ..lines import kind as kind_of
+from ..llm.schemas import SPECS, FieldSpec, specs_of
 from .formats import match
 from .reader import Page
 
@@ -29,13 +32,43 @@ HINTS = {
 }
 
 
-def classify(pages: list[str]) -> Kind | None:
+class Known(Protocol):
+    """Lo que hace falta saber de un Ramo configurable para reconocer sus solicitudes."""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def descripcion(self) -> str: ...
+    @property
+    def titulos(self) -> list[str]: ...
+    @property
+    def palabras(self) -> list[str]: ...
+
+
+def titles_of(ramos: Sequence[Known] = ()) -> list[tuple[str, str]]:
+    """Los del producto van antes: un parte de siniestro de Ciber es un siniestro, no una solicitud."""
+    return [
+        *TITLES,
+        *(
+            (kind_of(x.id), "|".join(re.escape(t.lower()) for t in [form_title(kind_of(x.id)), *x.titulos]))
+            for x in ramos
+        ),
+    ]
+
+
+def hints_of(ramos: Sequence[Known] = ()) -> dict[str, Sequence[str]]:
+    return {**HINTS, **{kind_of(x.id): x.palabras for x in ramos}}
+
+
+def classify(pages: list[str], ramos: Sequence[Known] = ()) -> str | None:
     """None si no está claro: es mejor preguntar que abrir el proceso equivocado."""
     text = " ".join(" ".join(pages).split()).lower()
-    for kind, pattern in TITLES:
+    for kind, pattern in titles_of(ramos):
         if re.search(pattern, text[:600]):
             return kind
-    scores = sorted(((sum(h in text for h in hints), kind) for kind, hints in HINTS.items()), reverse=True)
+    scores = sorted(
+        ((sum(h in text for h in hints), kind) for kind, hints in hints_of(ramos).items()), reverse=True
+    )
     (best, kind), (second, _) = scores[:2]
     return kind if best >= 2 and best > second else None
 
@@ -72,21 +105,23 @@ IDENTITY = {
 }
 
 
-def known_kind(pages: list[Page], forms: Mapping[str, Sequence[FieldSpec]] = SPECS) -> Kind | None:
+def known_kind(pages: list[Page], forms: Mapping[str, Sequence[FieldSpec]] = SPECS) -> str | None:
     """El trámite, si es un Formato conocido que encaja entero. Con OCR nunca lo es.
 
     `forms`: los campos de la Compañía. Sus casillas propias no hacen desconocido al formulario."""
     if any(p.ocr for p in pages):
         return None
     texts = [p.text for p in pages]
-    return next((Kind(kind) for kind, specs in forms.items() if match(kind, texts, specs).exact), None)
+    return next((kind for kind, specs in forms.items() if match(kind, texts, specs).exact), None)
 
 
 def nothing_to_read(pages: list[str]) -> bool:
     return len("".join("".join(pages).split())) < MIN_TEXT
 
 
-def classify_document(pages: list[str], unread: bool = False) -> tuple[DocType, Kind | None]:
+def classify_document(
+    pages: list[str], unread: bool = False, ramos: Sequence[Known] = ()
+) -> tuple[DocType, str | None]:
     """Qué es cada documento de un envío y, si es una solicitud, de qué trámite."""
     text = " ".join(pages)
     if nothing_to_read(pages):
@@ -98,17 +133,17 @@ def classify_document(pages: list[str], unread: bool = False) -> tuple[DocType, 
         for type_, pattern in SUPPORTING:
             if re.match(rf"(?:{pattern})\b", line):
                 return type_, None
-        if any(re.search(pattern, line) for _, pattern in TITLES):
+        if any(re.search(pattern, line) for _, pattern in titles_of(ramos)):
             break
-    kind = classify(pages)
+    kind = classify(pages, ramos)
     return (DocType.APPLICATION, kind) if kind else (DocType.OTHER, None)
 
 
-def identity(kind: Kind, pages: list[str]) -> dict[str, str]:
+def identity(kind: str, pages: list[str]) -> dict[str, str]:
     """Lo que identifica a una solicitud, leído de sus casillas. Vacío si no las lleva."""
     found = {}
-    for spec in SPECS[kind]:
-        if spec.name not in IDENTITY[kind]:
+    for spec in specs_of(kind):
+        if spec.name not in IDENTITY.get(kind, ("nif",)):
             continue
         for page in pages:
             if m := re.search(rf"(?mi)^[ \t]*{re.escape(spec.label)}:?[ \t]+(\S.*?)[ \t]*$", page):

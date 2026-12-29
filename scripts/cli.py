@@ -740,6 +740,23 @@ def rules_view(v: dict[str, Any]) -> dict[str, Any]:
             ],
             "expedientes_que_cambiarian": report["impact"]["changed"],
         }
+        if read := report.get("reading"):
+            out["evaluacion"]["indicaciones_de_lectura"] = {
+                "superada": read["passed"],
+                "formatos_que_lee_peor": read["worse"],
+                "valores_falsos": read["newly_invented"],
+                "datos_que_lee_mal": read["regressions"],
+                "campos": [
+                    {
+                        "campo": f["label"],
+                        "documentos_que_lo_traen": f["cases"],
+                        "sin_medir": f["parts"] if f["unmeasured"] else f["untested"],
+                    }
+                    for f in read["fields"]
+                ],
+            }
+    if v.get("blocker"):
+        out["bloqueo"] = v["blocker"]
     return out
 
 
@@ -753,6 +770,31 @@ def rules_approve(version: str, who: str | None, since: str | None) -> dict[str,
         row = ok(api(approver, "POST", f"/rules/versions/{version}/approve", json=body))
         if row["status"] != "draft" or who:
             return row
+
+
+def rules_read(who: str, line: str, pdf: Path, version: str | None) -> dict[str, Any]:
+    """Qué se lee de un PDF con una versión, y qué se leía con las indicaciones en vigor."""
+    version = version or ok(api(READER, "GET", "/rules"))["active"]
+    content = ok(api(READER, "GET", f"/rules/versions/{version}"))["content"]
+    form = {"section": line.lower(), "content": json.dumps(content)}
+    r = ok(api(who, "POST", "/rules/read", data=form, files={"file": (pdf.name, pdf.read_bytes())}))
+    return {
+        "version": version,
+        "formato": r["format"],
+        "leido_con_ia": r["with_ai"],
+        "simulado": r["simulated"],
+        "campos": {
+            f["name"]: {
+                "valor": f["value"],
+                "pagina": f["page"],
+                "cita": f["quote"],
+                "nota": f["note"],
+                "indicaciones_que_no_se_han_probado": f["untested"],
+            }
+            | ({"antes": f["before"]["value"]} if f["before"] else {})
+            for f in r["fields"]
+        },
+    }
 
 
 def cmd_reglas(args: argparse.Namespace) -> Any:
@@ -782,6 +824,8 @@ def cmd_reglas(args: argparse.Namespace) -> Any:
     if args.operacion == "importar":
         form = {"notes": args.motivo}
         return rules_view(ok(api(writer, "POST", "/rules/import", files=rules_files(args.ruta), data=form)))
+    if args.operacion == "leer":
+        return rules_read(writer, args.ramo, Path(args.pdf), args.version)
     if args.operacion == "proponer":
         path = Path(args.manual)
         found = ok(api(writer, "POST", "/rules/proposals", files={"file": (path.name, path.read_bytes())}))
@@ -1164,6 +1208,7 @@ def parser() -> argparse.ArgumentParser:
         ("aprobar", "lo aprueba quien responde de cada sección", ("version", "--desde")),
         ("cancelar", "devuelve a borrador una versión programada", ("version", "--motivo!")),
         ("volver", "crea un borrador con el contenido de otra versión", ("version", "--motivo!")),
+        ("leer", "qué se lee de un PDF con una versión, sin guardar nada", ("ramo", "pdf", "version?")),
         ("proponer", "la IA propone reglas a partir de un manual", ("manual", "--elegir", "--motivo")),
         ("expediente", "pasa uno abierto a las reglas en vigor", ("expediente", "--motivo!")),
     ):

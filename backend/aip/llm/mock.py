@@ -96,7 +96,9 @@ LONG = {"descripcion"}  # ocupa varios renglones
 
 
 def _names(spec: FieldSpec) -> str:
-    return "|".join(re.escape(a) for a in (spec.label, *ALIASES.get(spec.name, ())))
+    known = [re.escape(a) for a in (spec.label, *ALIASES.get(spec.name, ()))]
+    # Los de la Compañía los escribe una persona: con o sin mayúscula son el mismo.
+    return "|".join([*known, *(f"(?i:{re.escape(a)})" for a in spec.also)])
 
 
 def _continues(spec: FieldSpec, rest: str, others: str) -> bool:

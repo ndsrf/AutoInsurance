@@ -141,6 +141,20 @@ async function step(name, run) {
     await page.screenshot({ path: `/tmp/fallo-${name}.png`, fullPage: true }).catch(() => {});
   }
 }
+// Un cuestionario que llama «Cifra de negocio» a la facturación, para probar cómo se lee.
+const cyberPdf = async () => {
+  const lines = [
+    "Cuestionario de ciberriesgo", "Tomador: Talleres Ficticios SL", "NIF/CIF: B12345674", "Suma asegurada: 300.000 EUR",
+    "Sector de actividad: Comercio", "Cifra de negocio: 1.200.000 EUR", "Facturación prevista: 1.500.000 EUR",
+    "Dominio web: ficticia.example", "Doble factor de autenticación: Sí", "Copias de seguridad: diarias",
+  ];
+  const sheet = await context.newPage();
+  await sheet.setContent(`<body style="font: 14px sans-serif">${lines.map((x) => `<p>${x}</p>`).join("")}</body>`);
+  const buffer = await sheet.pdf({ format: "A4" });
+  await sheet.close();
+  await page.bringToFront();
+  return { name: "cuestionario.pdf", mimeType: "application/pdf", buffer };
+};
 const workbench = async (who) => {
   await as(who);
   await module("Underwriter Workbench");
@@ -449,9 +463,35 @@ await step("reglas", async () => {
   await shot("ramo-nuevo", { w: 1400, h: 1300 });
 });
 
+await step("indicaciones", async () => {
+  await as("carlos.qa");
+  await module("Reglas");
+  await tab("Reglas");
+  await button("Cambiar las reglas").click();
+  const editor = main.getByRole("form", { name: "Editor de reglas" });
+  await editor.getByRole("tab", { name: "Ciber", exact: true }).click();
+  const field = editor.getByRole("listitem", { name: "Campo propio 2", exact: true });
+  await field.getByText("Cómo lee la IA el campo 2").click();
+  await field.getByLabel("Cómo leerlo").fill("La del último ejercicio cerrado, sin IVA.");
+  await field.getByLabel("También aparece como").fill("cifra de negocio, ventas netas");
+  await field.getByLabel("No confundir con").fill("facturación prevista");
+  await field.getByLabel("Ejemplo").fill("Ventas netas 2025: 1,2 M€ son 1200000");
+  await shot("reglas-indicaciones", { of: field, pad: 0, w: 1200 });
+  const trial = editor.locator("section", { has: page.getByRole("heading", { name: "Probar lectura" }) }).last();
+  await trial.getByLabel("Solicitud para probar (PDF)").setInputFiles(await cyberPdf());
+  await trial.getByRole("button", { name: "Probar lectura" }).click();
+  await trial.locator("tr", { hasText: "Facturación anual" }).getByText("1.200.000,00").waitFor();
+  await shot("reglas-probar-lectura", { of: trial, w: 1200 });
+});
+
 await step("gobierno", async () => {
   await as("admin.arch");
   await module("Gobierno IA");
+  const form = panel("line-uw-agent");
+  await form.getByRole("button", { name: "Nuevo borrador" }).click();
+  await form.getByLabel("Notas del cambio").fill("Importes escritos con letra");
+  await shot("gobierno-prompt", { of: form, h: 1600 });
+  await form.getByRole("button", { name: "Descartar formulario" }).click();
   const draft = async (agent, threshold) => {
     const box = panel(agent);
     await box.getByRole("button", { name: "Nuevo borrador" }).click();

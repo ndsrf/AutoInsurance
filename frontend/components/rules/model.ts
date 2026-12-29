@@ -28,7 +28,23 @@ export interface Grouping {
   grupos: { es: string; si_dice: string[]; salvo: string[] }[];
   resto: string;
 }
-export interface OwnField {
+/** Indicaciones de lectura: lo que la Compañía explica a la IA de un campo. */
+export interface Hints {
+  como_leerlo: string;
+  tambien_aparece_como: string[];
+  no_confundir_con: string[];
+  ejemplo: string;
+}
+export const NO_HINTS: Hints = { como_leerlo: "", tambien_aparece_como: [], no_confundir_con: [], ejemplo: "" };
+export const HINT_LABEL: Record<keyof Hints, string> = {
+  como_leerlo: "Cómo leerlo",
+  tambien_aparece_como: "También aparece como",
+  no_confundir_con: "No confundir con",
+  ejemplo: "Ejemplo",
+};
+export const hintsText = (h: Hints) =>
+  (Object.keys(HINT_LABEL) as (keyof Hints)[]).filter((k) => h[k].length).map((k) => `${HINT_LABEL[k]}: ${[h[k]].flat().join(", ")}`);
+export interface OwnField extends Hints {
   id: string;
   etiqueta: string;
   tipo: FieldType;
@@ -113,7 +129,7 @@ export interface RuleLine extends Section {
   consultas: { consulta: string; con: string | string[] }[];
   campos: OwnField[];
   prima: Price;
-  suma: { campo: SumName; etiqueta: string };
+  suma: { campo: SumName; etiqueta: string } & Hints;
   calculados: Derived[];
   investigacion: { actividad: string; direccion: string | null } | null;
   rechazo: "automatico" | "propuesta";
@@ -172,6 +188,17 @@ export interface Trial {
   reasons: string[];
   ok: boolean;
 }
+export interface HintsReport {
+  cases: number;
+  decision_cases: number;
+  layouts: Record<string, { cases: number; fields: number; right: number }>;
+  active: Record<string, number>;
+  worse: string[];
+  newly_invented: string[];
+  regressions: { case: string; title: string; field: string }[];
+  fields: { section: SectionKey; field: string; label: string; parts: (keyof Hints)[]; cases: number; unmeasured: boolean; untested: (keyof Hints)[] }[];
+  passed: boolean;
+}
 export interface Evaluation {
   compared_with: string;
   own: Trial[];
@@ -190,6 +217,8 @@ export interface Evaluation {
   route_accuracy: number;
   unsafe_approvals: string[];
   passed: boolean;
+  /** Solo si cambian las indicaciones de lectura. */
+  reading?: HintsReport | null;
   impact: {
     kinds: { kind: string; seen: number; changed: number; premium_before: number; premium_after: number }[];
     changed: {
@@ -312,7 +341,7 @@ export function emptyLine(nombre: string, id: string): RuleLine {
     ...section({ automatico_hasta: null, dos_firmas_por_encima_de: null, coberturas: [], franquicia: null, sublimites: [] }),
     campos: [],
     prima: { base: "suma_asegurada", pasos: [], prima_minima: null, recargo_por_cobertura: null, perfil: { medio_desde: null, alto_desde: null } },
-    suma: { campo: "suma_asegurada", etiqueta: "Suma asegurada" },
+    suma: { campo: "suma_asegurada", etiqueta: "Suma asegurada", ...NO_HINTS },
     calculados: [],
     investigacion: null,
     rechazo: "automatico",

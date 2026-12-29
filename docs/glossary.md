@@ -66,6 +66,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Versión de reglas | `core.rule_versions` | Contenido de un Paquete de reglas en un momento dado. Una aprobada no se cambia. Cada Expediente conserva la suya. |
 | Criterio | `criterios.yaml` | Condiciones sobre datos conocidos, con un resultado y un motivo: rechazar, que lo mire una persona, SIU. |
 | Campo propio | `campos.yaml` | Dato que una Compañía necesita y el producto no conoce, con su pregunta para el bróker. |
+| Indicaciones de lectura | `como_leerlo`, `tambien_aparece_como`, `no_confundir_con` y `ejemplo` en `campos.yaml` y en la `suma` de `ramo.yaml` | Lo que una Compañía explica a la IA sobre un campo de un Ramo. Forman parte de la Versión de reglas, no del prompt. |
 | Redacción de reglas | `rules-agent`, `backend/aip/llm/manual.py` | Agente que propone reglas a partir de un manual, cada una con su cita. No guarda ni aprueba nada. |
 | Registro de producto | `core.product_versions`, `backend/aip/products.py` | Tarifas de Property y de Life anteriores a los Paquetes de reglas. Solo lo usan los Expedientes y las pólizas de entonces. |
 | Versión de producto | `product_version` en el PAS | Versión del Registro de producto con la que se calculó una póliza. No es la versión de un agente ni la de workflow. |

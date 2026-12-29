@@ -9,6 +9,7 @@ El detalle de cada parte. Para una visión general, empieza por el [README](../R
 - [Quién decide cada expediente](#quién-decide-cada-expediente)
 - [Añadir, editar y borrar usuarios](#añadir-editar-y-borrar-usuarios)
 - [Las reglas de cada compañía](#las-reglas-de-cada-compañía)
+- [Afinar cómo se lee un campo](#afinar-cómo-se-lee-un-campo)
 - [Probar desde la terminal, o con una IA](#probar-desde-la-terminal-o-con-una-ia)
 - [Ampliar cuando hay más trabajo](#ampliar-cuando-hay-más-trabajo)
 - [Cambiar un workflow con Expedientes abiertos](#cambiar-un-workflow-con-expedientes-abiertos)
@@ -297,6 +298,40 @@ versiones del portal, y se pueden descargar. Desde la terminal:
   automático lleva dos firmas.
 
 Ver [ADR 014](adr/014-reglas-por-compania.md).
+
+### Afinar cómo se lee un campo
+
+Hay dos sitios, según a qué afecte el cambio:
+
+| Qué quieres cambiar | Dónde | Quién lo aprueba |
+| --- | --- | --- |
+| Un campo de un ramo: «la facturación es la del último año cerrado» | **Reglas**, en ese campo, «Cómo lee la IA el campo» | Suscripción sénior |
+| Algo que vale para todos los campos o ramos | **Gobierno IA**, en el prompt de la Ingesta o de la Interpretación | Gobierno IA |
+
+En las reglas, cada campo admite cuatro indicaciones. Todas son opcionales:
+
+```yaml
+- id: facturacion
+  etiqueta: Facturación anual
+  tipo: dinero
+  como_leerlo: La del último ejercicio cerrado, sin IVA.
+  tambien_aparece_como: [cifra de negocio, ventas netas]
+  no_confundir_con: [facturación prevista]
+  ejemplo: "Ventas netas 2025: 1,2 M€ son 1200000"
+```
+
+1. Con Carlos Ruiz, en **Reglas**, elige el ramo y pulsa **Cambiar las reglas**. Abre «Cómo lee la IA el campo» y escribe las indicaciones.
+2. En **Probar lectura**, sube un PDF. Verás qué saca de cada campo, de qué frase, y qué sacaba con las reglas en vigor. Desde la terminal,
+   `./seguros reglas leer ciber solicitud.pdf v2`.
+3. Guarda el borrador y evalúalo. Se leen los casos de ese ramo de los Golden Datasets con las indicaciones nuevas y sin ellas. Si lee peor en un solo formato, no se puede
+   aprobar.
+4. Lo aprueba otra persona.
+
+![Probar lectura: la facturación, que antes no se encontraba, con la frase de la que sale](capturas/reglas-probar-lectura.webp)
+
+**Con el lector simulado** solo se puede aprobar «también aparece como», que es lo único que sabe usar. Las otras tres se pueden escribir y guardar, pero para
+aprobarlas hace falta [un modelo real](#usar-un-modelo-real). Tampoco se aprueban las de un campo que no esté en ningún caso, como el de un ramo recién creado.
+Ver [ADR 017](adr/017-indicaciones-de-lectura.md).
 
 ### Añadir un ramo sin programar
 

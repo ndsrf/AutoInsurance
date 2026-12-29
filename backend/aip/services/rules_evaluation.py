@@ -16,6 +16,7 @@ from ..rules.engine import try_example, untried
 from ..rules.finance import RULES_ENGINE
 from ..rules.form import fields
 from ..rules.underwriting import risk_values
+from .hints_evaluation import evaluate_hints, hints_blocker
 
 SHOWN = 100  # Expedientes que se listan uno a uno
 
@@ -172,6 +173,7 @@ async def evaluate(
     failed = [c for c in own if not c["ok"]]
     # Unas reglas sin ningún caso no las ha probado nadie.
     missing = untried(draft, before)
+    reading = await evaluate_hints(before, draft, agents, saved)
     minimum = {
         agent: cfg.thresholds["min_confidence"]
         for agent, cfg in agents.items()
@@ -186,8 +188,13 @@ async def evaluate(
         "saved": [c["id"] for c in saved],
         "route_accuracy": round(accuracy, 4),
         "unsafe_approvals": unsafe,
+        "reading": reading,
         "impact": impact(before, draft, recent, minimum),
-        "passed": not failed and not missing and min(accuracy, alone) >= MIN_ROUTE_ACCURACY and not unsafe,
+        "passed": not failed
+        and not missing
+        and min(accuracy, alone) >= MIN_ROUTE_ACCURACY
+        and not unsafe
+        and (reading is None or reading["passed"]),
     }
 
 
@@ -201,6 +208,8 @@ def blocker(report: dict[str, Any] | None, digest: str, active: str) -> str | No
         return (
             f"Se evaluó contra la {report['compared_with']} y la que rige es la {active}: evalúalo de nuevo"
         )
+    if why := hints_blocker(report.get("reading")):
+        return why
     if not report["passed"]:
         return "Bloqueado: el borrador no ha superado sus pruebas"
     return None

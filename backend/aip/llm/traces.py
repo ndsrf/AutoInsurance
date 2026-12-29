@@ -45,7 +45,7 @@ QUOTE = 160
 
 
 def _names(spec: FieldSpec) -> str:
-    return "|".join(re.escape(n) for n in (spec.label, *ALIASES.get(spec.name, ())))
+    return "|".join(re.escape(n) for n in (spec.label, *spec.also, *ALIASES.get(spec.name, ())))
 
 
 def _clean(kind: str, page: str) -> list[str]:
@@ -64,8 +64,10 @@ def _look(kind: str, spec: FieldSpec, pages: list[str], specs: Sequence[FieldSpe
     anyone = re.compile(rf"(?:{'|'.join(_names(s) for s in specs)})\s*(?:[:.]|$)", re.IGNORECASE)
     own = spec.name not in {s.name for s in specs_of(kind)}
     # De un campo propio de la Compañía solo se sabe cómo se llama.
-    hint = re.escape(spec.label) if own else WORDS.get(spec.name)
-    words = re.compile(hint, re.IGNORECASE) if hint else None
+    hints = [re.escape(n) for n in ((spec.label, *spec.also) if own else spec.also)]
+    if not own and spec.name in WORDS:
+        hints.append(WORDS[spec.name])
+    words = re.compile("|".join(hints), re.IGNORECASE) if hints else None
     for number, page in enumerate(pages, 1):
         lines = _clean(kind, page)
         for i, line in enumerate(lines):

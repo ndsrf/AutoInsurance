@@ -62,7 +62,7 @@ function Workbench() {
   return (
     <>
       <PageTitle title="Underwriter Workbench" />
-      <div className="grid gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
+      <div className="grid gap-4 xl:grid-cols-[20rem_minmax(0,1fr)]">
         <Panel className="self-start">
           <Tabs
             value={view}

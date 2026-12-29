@@ -20,15 +20,23 @@ Prueba: `backend/tests/test_workflows.py::test_endorsement_sends_only_real_chang
 
 ### Requirement: Póliza vigente obligatoria
 
-Un Suplemento sobre una póliza inexistente o no vigente DEBE (SHALL) rechazarse.
+Un Suplemento sobre una póliza inexistente DEBE (SHALL) rechazarse. Si la póliza no está vigente, DEBE (SHALL) rechazarse en Property y quedar como propuesta de rechazo para una persona en Life.
 
 #### Scenario: Sin póliza en vigor
 
-- **GIVEN** una póliza que no existe o que no está firmada y vigente
+- **GIVEN** una póliza que no existe, o una de Property que no está firmada y vigente
 - **WHEN** se evalúa
 - **THEN** la decisión es rechazo automático
 
 Prueba: `backend/tests/test_rules.py::test_endorsement_routes`
+
+#### Scenario: Póliza de Life sin vigencia
+
+- **GIVEN** una póliza de Life que no está firmada y vigente
+- **WHEN** llega un Suplemento
+- **THEN** espera a una persona con el motivo «Propuesta de rechazo» y no se puede aprobar
+
+Prueba: `backend/tests/test_authority.py::test_an_endorsement_of_life_is_never_rejected_without_a_person`
 
 ### Requirement: Límite de aumento
 
@@ -87,3 +95,15 @@ variación de prima, y no se puede aprobar hasta que una persona introduce el da
 - **THEN** no se calcula con una edad supuesta; una persona la introduce, se calcula y se puede aprobar
 
 Prueba: `backend/tests/test_product.py::test_an_endorsement_asks_for_the_missing_age`
+
+### Requirement: Autorización del ramo de la póliza
+
+Un Suplemento DEBE (SHALL) repartirse y decidirse con la Autorización del ramo de su póliza, para la mayor de las dos sumas: la contratada y la pedida.
+
+#### Scenario: Póliza de Life
+
+- **GIVEN** un Suplemento de una póliza de Life
+- **WHEN** se reparte
+- **THEN** va a quien tiene límite en Life, aunque otra persona tenga más en Property
+
+Prueba: `backend/tests/test_authority.py::test_an_endorsement_uses_the_authority_of_its_policy`

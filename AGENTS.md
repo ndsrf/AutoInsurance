@@ -21,6 +21,7 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 | Recorrer todos los flujos por API | `make demo` |
 | Medir con 100 Expedientes a la vez | `make load` |
 | Recorrer el guion en un navegador, con capturas | `make e2e` |
+| Rehacer las imágenes del README y del manual, tras `make reset` y `make up` | `make capturas` |
 | Grabar historiales tras añadir una versión de workflow | `make histories` |
 | Buscar vulnerabilidades en dependencias | `make audit` |
 | Copiar los datos y las claves, y recuperarlos | `make backup`, `make restore DIR=<copia>` |

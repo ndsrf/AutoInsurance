@@ -9,6 +9,7 @@ export interface User {
   screens: string[];
   /** Tipos de Expediente que puede abrir. */
   kinds: Kind[];
+  deleted_at: string | null;
 }
 
 export interface Approval {

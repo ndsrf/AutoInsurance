@@ -54,8 +54,11 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - El Auth Server simulado emite JWT RS256 que se validan contra su JWKS (emisor, audiencia y caducidad). Duran 8 horas.
 - Qué ve cada rol está en una sola tabla, `backend/aip/security/access.py`: de ella salen el menú y los permisos de la API. Gobierno IA no
   abre Expedientes, pólizas, Lecturas ni pagos. Conserva el nombre de los clientes en «Privacidad», para atender un borrado, y la auditoría.
-- El superusuario consulta todo y no puede cambiar nada: `require` le niega cualquier operación que no sea de lectura, salvo el
-  simulador, que hace de tercero, y probar un PDF. Sirve para ver la demo entera; en producción sería una cuenta muy vigilada.
+- El superusuario consulta todo y solo cambia usuarios: `require` le niega cualquier otra operación que no sea de lectura, salvo el
+  simulador, que hace de tercero, y probar un PDF. En producción sería una cuenta muy vigilada.
+- Un usuario nuevo no puede aprobar nada hasta que Gobierno IA le fija un límite. Pero el superusuario también puede crear a alguien de
+  Gobierno IA, sin segunda firma: queda en la auditoría ([ADR 012](adr/012-gestion-de-usuarios.md)).
+- El perfil se lee de la base de datos en cada petición. Borrar a alguien o cambiarle el perfil vale al momento, aunque tenga la sesión abierta.
 - La identidad viaja con las llamadas a Temporal y las activities actúan en nombre de quien decidió.
 - El validador del update `submit_decision` comprueba rol, Responsable, justificación y firmas dentro del workflow, así que ninguna interfaz puede saltárselo. La cookie de sesión solo se acepta en el portal para lecturas.
 - Cada persona tiene un límite en cada ramo, en siniestros, en pagos o en primas, según su rol ([ADR 007](adr/007-reparto-y-autorizaciones.md)). La API y el workflow lo leen de la base de datos en cada acción, no de la sesión: quitarlo vale al momento. Lo fija Gobierno IA, con un motivo, y nadie cambia el suyo.

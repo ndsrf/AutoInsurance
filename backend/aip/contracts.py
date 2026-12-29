@@ -45,7 +45,7 @@ class Role(StrEnum):
     FINANCE = "finance"
     GOVERNANCE = "ai_governance"
     BROKER = "broker"
-    SUPERUSER = "superuser"  # lo ve todo y no cambia nada
+    SUPERUSER = "superuser"  # lo ve todo y gestiona usuarios; no decide
 
 
 class Action(StrEnum):

@@ -363,7 +363,7 @@ export const Row = ({ label, children }: { label: string; children: ReactNode })
 
 /** Único punto de decisión humana. Los permisos los valida el workflow. */
 export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void }) {
-  const { user, users, call, switchTo } = useSession();
+  const { user, active, call, switchTo } = useSession();
   const { busy, run } = useAction();
   const [premium, setPremium] = useState("");
   const [text, setText] = useState("");
@@ -383,7 +383,7 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
   const signed = approvals.some((a) => a.sub === user.username);
   const short = shared?.limit !== undefined && shared.limit < shared.amount;
   const assignee = review?.assignee;
-  const next = users.filter((u) =>
+  const next = active.filter((u) =>
     assignee === undefined
       ? shared
         ? shared.able.some((m) => m.username === u.username)

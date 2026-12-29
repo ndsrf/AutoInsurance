@@ -19,6 +19,7 @@ const LABEL: Record<string, string> = {
   "/qa": "Inspección aleatoria",
   "/product": "Producto",
   "/alerts": "Alertas",
+  "/users": "Usuarios",
 };
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -32,7 +33,7 @@ export function Shell({ children }: { children: ReactNode }) {
 function Frame({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
-  const { user, users, switchTo, toasts, dismiss } = useSession();
+  const { user, active, switchTo, toasts, dismiss } = useSession();
   const [open, setOpen] = useState(true);
   const alerts = useApi<{ status: string }[]>("/alerts", 10000);
   const screen = Object.keys(LABEL).find((href) => path.startsWith(href));
@@ -40,7 +41,7 @@ function Frame({ children }: { children: ReactNode }) {
   const simulates = user.kinds.length > 0;
   const choose = async (username: string) => {
     await switchTo(username);
-    const next = users.find((u) => u.username === username);
+    const next = active.find((u) => u.username === username);
     if (next && screen && !next.screens.includes(screen)) router.push(next.screens[0]);
   };
   const mails = useApi<unknown[]>(user.screens.includes("/mails") ? "/mails" : null, 10000);
@@ -75,7 +76,7 @@ function Frame({ children }: { children: ReactNode }) {
               onChange={(e) => choose(e.target.value)}
               className="min-w-0 rounded-md bg-white px-2 py-1.5 font-medium text-ink"
             >
-              {users.map((u) => (
+              {active.map((u) => (
                 <option key={u.username} value={u.username}>
                   {u.name} · {u.title}
                 </option>
@@ -83,7 +84,7 @@ function Frame({ children }: { children: ReactNode }) {
             </select>
           </label>
           {isReadOnly(user) && (
-            <span className="rounded bg-white/15 px-2 py-1 text-xs font-semibold">Solo lectura</span>
+            <span className="rounded bg-white/15 px-2 py-1 text-xs font-semibold">No decide</span>
           )}
           {simulates && (
             <button

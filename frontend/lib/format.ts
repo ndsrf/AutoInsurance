@@ -172,6 +172,10 @@ export const EVENT: Record<string, string> = {
   PRODUCT_ACTIVE: "Versión de producto promocionada",
   LIMIT_CHANGED: "Límite de autorización cambiado",
   AVAILABILITY_CHANGED: "Disponibilidad cambiada",
+  USER_CREATED: "Usuario creado",
+  USER_CHANGED: "Usuario modificado",
+  USER_DELETED: "Usuario borrado",
+  USER_RESTORED: "Usuario recuperado",
   CRYPTO_SHREDDING: "Borrado RGPD ejecutado",
 };
 

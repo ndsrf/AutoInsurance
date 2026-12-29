@@ -37,9 +37,9 @@ async def limits_of(s: AsyncSession, username: str) -> dict[str, float]:
 
 
 async def authority_of(s: AsyncSession, sub: str, area: str | None) -> Authority:
-    """Un usuario desconocido o sin el rol del área no tiene ninguna."""
+    """Un usuario desconocido, borrado o sin el rol del área no tiene ninguna."""
     user = await s.get(User, sub)
-    if user is None or authority.role_for(area) not in user.roles:
+    if user is None or user.deleted_at or authority.role_for(area) not in user.roles:
         return Authority(sub=sub, name=user.name if user else sub)
     limit = authority.in_area(await limits_of(s, sub), area)
     return Authority(sub=sub, name=user.name, limit=limit, available=user.available)
@@ -65,7 +65,7 @@ async def team(s: AsyncSession, roles: Collection[str], without: str | None = No
     limits: dict[str, dict[str, float]] = {}
     for row in await s.scalars(select(AuthorityLimit)):
         limits.setdefault(row.username, {})[row.area] = float(row.amount)
-    users = await s.scalars(select(User).order_by(User.username))
+    users = await s.scalars(select(User).where(User.deleted_at.is_(None)).order_by(User.username))
     return [
         Member(u, limits.get(u.username, {}), load[u.username], count[u.username])
         for u in users
@@ -73,9 +73,14 @@ async def team(s: AsyncSession, roles: Collection[str], without: str | None = No
     ]
 
 
+async def lock(s: AsyncSession) -> None:
+    """Hasta el commit, nadie más reparte ni cambia usuarios."""
+    await s.execute(select(func.pg_advisory_xact_lock(func.hashtext(LOCK))))
+
+
 async def assign(s: AsyncSession, req: AssignRequest) -> Authority | None:
     """Elige y anota al Responsable. El bloqueo hace que cada reparto vea la carga del anterior."""
-    await s.execute(select(func.pg_advisory_xact_lock(func.hashtext(LOCK))))
+    await lock(s)
     members = await team(s, [Role.UNDERWRITER], without=req.case_id)
     if req.to:
         members = [m for m in members if m.user.username == req.to]

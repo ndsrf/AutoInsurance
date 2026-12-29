@@ -26,7 +26,7 @@ const GROUPS: { title: string; kinds: Kind[]; href: string; user: string }[] = [
 ];
 
 export function Simulator() {
-  const { call, notify, user, users, switchTo } = useSession();
+  const { call, notify, user, active, switchTo } = useSession();
   const { busy, run } = useAction();
   const router = useRouter();
   const scenarios = useApi<Scenario[]>("/sim/scenarios", 60000);
@@ -35,15 +35,17 @@ export function Simulator() {
   const [forceQa, setForceQa] = useState(false);
 
   const announce = (text: string, group: (typeof GROUPS)[number]) => {
-    const owner = users.find((u) => u.username === group.user);
     const canSee = group.kinds.some((k) => user.kinds.includes(k));
-    notify(text, "ok", {
+    const sees = active.filter((u) => group.kinds.some((k) => u.kinds.includes(k)));
+    const owner = sees.find((u) => u.username === group.user) ?? sees[0];
+    const open = {
       label: canSee ? "Ver" : `Ver como ${owner?.name}`,
       run: async () => {
-        if (!canSee) await switchTo(group.user);
+        if (!canSee) await switchTo(owner.username);
         router.push(group.href);
       },
-    });
+    };
+    notify(text, "ok", canSee || owner ? open : undefined);
     pending.reload();
   };
 

@@ -524,7 +524,7 @@ def visibility() -> None:
     for path in ("/governance/agents", "/governance/audit", "/product", "/qa/kpis"):
         check(f"{path}: el superusuario también lo ve", api(READER, "GET", path).is_success)
     r = decide(READER, c["id"])
-    check("El superusuario no puede aprobar", r.status_code == 403 and "solo consulta" in r.text, r.text)
+    check("El superusuario no puede aprobar", r.status_code == 403 and "gestiona usuarios" in r.text, r.text)
     r = api(READER, "PUT", "/governance/kill-switches/property-uw-agent", json={"engaged": True})
     check("...ni pausar un agente", r.status_code == 403, r.text)
     ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de permisos"))
@@ -768,8 +768,33 @@ def team() -> None:
     )
 
 
+def accounts() -> None:
+    section("14. Usuarios")
+    who = f"irene.gil{uuid.uuid4().hex[:6]}"  # un usuario borrado no libera su nombre
+    new = {"username": who, "name": "Irene Gil", "title": "Suscriptora", "profile": "underwriter"}
+    r = api("admin.arch", "POST", "/users", json=new)
+    check("Solo el superusuario crea usuarios", r.status_code == 403, r.text)
+    ok(api(READER, "POST", "/users", json=new))
+    try:
+        r = api(who, "GET", "/cases?limit=1")
+        check("La persona nueva entra", r.is_success, r.text)
+        c = wait(launch("property_low_confidence"), "PENDING_REVIEW")
+        r = decide(who, c["id"])
+        check("...sin límite no decide nada", r.status_code == 403 and "autorización" in r.text, r.text)
+        boss = c["assigned_to"]
+        r = api(READER, "DELETE", f"/users/{boss}")
+        check("No se borra a quien tiene expedientes pendientes", r.status_code == 409, r.text)
+        ok(decide(boss, c["id"], "REJECT", justification="Prueba de usuarios"))
+        r = api(READER, "DELETE", f"/users/{READER}")
+        check("El superusuario no se borra a sí mismo", r.status_code == 403, r.text)
+    finally:
+        ok(api(READER, "DELETE", f"/users/{who}"))
+    r = api(who, "GET", "/cases?limit=1")
+    check("Borrada, su sesión abierta deja de valer", r.status_code == 401, r.text)
+
+
 def missing_data() -> None:
-    section("14. Datos que faltan")
+    section("15. Datos que faltan")
     c = wait(launch("life_unanswered"), "WAITING_BROKER")
     asked = c["data"]["request"]
     check("Falta un dato: se pide solo y sin pasar por la cola", asked["automatic"] and not c["queue"], asked)
@@ -830,6 +855,7 @@ def main() -> int:
         golden_cases()
         product()
         team()
+        accounts()
         missing_data()
     except (RuntimeError, TimeoutError, httpx.HTTPError) as e:
         failures.append(str(e))

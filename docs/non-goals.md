@@ -38,6 +38,8 @@
 | Cambiar la lista de Consultas desde el portal | Se ve en Gobierno IA. Un borrador conserva la lista de la versión activa. |
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
 | Reparto en siniestros y Finanzas | La cola es de todo el equipo: decide cualquiera cuyo límite cubra el importe. Solo la suscripción tiene Responsable ([ADR 007](adr/007-reparto-y-autorizaciones.md)). |
+| Contraseñas, invitaciones y directorio de empresa | El superusuario crea usuarios que entran sin contraseña, como los demás de la demo. No se sincronizan con ningún directorio ni se avisa por correo a la persona. |
+| Eliminar del todo a un usuario | Borrarlo le quita el acceso, pero la fila se conserva para que lo que hizo tenga nombre ([ADR 012](adr/012-gestion-de-usuarios.md)). |
 | Turnos y vacaciones | Cada persona se marca como disponible o no. Lo que ya tenía lo reasigna un sénior. |
 | Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |

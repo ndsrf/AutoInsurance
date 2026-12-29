@@ -15,6 +15,7 @@ from . import (
     simulator,
     team,
     treasury,
+    users,
 )
 
 app = make_app("AIP Gateway", "API del portal corporativo e ingesta multicanal.")
@@ -30,6 +31,7 @@ for module in (
     treasury,
     product,
     team,
+    users,
     governance,
     simulator,
 ):

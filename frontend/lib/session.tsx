@@ -33,10 +33,15 @@ export interface Toast {
 }
 
 interface Session {
+  /** También los borrados: su nombre sale en lo que hicieron. */
   users: User[];
+  /** Con quién se puede entrar. */
+  active: User[];
   user: User;
   token: string;
   switchTo: (username: string) => Promise<void>;
+  /** Vuelve a leer los usuarios y renueva la sesión, tras cambiar alguno. */
+  refresh: () => Promise<void>;
   call: <T>(path: string, method?: string, body?: unknown) => Promise<T>;
   toasts: Toast[];
   notify: (text: string, tone?: Toast["tone"], action?: Toast["action"]) => void;
@@ -45,6 +50,7 @@ interface Session {
 
 const Context = createContext<Session | null>(null);
 const STORAGE = "aip-user";
+const FIRST = "ana.underwriter";
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [users, setUsers] = useState<User[]>([]);
@@ -63,16 +69,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setLogin({ user: r.user, token: r.access_token });
   }, []);
 
+  /** Entra con esa persona o, si ya no está, con otra. */
+  const enter = useCallback(
+    async (wanted: string) => {
+      const found = await request<User[]>("/auth/users");
+      setUsers(found);
+      const active = found.filter((u) => !u.deleted_at);
+      const next = [wanted, FIRST].find((name) => active.some((u) => u.username === name)) ?? active[0]?.username;
+      if (next) await switchTo(next);
+    },
+    [switchTo],
+  );
+
   useEffect(() => {
-    (async () => {
-      try {
-        setUsers(await request<User[]>("/auth/users"));
-        await switchTo(localStorage.getItem(STORAGE) ?? "ana.underwriter").catch(() => switchTo("ana.underwriter"));
-      } catch {
-        setError("El servicio de identidad no responde. Comprueba que todos los contenedores están arrancados.");
-      }
-    })();
-  }, [switchTo]);
+    enter(localStorage.getItem(STORAGE) ?? FIRST).catch(() =>
+      setError("El servicio de identidad no responde. Comprueba que todos los contenedores están arrancados."),
+    );
+  }, [enter]);
 
   const token = login?.token;
   const username = login?.user.username;
@@ -88,12 +101,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
         });
       } catch (e) {
-        // La sesión caduca a las 8 horas: se renueva sola.
-        if (e instanceof ApiError && e.status === 401 && username) await switchTo(username);
+        // La sesión caduca a las 8 horas: se renueva sola. Si han borrado al usuario, se entra con otro.
+        if (e instanceof ApiError && e.status === 401 && username) await enter(username);
         throw e;
       }
     },
-    [token, username, switchTo],
+    [token, username, enter],
   );
 
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
@@ -113,13 +126,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       </p>
     );
   return (
-    <Context.Provider value={{ users, user: login.user, token: login.token, switchTo, call, toasts, notify, dismiss }}>
+    <Context.Provider
+      value={{
+        users,
+        active: users.filter((u) => !u.deleted_at),
+        user: login.user,
+        token: login.token,
+        switchTo,
+        refresh: () => enter(login.user.username),
+        call,
+        toasts,
+        notify,
+        dismiss,
+      }}
+    >
       {children}
     </Context.Provider>
   );
 }
 
-/** El superusuario lo ve todo, pero el servidor le rechaza cualquier cambio. */
+/** El superusuario lo ve todo, pero el servidor solo le deja cambiar usuarios. */
 export const isReadOnly = (user: User) => user.roles.includes("superuser");
 
 export function useSession(): Session {

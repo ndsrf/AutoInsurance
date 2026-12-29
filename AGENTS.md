@@ -40,6 +40,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros leer data/samples/12_claim_otro_formato.pdf   # qué se entiende de un PDF, sin abrir nada
 ./seguros cola                           # lo que espera a una persona, y a quién
 ./seguros equipo                         # límites por área, carga y disponibilidad
+./seguros usuarios                       # quién puede entrar, con su perfil; también crear, editar, borrar y recuperar
 ./seguros reasignar SOL-2026-8800 --motivo "Vacaciones"   # a quien tenga menos carga
 ./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter   # sin --como, su Responsable
 ./seguros responder SOL-2026-8800 --texto "Fumador: No"   # contesta como bróker a una petición
@@ -93,7 +94,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
 - **Un dato que falta se pide al bróker o lo escribe una persona.** Ninguna regla lo sustituye por un valor supuesto.
   No se pide lo que el documento ya dice: las pistas de cada campo están en `backend/aip/llm/traces.py`.
 - **Una pantalla o una consulta nueva** necesita su fila en `backend/aip/security/access.py`: ahí se decide qué ve cada rol. Las operaciones que
-  cambian algo exigen su rol con `require`, y el superusuario queda fuera.
+  cambian algo exigen su rol con `require`, y el superusuario queda fuera: solo cambia
+  usuarios ([ADR 012](docs/adr/012-gestion-de-usuarios.md)). Un perfil nuevo se añade a `PROFILES`, en ese mismo fichero.
 - **Un formato de PDF nuevo** se añade a `backend/aip/documents/formats.py` junto a los que hay, con un caso en
   `backend/tests/test_reading.py`. Ante cualquier duda devuelve diferencias, nunca un dato probable.
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en

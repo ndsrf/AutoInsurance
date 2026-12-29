@@ -42,6 +42,8 @@ SIMULATED = {
     "/sim/sign/{reference}", "/sim/confirm-transfer/{reference}", "/sim/lose-next-bank-response",
 }  # fmt: skip
 
+USERS_ADMIN = {"/users", "/users/{username}", "/users/{username}/restore"}
+
 
 def routes() -> list[APIRoute]:
     modules = [import_module(f"{gateway.__name__}.{m.name}") for m in pkgutil.iter_modules(gateway.__path__)]
@@ -122,10 +124,18 @@ async def test_the_superuser_reads_everything():
     assert denied == []
 
 
-async def test_the_superuser_changes_nothing():
-    """Solo pasa lo que simula a un tercero. Si añades una operación, tiene que quedar fuera."""
+async def test_the_superuser_only_changes_users():
+    """Lo demás que pasa simula a un tercero. Si añades una operación, tiene que quedar fuera."""
     passed = {r.path for r in routes() for m in r.methods - {"GET", "HEAD"} if await allowed(SUPERUSER, m, r)}
-    assert passed == SIMULATED
+    assert passed == SIMULATED | USERS_ADMIN
+
+
+async def test_only_the_superuser_manages_users():
+    others = [u for u in ROLES if u != SUPERUSER]
+    managed = [r for r in routes() if r.path in USERS_ADMIN]
+    assert {r.path for r in managed} == USERS_ADMIN
+    assert not [(u, r.path) for u in others for r in managed for m in r.methods if await allowed(u, m, r)]
+    assert not [u for u in others if "/users" in screens_for(ROLES[u])]
 
 
 def test_the_superuser_has_no_other_role():

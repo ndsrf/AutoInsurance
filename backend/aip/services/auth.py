@@ -93,6 +93,7 @@ def _profile(user: User) -> dict[str, Any]:
 
 @app.get("/users", tags=["Demo"])
 async def users(s: Db) -> list[dict[str, Any]]:
+    """También los borrados, con su fecha: el portal necesita su nombre para enseñar lo que hicieron."""
     return [_profile(u) for u in await s.scalars(select(User).order_by(User.username))]
 
 
@@ -100,7 +101,7 @@ async def users(s: Db) -> list[dict[str, Any]]:
 async def login(body: LoginRequest, response: Response, s: Db) -> dict[str, Any]:
     """Cambio rápido de usuario, sin contraseña. Solo para la demo."""
     user = await s.get(User, body.username)
-    if user is None:
+    if user is None or user.deleted_at:
         raise HTTPException(404, "Usuario desconocido")
     token = issue(user.username, user.name, user.roles)
     # Las cookies de localhost se comparten entre puertos: así el Codec Server reconoce

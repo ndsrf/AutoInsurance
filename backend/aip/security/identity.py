@@ -35,6 +35,21 @@ async def _signing_key(kid: str) -> jwt.PyJWK:
     return _jwks[kid]
 
 
+async def _as_of_now(ident: Identity) -> Identity:
+    """Nombre y roles actuales. La sesión dura 8 horas: con los suyos, a quien se borra o cambia de perfil le
+    seguirían valiendo los de antes."""
+    if ident.roles == [Role.BROKER]:
+        return ident  # es una máquina, no un usuario
+    # Aquí dentro: los workflows importan este módulo y no deben cargar la base de datos.
+    from ..db import Session, User
+
+    async with Session() as s:
+        user = await s.get(User, ident.sub)
+    if user is None or user.deleted_at:
+        raise HTTPException(401, "Este usuario ya no tiene acceso")
+    return Identity(sub=user.username, name=user.name, roles=user.roles)
+
+
 async def verify_token(token: str) -> Identity:
     try:
         key = await _signing_key(jwt.get_unverified_header(token).get("kid", ""))
@@ -47,7 +62,9 @@ async def verify_token(token: str) -> Identity:
         )
     except jwt.PyJWTError as e:
         raise HTTPException(401, f"Token no válido: {e}") from e
-    return Identity(sub=claims["sub"], name=claims.get("name", ""), roles=claims.get("roles", []))
+    return await _as_of_now(
+        Identity(sub=claims["sub"], name=claims.get("name", ""), roles=claims.get("roles", []))
+    )
 
 
 async def authenticated(request: Request) -> Identity:
@@ -72,7 +89,9 @@ def require(*roles: Role) -> Callable:
             return ident
         if not set(roles) & set(ident.roles):
             if superuser:
-                raise HTTPException(403, "El superusuario solo consulta: no puede aprobar ni cambiar nada")
+                raise HTTPException(
+                    403, "El superusuario consulta y gestiona usuarios: no puede aprobar ni cambiar nada más"
+                )
             raise HTTPException(403, f"Se requiere uno de estos roles: {', '.join(sorted(roles))}")
         return ident
 

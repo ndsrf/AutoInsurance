@@ -166,13 +166,13 @@ export function PageTitle({ title, children }: { title: string; children?: React
 
 /** Se llega escribiendo la dirección: el menú no enseña lo que no se puede ver. */
 export function NoAccess({ screen }: { screen: string }) {
-  const { user, users, switchTo } = useSession();
+  const { user, active, switchTo } = useSession();
   return (
     <Panel className="mx-auto mt-10 max-w-lg p-6">
       <h1 className="text-lg font-semibold">{user.name} no tiene acceso a esta pantalla</h1>
       <p className="mt-1 text-sm text-muted">El servidor aplica los permisos según el rol. Entra como:</p>
       <div className="mt-4 flex flex-wrap gap-2">
-        {users
+        {active
           .filter((u) => u.screens.includes(screen))
           .map((u) => (
             <Button key={u.username} onClick={() => switchTo(u.username)}>

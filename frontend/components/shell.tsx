@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { mayLeave } from "@/lib/guard";
 import { SessionProvider, isReadOnly, useApi, useSession } from "@/lib/session";
 import { Simulator } from "./simulator";
 import { NoAccess } from "./ui";
@@ -17,7 +18,7 @@ const LABEL: Record<string, string> = {
   "/governance": "Gobierno IA",
   "/team": "Equipo",
   "/qa": "Inspección aleatoria",
-  "/product": "Producto",
+  "/rules": "Reglas",
   "/alerts": "Alertas",
   "/users": "Usuarios",
 };
@@ -40,6 +41,7 @@ function Frame({ children }: { children: ReactNode }) {
   const allowed = !screen || user.screens.includes(screen);
   const simulates = user.kinds.length > 0;
   const choose = async (username: string) => {
+    if (!mayLeave()) return;
     await switchTo(username);
     const next = active.find((u) => u.username === username);
     if (next && screen && !next.screens.includes(screen)) router.push(next.screens[0]);
@@ -56,6 +58,7 @@ function Frame({ children }: { children: ReactNode }) {
             <Link
               key={href}
               href={href}
+              onClick={(e) => !mayLeave() && e.preventDefault()}
               aria-current={path.startsWith(href) ? "page" : undefined}
               className={`rounded-md px-3 py-1.5 text-sm font-medium ${
                 path.startsWith(href) ? "bg-white text-brand-dark" : "text-white/85 hover:bg-white/10"

@@ -67,6 +67,19 @@ SPANISH = {
     "float_parsing": "tiene que ser un número",
     "float_type": "tiene que ser un número",
     "finite_number": "tiene que ser un número finito",
+    "int_parsing": "tiene que ser un número entero",
+    "int_type": "tiene que ser un número entero",
+    "string_type": "tiene que ser un texto",
+    "string_too_short": "está vacío o es demasiado corto",
+    "string_too_long": "es demasiado largo",
+    "string_pattern_mismatch": "tiene un formato que no se admite",
+    "list_type": "tiene que ser una lista",
+    "too_short": "no puede estar vacío",
+    "too_long": "tiene demasiados elementos",
+    "literal_error": "no es uno de los valores admitidos",
+    "model_type": "no tiene la forma esperada",
+    "dict_type": "no tiene la forma esperada",
+    "bool_type": "tiene que ser sí o no",
 }
 
 
@@ -74,7 +87,9 @@ def _explain(e: ValidationError) -> list[str]:
     out = []
     for x in e.errors():
         where = " › ".join(
-            str(p) for p in x["loc"] if not str(p).startswith(("function-", "list[", "constrained"))
+            str(p + 1 if isinstance(p, int) else p)  # en la pantalla se cuenta desde uno
+            for p in x["loc"]
+            if not str(p).startswith(("function-", "list[", "constrained"))
         )
         what = SPANISH.get(x["type"]) or x["msg"].removeprefix("Value error, ")
         out.append(f"{where}: {what}" if where else what)

@@ -11,6 +11,7 @@ import {
   useFocus,
 } from "@/components/case";
 import { MissingData } from "@/components/broker-request";
+import { NewerRules } from "@/components/rules/newer";
 import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
 import { Assignment } from "@/components/team";
@@ -231,6 +232,7 @@ function Detail({ id }: { id: string }) {
           </Panel>
         )}
         <MissingData key={c.id} c={c} onFocus={setFocus} reload={reload} />
+        <NewerRules key={`rules-${c.id}`} c={c} reload={reload} />
         <DecisionForm c={c} reload={reload} />
         <Assignment key={`${c.id}-${c.assigned_to}`} c={c} reload={reload} />
         <Fields c={c} focus={focus} onFocus={setFocus} reload={reload} />
@@ -266,9 +268,10 @@ function Detail({ id }: { id: string }) {
         {en?.research && <ResearchPanel research={en.research} activity={en.activity} />}
         {rating === null && (
           <Panel title="Prima calculada por reglas">
-            {c.data.product && (
+            {(c.data.product || c.rules_version) && (
               <dl className="pt-2">
-                <Row label="Tarifa">{c.data.product.version}</Row>
+                {c.data.product && <Row label="Tarifa">{c.data.product.version}</Row>}
+                {c.rules_version && <Row label="Reglas">{c.rules_version}</Row>}
               </dl>
             )}
             <p className="px-4 py-3 text-sm text-warn">
@@ -288,6 +291,7 @@ function Detail({ id }: { id: string }) {
                 </Row>
               ))}
               {c.data.product && <Row label="Tarifa">{c.data.product.version}</Row>}
+              {c.rules_version && <Row label="Reglas">{c.rules_version}</Row>}
               <Row label="Perfil de riesgo">{rating.risk_profile}</Row>
             </dl>
           </Panel>

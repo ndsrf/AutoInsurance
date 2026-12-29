@@ -42,7 +42,11 @@
 | Contraseñas, invitaciones y directorio de empresa | El superusuario crea usuarios que entran sin contraseña, como los demás de la demo. No se sincronizan con ningún directorio ni se avisa por correo a la persona. |
 | Eliminar del todo a un usuario | Borrarlo le quita el acceso, pero la fila se conserva para que lo que hizo tenga nombre ([ADR 012](adr/012-gestion-de-usuarios.md)). |
 | Turnos y vacaciones | Cada persona se marca como disponible o no. Lo que ya tenía lo reasigna un sénior. |
-| Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
+| Varias Compañías en una instalación | Cada una tiene la suya, con su base de datos ([ADR 014](adr/014-reglas-por-compania.md)). |
+| Conectar con el motor de reglas externo de una Compañía | Las reglas se escriben en el portal o se importan en el formato de `companias/`. |
+| Reglas en modo Shadow, o en solo una parte de los Expedientes | Una Versión de reglas se aplica a todos los que empiezan desde que rige. Antes, la evaluación dice cuáles de los recientes cambiarían, sin contar los Suplementos. |
+| Trasladar las tarifas cambiadas en el Registro de producto | Quien las cambió las vuelve a poner en Reglas. El arranque avisa de que las había. |
+| Golden Dataset de la Redacción de reglas | No lo tiene, así que no se puede promocionar una versión nueva de ese agente. Con el modelo simulado solo reconoce unas pocas frases. |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
 | Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Investigación y Clasificación tienen su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

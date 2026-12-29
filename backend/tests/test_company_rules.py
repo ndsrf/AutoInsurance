@@ -95,6 +95,7 @@ async def test_a_senior_moves_an_open_case_to_the_rules_in_force(harness):
     assert await harness.update(case, MARTA, "change_rules", WHY) == "v2"
     await until(harness, "RULES_CHANGED")
     patch = next(p for p in harness.world.patches if p.event == "RULES_CHANGED")
+    assert patch.rules_version == "v2"  # y es la que enseña el Expediente
     assert patch.details | {"from": "v1", "to": "v2", "reason": WHY.reason} == patch.details
     assert patch.data["review"]["approvals"] == []  # la firma de Ana era sobre otra prima
     assert last(harness, "rating")["premium"] == pytest.approx(before * 2, abs=0.01)

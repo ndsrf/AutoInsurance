@@ -351,6 +351,8 @@ class CaseWorkflow:
     # --- Proyección y avisos -------------------------------------------------
     async def project(self, event: str, *, case_id: str | None = None, **kw: Any) -> None:
         updates: list[Any] = []
+        if event == "RULES_CHANGED" and self.rules:
+            kw["rules_version"] = self.rules.version
         if case_id is None:
             if status := kw.get("status"):
                 self.status = status

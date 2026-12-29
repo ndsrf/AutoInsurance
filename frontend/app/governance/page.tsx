@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Table, Tabs } from "@/components/ui";
 import { EVENT, LOOKUP, RESEARCH_END, RIGHT_TYPE, ROUTE, STEP, num, pct, show, when } from "@/lib/format";
@@ -107,22 +108,12 @@ interface WormObject {
 
 const THRESHOLD: Record<string, string> = {
   min_confidence: "Confianza mínima (0 a 1)",
-  max_sum_auto: "Suma máxima automática (EUR)",
-  max_premium_auto: "Prima máxima automática (EUR)",
-  max_losses: "Máximo de siniestros previos",
-  four_eyes_sum: "Suma desde la que firman dos personas (EUR)",
   qa_sampling_rate: "Proporción de muestreo QA (0 a 1)",
   sla_seconds: "Plazo de SLA (segundos)",
   broker_wait_seconds: "Espera al bróker (segundos)",
   token_budget: "Presupuesto de tokens",
   max_lookups: "Máximo de Consultas",
   max_seconds: "Tiempo máximo (segundos)",
-  max_age: "Edad máxima (años)",
-  max_increase: "Incremento máximo (proporción)",
-  max_auto_amount: "Importe máximo automático de siniestro (EUR)",
-  max_auto_payout: "Pago máximo automático (EUR)",
-  daily_cap: "Tope diario de pagos automáticos (EUR)",
-  tolerance: "Tolerancia de descuadre (EUR)",
   poll_seconds: "Intervalo de consulta al banco (segundos)",
   max_wait_seconds: "Espera máxima de fondos (segundos)",
 };
@@ -164,7 +155,7 @@ const STEPS = [
     title: "Investigación",
     text: "Elige qué consultar cuando la tarifa no reconoce una actividad. Solo puede usar su lista; el precio lo ponen las reglas.",
   },
-  { step: null, title: "Sin lectura", text: "No leen documentos." },
+  { step: null, title: "Sin lectura", text: "No leen documentos de expedientes." },
 ] as const;
 
 type Tab = "agents" | "privacy" | "audit";
@@ -210,6 +201,13 @@ function Agents() {
             : "Los agentes están usando un proveedor de IA real. El coste es una estimación según los tokens consumidos."}
         </p>
       )}
+      <p className="text-sm text-muted">
+        Las sumas, primas, edades y topes que se pueden aprobar sin una persona los fija la compañía en{" "}
+        <Link href="/rules" className="font-medium text-brand underline">
+          Reglas
+        </Link>
+        .
+      </p>
       {agents.error && <ErrorNote>{agents.error}</ErrorNote>}
       {!agents.data && !agents.error && <Empty>Cargando…</Empty>}
       {agents.data?.length === 0 && <Empty>No hay agentes registrados.</Empty>}

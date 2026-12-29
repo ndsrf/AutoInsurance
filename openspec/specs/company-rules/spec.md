@@ -1,0 +1,344 @@
+# Especificación: Reglas de la Compañía
+
+## Purpose
+
+Que cada Compañía suscriba, tarifique y pague con sus propias reglas, las cambie sin tocar código y se sepa siempre con cuáles se decidió
+cada Expediente.
+
+## Requirements
+
+### Requirement: Las reglas son datos de la Compañía
+
+Las reglas de suscripción, Suplementos, siniestros, pagos y primas DEBEN (SHALL) venir de un Paquete de reglas, separado del código
+del producto. Cada instalación es de una Compañía. Los importes y criterios que citan las demás especificaciones son los de la
+Compañía A.
+
+#### Scenario: Dos Compañías, dos respuestas
+
+- **GIVEN** la misma solicitud de Property
+- **WHEN** entra en la instalación de la Compañía A y en la de la Compañía B
+- **THEN** A la emite sola y B la deja en la Cola humana, con otra prima
+
+Prueba: `backend/tests/test_company_rules.py::test_the_same_application_gets_another_answer_in_another_company`
+
+#### Scenario: La Compañía A decide como antes
+
+- **GIVEN** miles de solicitudes al azar
+- **WHEN** se comparan su paquete y las reglas que estaban en el código
+- **THEN** la decisión, los motivos y la prima son los mismos
+
+Prueba: `backend/tests/test_rulebook.py::test_company_a_underwrites_property_as_before`
+
+#### Scenario: Los siniestros de la Compañía A
+
+- **GIVEN** miles de siniestros al azar
+- **WHEN** se comparan su paquete y las reglas que estaban en el código
+- **THEN** la decisión, los motivos y el importe son los mismos
+
+Prueba: `backend/tests/test_rulebook.py::test_company_a_decides_claims_as_before`
+
+### Requirement: Controles que ningún paquete quita
+
+El producto DEBE (SHALL) mantener, digan lo que digan las reglas de la Compañía, la revisión de los datos dudosos y de una posible
+prompt injection, el paso a SIU con el Semáforo de fraude en rojo, la persona en el ámbar, los 4 ojos en los pagos que no son
+automáticos y que Life no se rechace sin una persona.
+
+#### Scenario: Un paquete que lo permite todo
+
+- **GIVEN** un paquete sin criterios y con los límites más altos posibles
+- **WHEN** llega un dato dudoso, un fraude en rojo o ámbar o una posible prompt injection
+- **THEN** se decide igual que con cualquier otro paquete: nada de eso sigue solo
+
+Prueba: `backend/tests/test_rulebook.py::test_no_package_removes_the_controls_of_the_product`
+
+#### Scenario: Rechazo en Life
+
+- **GIVEN** una regla de Life que dice «rechazar»
+- **WHEN** se cumple
+- **THEN** el Expediente espera a una persona
+
+Prueba: `backend/tests/test_rulebook.py::test_life_is_never_rejected_without_a_person`
+
+### Requirement: Contenido válido
+
+El sistema DEBE (SHALL) rechazar un paquete que el Motor de reglas no entiende del todo, y decir en qué fichero y en qué punto falla.
+
+#### Scenario: Regla que no se entiende
+
+- **GIVEN** un dato que no existe, un operador que no le corresponde, un tramo que no sube o un valor que no es un número
+- **WHEN** se comprueba el paquete
+- **THEN** se rechaza y se explica el fallo
+
+Prueba: `backend/tests/test_rulebook.py::test_a_package_the_engine_does_not_understand_is_rejected`
+
+#### Scenario: Borrador mal escrito
+
+- **GIVEN** unas reglas con un error
+- **WHEN** se guardan desde el portal
+- **THEN** no se guarda nada y se enseña cada error
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_invalid_rules_are_explained_and_not_saved`
+
+### Requirement: Fórmula de cada Compañía
+
+La prima DEBE (SHALL) salir de los pasos que define la Compañía: tasas, factores por valor o por tramos e importes fijos. Un mismo
+riesgo da el mismo resultado con las mismas reglas.
+
+#### Scenario: Otra fórmula
+
+- **GIVEN** un restaurante con los mismos datos en las dos Compañías
+- **WHEN** se calcula su prima
+- **THEN** cada una da la suya, y B tiene en cuenta el tipo de cocina, que A no pregunta
+
+Prueba: `backend/tests/test_rulebook.py::test_the_same_restaurant_has_another_price_in_company_b`
+
+#### Scenario: Fórmula que no cuadra
+
+- **GIVEN** una fórmula sin base, con un factor a cero o con un tramo repetido
+- **WHEN** se comprueba
+- **THEN** se rechaza
+
+Prueba: `backend/tests/test_rulebook.py::test_a_price_that_does_not_add_up_is_rejected`
+
+### Requirement: Solo se piden los datos que se usan
+
+Un dato DEBE (SHALL) ser obligatorio solo si lo usa la fórmula o un criterio de esa Compañía. Una Compañía puede añadir Campos propios,
+decir en qué riesgos hacen falta y con qué pregunta se piden. Silenciar un dato NO DEBE (SHALL NOT) salir más barato que contestarlo.
+
+#### Scenario: Dato que solo hace falta a veces
+
+- **GIVEN** la Compañía B, que pregunta por la cocina solo a los restaurantes
+- **WHEN** llega la solicitud de una oficina
+- **THEN** no se pide
+
+Prueba: `backend/tests/test_rulebook.py::test_a_field_that_does_not_apply_is_not_asked_for`
+
+#### Scenario: Falta un Campo propio
+
+- **GIVEN** un restaurante que no dice cómo es su cocina
+- **WHEN** se evalúa
+- **THEN** se pide al bróker con la pregunta de la Compañía, y con la respuesta se calcula la prima
+
+Prueba: `backend/tests/test_company_rules.py::test_the_broker_is_asked_for_the_fields_of_the_company`
+
+#### Scenario: El silencio no abarata
+
+- **GIVEN** un Campo propio que, si falta, se cobra con recargo
+- **WHEN** se comprueba la fórmula
+- **THEN** se rechaza si algún valor posible sale más caro que no contestar
+
+Prueba: `backend/tests/test_rulebook.py::test_silence_is_never_cheaper_than_an_answer`
+
+#### Scenario: Lectura de un Campo propio
+
+- **GIVEN** un documento que trae un Campo propio
+- **WHEN** se lee
+- **THEN** se propone con su página y su cita, como cualquier otro dato
+
+Prueba: `backend/tests/test_rulebook.py::test_own_fields_are_read_from_the_documents`
+
+### Requirement: Versiones que no se editan
+
+Cada Versión de reglas aprobada DEBE (SHALL) quedar como está. Un cambio es una versión nueva, y volver atrás crea otra con el
+contenido de la anterior. Solo una rige a la vez.
+
+#### Scenario: Vuelta atrás
+
+- **GIVEN** `v1` y `v2` aprobadas, y `v2` en vigor
+- **WHEN** se vuelve a `v1`
+- **THEN** nace `v3` en borrador con el contenido de `v1`, y se evalúa y se aprueba como las demás
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_going_back_is_a_new_version_with_the_old_content`
+
+#### Scenario: Entrada en vigor con fecha
+
+- **GIVEN** una versión aprobada para dentro de unos días
+- **WHEN** llega el momento
+- **THEN** pasa a regir sola; hasta entonces se puede cancelar
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_a_scheduled_version_comes_into_force_on_its_own`
+
+### Requirement: Cada Expediente conserva sus reglas
+
+Un Expediente DEBE (SHALL) seguir hasta el final con la Versión de reglas con la que empezó, y la póliza guarda la suya. Solo una
+persona con permiso, con un motivo, puede pasar un Expediente abierto a las reglas en vigor: se recalcula y las firmas dadas dejan de
+valer.
+
+#### Scenario: Aprobación con un Expediente abierto
+
+- **GIVEN** un Expediente en la Cola humana que empezó con `v1`
+- **WHEN** se aprueba `v2` y después se aprueba el Expediente
+- **THEN** la póliza se emite con las condiciones de `v1`, y la siguiente solicitud usa `v2`
+
+Prueba: `backend/tests/test_product.py::test_an_open_case_keeps_its_rules_version`
+
+#### Scenario: Cambio pedido por una persona
+
+- **GIVEN** ese mismo Expediente con una firma
+- **WHEN** un sénior con Autorización lo pasa a `v2`, con su motivo
+- **THEN** se recalcula con `v2`, queda anotado y hay que volver a firmarlo
+
+Prueba: `backend/tests/test_company_rules.py::test_a_senior_moves_an_open_case_to_the_rules_in_force`
+
+### Requirement: Evaluación antes de aprobar
+
+Una versión DEBE (SHALL) evaluarse contra las reglas en vigor: los casos propios de la Compañía, los Golden Datasets de los agentes y los
+Casos guardados. La evaluación enseña la prima de cada caso antes y después y qué Expedientes recientes cambiarían. Una sección cambiada
+sin casos propios no se aprueba.
+
+#### Scenario: Reglas que aprueban de más
+
+- **GIVEN** un borrador con un límite automático demasiado alto
+- **WHEN** se evalúa
+- **THEN** no la supera y no se puede aprobar
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_the_evaluation_blocks_rules_that_approve_too_much`
+
+#### Scenario: Expedientes que cambiarían
+
+- **GIVEN** un borrador y los Expedientes recientes
+- **WHEN** se evalúa
+- **THEN** dice cuáles tendrían otra decisión u otra prima
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_the_impact_says_which_cases_would_change`
+
+#### Scenario: Evaluación atrasada
+
+- **GIVEN** una versión evaluada contra unas reglas que ya no rigen
+- **WHEN** se intenta aprobar
+- **THEN** se rechaza y se pide evaluarla de nuevo
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_an_evaluation_against_an_old_version_does_not_count`
+
+#### Scenario: Caso guardado después
+
+- **GIVEN** un caso que se guarda tras evaluar
+- **WHEN** se intenta aprobar
+- **THEN** se pide evaluarla de nuevo
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_a_case_saved_after_evaluating_blocks_the_approval`
+
+#### Scenario: Sección sin casos
+
+- **GIVEN** unas reglas cambiadas sin ningún caso propio
+- **WHEN** se intenta aprobar
+- **THEN** se rechaza
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_rules_without_cases_are_not_approved`
+
+### Requirement: Las aprueba quien responde de cada parte
+
+Una versión DEBE (SHALL) aprobarla alguien que no la haya escrito ni editado. Property, Life y Suplementos los aprueba suscripción sénior
+con Autorización en ese ramo; siniestros, pagos y primas, Gobierno IA. Si cambia varias partes, hacen falta todas las aprobaciones. Quien
+aprueba consta como Responsable de esas reglas.
+
+#### Scenario: Quien las escribe
+
+- **GIVEN** una versión evaluada
+- **WHEN** la aprueba quien la escribió
+- **THEN** se rechaza
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_a_version_needs_its_evaluation_and_another_person`
+
+#### Scenario: Quien no responde de esa parte
+
+- **GIVEN** un cambio de Property
+- **WHEN** lo aprueba Gobierno IA, o un sénior sin Autorización en Property
+- **THEN** se rechaza
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_only_whoever_answers_for_a_section_approves_it`
+
+#### Scenario: Cambio en varias partes
+
+- **GIVEN** un cambio en Property y en siniestros
+- **WHEN** lo aprueba solo una de las dos personas
+- **THEN** sigue sin regir hasta que aprueba la otra
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_a_change_in_several_sections_needs_every_approval`
+
+#### Scenario: Borrador editado
+
+- **GIVEN** un borrador ya evaluado
+- **WHEN** otra persona lo edita
+- **THEN** pierde la evaluación y las aprobaciones, y quien edita ya no puede aprobarlo
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_editing_a_draft_voids_what_was_done_and_makes_you_its_author`
+
+### Requirement: Se escriben con formularios
+
+El portal DEBE (SHALL) permitir cambiar las reglas sin escribir ficheros, con los datos y las comparaciones que admite cada parte, y probarlas
+con los casos antes de guardar.
+
+#### Scenario: Prueba sin guardar
+
+- **GIVEN** unos cambios a medio escribir
+- **WHEN** se prueban los casos
+- **THEN** se ve cuáles dejan de coincidir y no se guarda nada
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_a_draft_can_be_tried_before_saving_it`
+
+#### Scenario: Recorrido en el portal
+
+- **GIVEN** Carlos en «Reglas»
+- **WHEN** cambia la Franquicia, prueba, guarda y evalúa, y Marta aprueba
+- **THEN** la versión nueva queda en vigor
+
+Prueba: `e2e/portal.mjs`
+
+### Requirement: La Compañía se lleva sus reglas
+
+El sistema DEBE (SHALL) exportar cualquier versión en ficheros YAML y crear un borrador a partir de ellos. NO DEBE (SHALL NOT) mezclar las
+reglas de dos Compañías.
+
+#### Scenario: Ida y vuelta
+
+- **GIVEN** una versión exportada
+- **WHEN** se importa
+- **THEN** da un borrador con el mismo contenido
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_the_company_can_take_its_rules_and_bring_them_back`
+
+#### Scenario: Ficheros de otra Compañía
+
+- **GIVEN** la instalación de la Compañía A
+- **WHEN** se importan los ficheros de B
+- **THEN** se rechaza
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_the_files_of_another_company_are_not_mixed_up`
+
+### Requirement: La IA propone reglas a partir de un manual
+
+La Redacción de reglas DEBE (SHALL) proponer cada regla con la frase del manual de la que sale. Sin esa cita se descarta. NO DEBE (SHALL NOT)
+guardar ni cambiar nada: una persona elige, y lo elegido es un borrador que pasa por la evaluación y la aprobación.
+
+#### Scenario: Propuesta con su cita
+
+- **GIVEN** un manual en texto
+- **WHEN** se lee
+- **THEN** se enseñan las propuestas con su cita y lo que hay ahora, y no se guarda nada
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_the_ai_proposes_rules_with_their_quote_and_saves_nothing`
+
+#### Scenario: Propuesta sin apoyo
+
+- **GIVEN** una propuesta cuya cita no está en el manual, u otra con una cifra que la cita no dice
+- **WHEN** se comprueba
+- **THEN** la primera se descarta y la segunda se avisa
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_a_proposal_without_support_is_discarded_or_flagged`
+
+#### Scenario: Lo elegido
+
+- **GIVEN** unas propuestas elegidas por una persona
+- **WHEN** se crea el borrador
+- **THEN** se evalúa y se aprueba como cualquier otro
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_the_chosen_proposals_become_a_draft_like_any_other`
+
+#### Scenario: Kill Switch
+
+- **GIVEN** la Redacción de reglas en pausa
+- **WHEN** se pide leer un manual
+- **THEN** se rechaza
+
+Prueba: `backend/tests/test_rules_lifecycle.py::test_the_ai_can_be_stopped`

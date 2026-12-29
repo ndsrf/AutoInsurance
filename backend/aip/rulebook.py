@@ -686,6 +686,6 @@ def differences(a: Package, b: Package) -> list[dict[str, str | None]]:
                 was, now = (x.split(" · ") if x else [] for x in (before, after))
                 if [x for x in was if x in now] == [x for x in now if x in was]:
                     continue
-            if before != after:
+            if (before or None) != (after or None):  # una lista vacía es lo mismo que no estar
                 out.append({"section": name, "path": path, "before": before, "after": after})
     return out

@@ -681,6 +681,70 @@ def cmd_agente(args: argparse.Namespace) -> Any:
     return ok(api("admin.arch", "GET", "/governance/kill-switches"))
 
 
+def cmd_modelos(args: argparse.Namespace) -> Any:
+    """Qué modelo usa cada agente, y el modo de pruebas de la demo."""
+    who, path = "admin.arch", "/governance/agents"
+    agents = {a["agent_id"]: a for a in ok(api(who, "GET", path)) if a["step"]}
+    asked = getattr(args, "agente", None) or "todos"
+    if asked != "todos" and asked not in agents:
+        raise ApiError(422, f"Agente desconocido. Los que usan IA son: {', '.join(agents)}")
+    chosen = list(agents) if asked == "todos" else [asked]
+    if args.operacion in ("probar", "evaluar"):
+        # «ollama/qwen3.5:4b» es local; un nombre solo, simulado.
+        local = args.modelo.startswith("ollama/")
+        body = {
+            "provider": "ollama" if local else "mock",
+            "model": args.modelo.removeprefix("ollama/") if local else args.modelo,
+        }
+    if args.operacion == "evaluar":
+        return {a: model_exam(who, f"{path}/{a}", agents[a], body) for a in chosen}
+    if args.operacion == "probar":
+        for a in chosen:
+            ok(api(who, "POST", f"{path}/{a}/trial", json=body))
+    if args.operacion == "parar":
+        for a in chosen:
+            if any(v["status"] == "trial" for v in agents[a]["versions"]):
+                ok(api(who, "DELETE", f"{path}/{a}/trial"))
+    trials = {
+        t["agent_id"]: f"{t['provider']}/{t['model']}" for t in ok(api(who, "GET", "/governance/trials"))
+    }
+    runtime = ok(api(who, "GET", "/governance/runtime"))
+    return {
+        "modo_de_pruebas": runtime["playground"],
+        "simulados": runtime["providers"]["mock"]["models"],
+        "ollama": list(runtime["providers"]["ollama"]["models"])
+        if runtime["providers"]["ollama"]["available"]
+        else "no responde: arráncalo con make ollama",
+        "agentes": {
+            a: {
+                "activo": next(
+                    f"{v['provider']}/{v['model']}" for v in x["versions"] if v["status"] == "active"
+                ),
+                "en_pruebas": trials.get(a),
+            }
+            for a, x in agents.items()
+        },
+    }
+
+
+def model_exam(who: str, path: str, agent: dict[str, Any], body: dict[str, str]) -> dict[str, Any]:
+    """Un borrador con ese modelo y lo que saca en los Golden Datasets."""
+    active = next(v for v in agent["versions"] if v["status"] == "active")
+    same = {k: active[k] for k in ("thresholds", "prompt_template")}
+    draft = ok(api(who, "POST", f"{path}/drafts", json=same | body | {"notes": "Examen desde el CLI"}))
+    e = ok(api(who, "POST", f"{path}/versions/{draft['version']}/evaluate"))["evaluation"]
+    return {
+        "version": draft["version"],
+        "supera_la_evaluacion": e["passed"],
+        "campos": e["field_accuracy"],
+        "decisiones": e["route_accuracy"],
+        "aprobaciones_indebidas": e["unsafe_approvals"],
+        "casos_fallados": [r["title"] for r in e["results"] if not r["ok"]],
+        "lectura": e["reading"]["field_accuracy"] if e.get("reading") else None,
+        "nota": e.get("note"),
+    }
+
+
 # Quién aprueba cada sección. Son personas distintas de quien escribe el borrador (4 ojos).
 RULES_WRITER = "carlos.qa"
 RULES_APPROVER = {
@@ -1197,6 +1261,22 @@ def parser() -> argparse.ArgumentParser:
     s = add("agente", cmd_agente, "Consulta, pausa o reactiva un agente (Kill Switch)")
     s.add_argument("operacion", choices=["estado", "pausar", "reactivar"])
     s.add_argument("agente", nargs="?")
+    s = add("modelos", cmd_modelos, "Qué modelo de IA usa cada agente; probar uno simulado o local")
+    s.set_defaults(operacion="ver")
+    models = s.add_subparsers(dest="operacion", metavar="OPERACIÓN")
+    for name, text in (
+        ("ver", "modelos disponibles y el de cada agente"),
+        ("probar", "los expedientes nuevos usan ese modelo (modo de pruebas)"),
+        ("parar", "vuelve a la versión activa"),
+        ("evaluar", "qué nota saca ese modelo en los Golden Datasets"),
+    ):
+        t = models.add_parser(name, help=text)
+        if name != "ver":
+            t.add_argument(
+                "agente", nargs="?" if name == "parar" else None, help="por ejemplo claims-agent, o todos"
+            )
+        if name in ("probar", "evaluar"):
+            t.add_argument("modelo", help="inventor, descuidado…, o ollama/<modelo>")
     s = add(
         "reglas", cmd_reglas, "Reglas de la Compañía: consultar, importar, probar, aprobar y volver atrás"
     )

@@ -620,6 +620,28 @@ def governance() -> None:
     check("Un agente sin casos en el Golden Dataset no se puede promocionar", not report["passed"], report)
 
 
+def model_trials() -> None:
+    """El modo de pruebas: apagado no deja pasar nada; encendido, no toca la versión activa."""
+    path = "/governance/agents/claims-agent/trial"
+    on = ok(api("admin.arch", "GET", "/governance/runtime"))["playground"]
+    r = api("admin.arch", "POST", path, json={"provider": "mock", "model": "inventor"})
+    if not on:
+        check(
+            "Sin el modo de pruebas, nadie usa un modelo simulado con defectos", r.status_code == 409, r.text
+        )
+        return
+    ok(r)
+    seen = ok(api("ana.underwriter", "GET", "/governance/trials"))
+    check("El modelo en pruebas se avisa a todo el mundo", seen[0]["model"] == "inventor", seen)
+    agent = next(
+        a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "claims-agent"
+    )
+    active = next(v for v in agent["versions"] if v["status"] == "active")
+    check("...y la versión activa sigue siendo la misma", active["model"] != "inventor", active)
+    ok(api("admin.arch", "DELETE", path))
+    check("Al terminar, no queda ninguno en pruebas", ok(api(READER, "GET", "/governance/trials")) == [])
+
+
 def golden_cases() -> None:
     section("11. Casos guardados en el Golden Dataset")
     agent = next(
@@ -1018,6 +1040,7 @@ def main() -> int:
         security()
         visibility()
         governance()
+        model_trials()
         golden_cases()
         company_rules()
         configurable_lines()

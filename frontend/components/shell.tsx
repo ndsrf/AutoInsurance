@@ -46,6 +46,7 @@ function Frame({ children }: { children: ReactNode }) {
     const next = active.find((u) => u.username === username);
     if (next && screen && !next.screens.includes(screen)) router.push(next.screens[0]);
   };
+  const trials = useApi<{ agent_id: string; label: string; model: string }[]>("/governance/trials", 10000);
   const mails = useApi<unknown[]>(user.screens.includes("/mails") ? "/mails" : null, 10000);
   const unseen = alerts.data?.filter((a) => a.status === "OPEN").length ?? 0;
   const count: Record<string, number> = { "/alerts": unseen, "/mails": mails.data?.length ?? 0 };
@@ -101,6 +102,12 @@ function Frame({ children }: { children: ReactNode }) {
           )}
         </div>
       </header>
+      {!!trials.data?.length && (
+        <p role="status" className="bg-warn-soft px-5 py-2 text-sm text-warn">
+          <strong>Modo de pruebas.</strong> Lo que lee la IA puede estar mal a propósito:{" "}
+          {trials.data.map((t) => `${t.label} usa «${t.model}»`).join(", ")}.
+        </p>
+      )}
       <div className="flex flex-1 flex-col lg:flex-row">
         <main className="min-w-0 flex-1 p-5">{allowed ? children : <NoAccess screen={screen} />}</main>
         {open && simulates && <Simulator />}

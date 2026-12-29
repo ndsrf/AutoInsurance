@@ -4,10 +4,10 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
-from .. import config
 from ..contracts import AgentConfig, ReadFormat
 from ..evals import reading
 from ..evals.runner import DATASET, decides, run_case
+from ..llm.client import simulated
 from ..registry import agent_for
 from ..rulebook import Package, hint_changes, kind_of, with_hints_of
 from ..rules.form import fields
@@ -16,9 +16,14 @@ from ..rules.form import fields
 READ_BY_MOCK = {"tambien_aparece_como"}
 
 
-def untested(package: Package, line: str, name: str, parts: Sequence[str]) -> list[str]:
+def reads_mocked(cfg: AgentConfig) -> bool:
+    """Si alguno de los dos pasos es simulado: con uno basta para que no se haya probado."""
+    return any(simulated(c) for c in (cfg, cfg.ingestion) if c)
+
+
+def untested(package: Package, line: str, name: str, parts: Sequence[str], mocked: bool) -> list[str]:
     """Lo escrito en `parts` que el lector en uso no tiene en cuenta. Quitar una indicación no deja nada sin probar."""
-    if not config.MOCK_LLM or not parts:
+    if not mocked or not parts:
         return []
     found = package.section(line).readable()[name]
     return [k for k in parts if getattr(found, k) and k not in READ_BY_MOCK]
@@ -89,7 +94,9 @@ async def evaluate_hints(
                     "parts": parts,
                     "cases": count,
                     "unmeasured": told and not count,
-                    "untested": untested(draft, line, name, parts),
+                    "untested": untested(
+                        draft, line, name, parts, reads_mocked(agents[agent_for(kind_of(line))])
+                    ),
                 }
             )
     return report | {
@@ -115,6 +122,6 @@ def hints_blocker(report: dict[str, Any] | None) -> str | None:
     if ignored := [f["label"] for f in fields_ if f["untested"]]:
         return (
             f"Bloqueado: el lector simulado no lee las indicaciones de {', '.join(ignored)}. "
-            "Evalúa con un modelo real (MOCK_LLM=false)"
+            "Evalúa con un modelo real, local o de un proveedor (MOCK_LLM=false)"
         )
     return None

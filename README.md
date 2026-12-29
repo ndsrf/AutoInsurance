@@ -175,6 +175,11 @@ el Golden Dataset se lee peor o si no ha podido probarlo.
 
 ![Formulario de un borrador en Gobierno IA, con el modelo, los umbrales y el prompt](docs/capturas/gobierno-prompt.webp)
 
+**Se puede jugar con modelos que fallan.** Un modo de pruebas pone en cada agente un modelo simulado que inventa, se deja datos u obedece al documento, para ver qué control lo
+detiene. También admite [modelos locales con Ollama](docs/manual.md#un-modelo-local-sin-claves), sin claves.
+
+![Expediente de Life leído por el modelo «inventor»: los valores que no están en su cita quedan al 0 %, y arriba avisa el modo de pruebas](docs/capturas/modelo-inventor.webp)
+
 **Inspección aleatoria.** Una persona revisa una muestra de lo que se decidió solo, y se vigila la tasa de desacuerdo.
 
 ![Indicadores, Kill Switch y expedientes en la muestra](docs/capturas/calidad.webp)
@@ -387,7 +392,7 @@ decisiones, y deja una propuesta en `openspec/changes/`. El proceso completo est
 ## Qué es simulado
 
 - **La IA.** Por defecto, un lector simulado hace de modelo: prueba el recorrido, no la calidad. Se puede [usar uno real](docs/manual.md#usar-un-modelo-real),
-  pero no se ha probado con claves reales.
+  local o con clave, pero no se ha probado con claves reales.
 - **Los sistemas externos.** El banco, el PAS, la firma, el correo y el motor de fraude. Las cifras históricas del panel de calidad y las
   tarifas son ficticias.
 - **La operación en producción.** No hay Kubernetes, mTLS ni métricas. La lista completa está en [lo que la demo no hace](docs/non-goals.md).

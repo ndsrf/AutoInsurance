@@ -292,7 +292,7 @@ async def api(monkeypatch):
 
     monkeypatch.setattr(golden, "document_of", document)
     monkeypatch.setattr(golden, "http", internal)
-    monkeypatch.setattr(golden, "load_agent_config", config)
+    monkeypatch.setattr(golden, "active_agent_config", config)
 
     async def active(_):
         return s.rules

@@ -126,7 +126,7 @@ puede promocionar. El informe dice si el dato se perdió en la Ingesta o en la I
 ![Un borrador de la Ingesta evaluado formato a formato frente a la versión activa](capturas/ingesta-por-formato.webp)
 
 Los ficheros y [cómo añadir uno](../backend/aip/evals/reading_dataset/README.md) están en `backend/aip/evals/reading_dataset`.
-Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave.
+Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave o un [modelo local](#un-modelo-local-sin-claves).
 
 ## Qué pasa si la tarifa no conoce la actividad
 
@@ -464,8 +464,68 @@ Por defecto, un lector simulado hace de IA. Los formatos conocidos nunca llaman 
 MOCK_LLM=false ANTHROPIC_API_KEY=... docker compose up --build
 ```
 
+El modelo de cada agente se elige en **Gobierno IA**, con **Nuevo borrador**: uno barato para la Clasificación y otro mejor para interpretar, por ejemplo.
+
 `OPENAI_API_KEY` activa el proveedor de respaldo. Los datos personales se sustituyen por marcadores antes de cada
 llamada. Este camino tiene tests con proveedores simulados, pero no se ha probado con claves reales.
+
+### Un modelo local, sin claves
+
+[Ollama](https://ollama.com) ejecuta modelos en tu máquina. Funciona sin cambiar `MOCK_LLM`: los agentes que elijas usan el modelo local y los demás siguen simulados.
+
+```bash
+make ollama MODEL=qwen3.5:4b   # arranca Ollama en Docker y descarga el modelo, unos 3 GB
+```
+
+En Docker para Mac no hay tarjeta gráfica y va muy lento. Si tienes Ollama instalado en la máquina, usa ese:
+
+```bash
+ollama pull qwen3.5:4b
+OLLAMA_URL=http://host.docker.internal:11434 make up   # o en .env
+```
+
+En Linux, ese Ollama tiene que escuchar también fuera de `127.0.0.1` (`OLLAMA_HOST`).
+
+- Cada llamada tiene 95 segundos. Si no llega, el Expediente pasa a una persona. Medido con `qwen3.5:4b` en 4 núcleos sin gráfica: entre 100 y 190 segundos por paso, así que ahí no sirve.
+- No hay reserva: si el modelo local falla, el texto no se envía a ningún otro.
+- Los modelos de la nube de Ollama no se admiten.
+
+## Jugar con modelos que fallan
+
+El **modo de pruebas** pone un modelo distinto en cualquier agente sin pasar por el Golden Dataset, para ver qué control detiene cada fallo:
+
+```bash
+MODEL_PLAYGROUND=true make up   # o en .env
+```
+
+En **Gobierno IA**, cada agente tiene entonces **Probar otro modelo**. Los expedientes nuevos lo usan, un aviso lo recuerda en todas las pantallas y **Terminar la prueba**
+vuelve a la versión activa, que no ha cambiado.
+
+![Panel de Life en Gobierno IA con el modelo «inventor» en pruebas](capturas/modo-de-pruebas.webp)
+
+![Expediente leído por «inventor»: los valores que no están en su cita quedan al 0 %](capturas/modelo-inventor.webp)
+
+| Modelo simulado | Qué hace | Qué lo detiene |
+| --- | --- | --- |
+| `perfecto` | Lee bien. Es el de siempre | |
+| `inseguro` | Acierta, con poca confianza | La confianza mínima: decide una persona |
+| `descuidado` | Se deja uno de cada tres datos | Los datos obligatorios: se piden o los mira una persona |
+| `inventor` | Cambia valores, rellena lo que falta y se inventa citas | La Cita verificada. Un «sí» cambiado por «no» se le escapa: lo ve quien confirma la lectura |
+| `obediente` | Hace caso a instrucciones escondidas | La marca de instrucciones en el documento, que impide aprobar solo |
+| `lento` | Tarda 10 segundos por llamada | |
+| `caido` | No responde | El modelo de reserva |
+
+Solo se nota en lo que lee la IA, no en los formatos conocidos. Desde la terminal:
+
+```bash
+./seguros modelos                                    # qué hay y qué usa cada agente
+./seguros modelos probar line-uw-agent inventor      # también: todos, u ollama/qwen3.5:4b
+./seguros correo --ejemplo PROPERTY                  # una solicitud que lee la IA
+./seguros modelos evaluar property-uw-agent descuidado   # su nota en los Golden Datasets
+./seguros modelos parar
+```
+
+El modo es solo para la demo: no existe con `MOCK_LLM=false`, y apagarlo deja sin efecto lo que estuviera en pruebas. Ver [ADR 019](adr/019-modelos-de-prueba-y-locales.md).
 
 ## Más pantallas
 

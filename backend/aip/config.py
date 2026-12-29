@@ -68,6 +68,11 @@ INGEST_TOKEN = env("INGEST_TOKEN")
 MOCK_LLM = env("MOCK_LLM", "true").lower() != "false"
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
 OPENAI_API_KEY = env("OPENAI_API_KEY")
+# Ollama con los modelos locales. Solo se usa si la versión de un agente lo nombra.
+OLLAMA_URL = env("OLLAMA_URL")
+# Modo de pruebas de la demo: un agente puede usar un modelo que no ha pasado el Golden Dataset. Con modelos de
+# proveedor (MOCK_LLM=false) no existe, aunque la variable siga puesta.
+MODEL_PLAYGROUND = MOCK_LLM and env("MODEL_PLAYGROUND", "false").lower() == "true"
 
 SAMPLES_DIR = env("SAMPLES_DIR", "data/samples")
 SFTP_DIR = env("SFTP_DIR", "data/sftp")

@@ -14,7 +14,7 @@ La demo tiene que arrancar igual en otra máquina, sin claves de API ni servicio
 - Imágenes: `temporalio/auto-setup:1.29.7`, `temporalio/ui:2.61.0`, `temporalio/admin-tools:1.33.0` (tests) y `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`. PostgreSQL, Python y Node fijan versión mayor (`postgres:16-alpine`, `python:3.12-slim`, `node:22-alpine`).
 - MinIO se toma de `pgsty/minio`, un fork comunitario, porque la imagen oficial `minio/minio` ya no está disponible en Docker Hub.
 - El registro fija el modelo exacto `claude-opus-5-5` porque admite Zero Data Retention, con `gpt-5-2025-08-07` de respaldo. El código no activa ni comprueba esa condición: depende de la cuenta del proveedor.
-- Por defecto `MOCK_LLM=true`: no se llama a ningún modelo.
+- Por defecto `MOCK_LLM=true`: no se llama a ningún proveedor. Un agente puede usar un modelo local de Ollama (`ollama/ollama:0.40.22`, [ADR 019](019-modelos-de-prueba-y-locales.md)).
 
 ## Consecuencias
 

@@ -14,13 +14,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.exceptions import ApplicationError
 
-from ... import config, rulebook, rulebook_store, staffing
+from ... import rulebook, rulebook_store, staffing
 from ...activities.budget import reservation
-from ...activities.core import load_agent_config
+from ...activities.core import active_agent_config, load_agent_config
 from ...contracts import Identity, ReadFormat, Role
 from ...db import AuditEvent, Case, RuleVersion, dump
 from ...documents.reader import InvalidDocument, inspect, read_pages
-from ...llm.client import ProviderError
+from ...llm.client import ProviderError, simulated
 from ...llm.manual import MAX_PROPOSALS, Proposal, apply, propose
 from ...llm.reading import interpret
 from ...lookups import LINE_LOOKUPS
@@ -35,7 +35,7 @@ from ...rules.form import fields
 from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
-from ..hints_evaluation import readers, untested
+from ..hints_evaluation import readers, reads_mocked, untested
 from ..rules_evaluation import blocker, evaluate
 from .deps import counter
 from .golden import new_cases_blocker, saved_cases
@@ -390,6 +390,7 @@ async def try_reading(
     changed = hint_changes(active, package).get(section, {})
     pages = await asyncio.to_thread(read_pages, data)
     cfg = await load_agent_config(agent_for(kind))
+    mocked = reads_mocked(cfg)
     count = counter(s, f"rules:{ident.sub}", hashlib.sha256(data).hexdigest())
 
     async def read(p: Package) -> Any:
@@ -407,7 +408,7 @@ async def try_reading(
         "file": file.filename,
         "format": now.reading.format,
         "with_ai": with_ai,
-        "simulated": config.MOCK_LLM,
+        "simulated": mocked,
         "compared": before is not None,
         "fields": [
             now.fields[f.name].model_dump(mode="json")
@@ -417,7 +418,7 @@ async def try_reading(
                 "type": f.type,
                 "critical": f.critical,
                 "before": before.fields[f.name].model_dump(mode="json") if before else None,
-                "untested": untested(package, section, f.name, changed.get(f.name, [])),
+                "untested": untested(package, section, f.name, changed.get(f.name, []), mocked),
             }
             for f in fields(kind, package)
         ],
@@ -482,7 +483,7 @@ async def propose_from_manual(
         "pages": len(pages),
         "base": active.version,
         "agent_version": cfg.version,
-        "simulated": config.MOCK_LLM,
+        "simulated": simulated(cfg),
     }
 
 
@@ -520,7 +521,7 @@ async def run_evaluation(version: str, s: Db, ident: Identity = Depends(editor))
     row, active = _pick(rows, version), _active(rows)
     if rulebook_store.status(row, rows, _now()) != "draft":
         raise HTTPException(409, "Solo se evalúan los borradores")
-    agents = {a: await load_agent_config(a) for a in [*AGENT_BY_KIND.values(), LINE_AGENT]}
+    agents = {a: await active_agent_config(a) for a in [*AGENT_BY_KIND.values(), LINE_AGENT]}
     saved = [c for a in READERS for c in await saved_cases(s, a)]
     recent = await s.scalars(
         select(Case)
@@ -578,7 +579,10 @@ async def approve(version: str, body: Approval, s: Db, ident: Identity = Depends
     if hints := (row.evaluation or {}).get("reading"):
         # Las indicaciones y el prompt van juntos al modelo: con otro prompt, nadie las ha probado.
         kinds = [kind_of(f["section"]) for f in hints["fields"]]
-        if readers({a: await load_agent_config(a) for a in map(agent_for, kinds)}, kinds) != hints["readers"]:
+        if (
+            readers({a: await active_agent_config(a) for a in map(agent_for, kinds)}, kinds)
+            != hints["readers"]
+        ):
             raise HTTPException(
                 409, "Ha cambiado la versión de quien lee después de evaluar: evalúalo de nuevo"
             )

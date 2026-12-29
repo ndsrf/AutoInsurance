@@ -32,6 +32,8 @@
 | Guardar los envíos cuyo tipo no se reconoce | Se rechazan con 422 y un aviso. Por la API de documentos se puede indicar el tipo. |
 | Llevar una Lectura real al Golden Dataset de lectura | Los casos se añaden a mano, con datos ficticios ([cómo](../backend/aip/evals/reading_dataset/README.md)). |
 | Aprender formatos solo | Un formato nuevo se añade a mano a `backend/aip/documents/formats.py`. Las revisiones no cambian la Lectura. |
+| Pruebas de modelos fuera de la demo | El modo de pruebas no existe con `MOCK_LLM=false`. Un modelo de verdad entra por el Golden Dataset y 4 ojos ([ADR 019](adr/019-modelos-de-prueba-y-locales.md)). |
+| Elegir la reserva desde el portal | Un borrador conserva la de la versión activa. Un modelo local no tiene. |
 | Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). Los Golden Datasets prueban el recorrido, no la calidad de un modelo. Con una clave, el de lectura y el de Clasificación sí comparan modelos, pero son 24 y 43 casos ficticios. |
 | Aplicar la lista de herramientas a lo que el workflow consulta siempre | `tool_allowlist` limita lo que elige la Investigación, que es el único agente que elige. En los demás describe las consultas fijas de su workflow, y nadie la comprueba ([ADR 011](adr/011-investigacion-con-lista-cerrada.md)). |
 | Investigar algo que no sea la actividad | La Investigación solo busca una actividad que la tarifa no reconoce, en los ramos que la piden, como Property. Las Consultas de la definición de un ramo se hacen siempre. |

@@ -22,6 +22,10 @@ export interface Review {
   /** Desde la versión 5 de workflow. `ask`: no está; `look`: puede estar sin entender. */
   queue?: string;
   gaps?: { ask: string[]; look: string[] };
+  /** Desde la versión 7 y solo en suscripción. `assignee` nulo: nadie puede llevarlo ahora. */
+  lob?: "PROPERTY" | "LIFE" | null;
+  amount?: number;
+  assignee?: { sub: string; name: string } | null;
 }
 
 export interface CaseDocument {
@@ -62,6 +66,7 @@ export interface CaseRow {
   title: string;
   status: string;
   queue: string | null;
+  assigned_to: string | null;
   route: string | null;
   policy_id: string | null;
   amount: number | null;
@@ -129,6 +134,11 @@ export interface CaseData {
   /** Nulo si falta un dato de la tarifa. */
   rating?: { premium: number; risk_profile: string; breakdown: { label: string; factor: number }[] } | null;
   decision?: { route: string; reasons: string[] };
+  /** Reglas que han decidido sin nadie y quién responde de cada una. */
+  automatic?: {
+    rules: { rules: string; version: string; responsible: { sub: string; name: string } | null }[];
+    workflow_version: number;
+  };
   review?: Review;
   diff?: { field: string; before: unknown; after: unknown }[];
   premium_before?: number;

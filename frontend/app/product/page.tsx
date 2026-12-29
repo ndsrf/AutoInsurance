@@ -3,10 +3,9 @@
 import { useState } from "react";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, RoleGate, Table, Tabs } from "@/components/ui";
 import { Row } from "@/components/case";
+import { isSenior, useMyLimit, type Lob } from "@/components/team";
 import { ROUTE, eur, num, pct } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
-
-type Lob = "PROPERTY" | "LIFE";
 
 interface Terms {
   activity_rates: { activity: string; rate: number }[];
@@ -42,6 +41,7 @@ interface Version {
   created_by: string;
   created_at: string;
   evaluation: Evaluation | null;
+  responsible: string | null;
   approved_by: string | null;
   approved_at: string | null;
 }
@@ -74,7 +74,8 @@ function Products() {
   const [tab, setTab] = useState<Lob>("PROPERTY");
   const { data, error, reload } = useApi<Product[]>("/product");
   const product = data?.find((p) => p.lob === tab);
-  const canEdit = user.roles.includes("senior_underwriter");
+  const limit = useMyLimit(tab);
+  const canEdit = isSenior(user) && limit > 0;
 
   return (
     <div className="min-w-0 space-y-4">
@@ -84,7 +85,7 @@ function Products() {
           Cada póliza guarda la versión con la que se calculó. Promocionar otra no cambia las pólizas emitidas ni los
           expedientes abiertos.
         </p>
-        {!canEdit && <p className="mt-1 text-sm text-warn">Solo suscripción sénior puede cambiar el producto.</p>}
+        {!canEdit && <p className="mt-1 text-sm text-warn">Solo suscripción sénior puede cambiar el producto, y solo en los ramos en los que tiene autorización.</p>}
       </div>
       <Tabs
         value={tab}
@@ -102,6 +103,7 @@ function Products() {
 }
 
 function ProductView({ product, canEdit, reload }: { product: Product; canEdit: boolean; reload: () => Promise<void> }) {
+  const { users } = useSession();
   const [drafting, setDrafting] = useState(false);
   const active = product.versions.find((v) => v.status === "active");
 
@@ -141,6 +143,9 @@ function ProductView({ product, canEdit, reload }: { product: Product; canEdit: 
                 ))}
                 <Row label="Coberturas">{active.terms.coverages.join(", ") || "Ninguna"}</Row>
                 <Row label="Franquicia">{eur(active.terms.deductible)}</Row>
+                <Row label="Responsable de las reglas">
+                  {users.find((u) => u.username === active.responsible)?.name ?? "Sin nombrar"}
+                </Row>
               </dl>
             </div>
           </div>

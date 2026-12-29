@@ -35,10 +35,21 @@ from .db import (
     ProductVersion,
     QaReview,
     Session,
+    UnderwritingLimit,
     User,
 )
 from .documents.variants import sample_pdf
-from .reference import BENEFICIARIES, BLOCKED_BROKER, BROKERS, FRAUD_BENEFICIARY, SEED_POLICIES, USERS
+from .reference import (
+    AGENT_RESPONSIBLE,
+    BENEFICIARIES,
+    BLOCKED_BROKER,
+    BROKERS,
+    FRAUD_BENEFICIARY,
+    PRODUCT_RESPONSIBLE,
+    SEED_POLICIES,
+    UNDERWRITING_LIMITS,
+    USERS,
+)
 from .samples import SAMPLE_FILES, SCENARIOS
 from .storage import client as minio_client
 from .temporal import SEARCH_ATTRIBUTES
@@ -108,6 +119,14 @@ async def seed() -> None:
         )
         await put(User, [{"username": u, "name": n, "title": t, "roles": r} for u, n, t, r in USERS])
         await put(
+            UnderwritingLimit,
+            [
+                {"username": u, "lob": lob, "amount": amount, "changed_by": "bootstrap"}
+                for u, limits in UNDERWRITING_LIMITS.items()
+                for lob, amount in limits.items()
+            ],
+        )
+        await put(
             AgentVersion,
             [
                 {
@@ -126,6 +145,7 @@ async def seed() -> None:
                     "notes": "Versión inicial",
                     "created_by": "bootstrap",
                     "approved_by": "bootstrap",
+                    "responsible": AGENT_RESPONSIBLE,
                 }
                 for a in registry.AGENTS
             ],
@@ -142,6 +162,7 @@ async def seed() -> None:
                     "notes": "Versión inicial",
                     "created_by": "bootstrap",
                     "approved_by": "bootstrap",
+                    "responsible": PRODUCT_RESPONSIBLE[p.lob],
                 }
                 for p in products.INITIAL.values()
             ],

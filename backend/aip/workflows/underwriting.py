@@ -11,11 +11,29 @@ with workflow.unsafe.imports_passed_through():
     from .. import config
     from ..activities import core as core_acts
     from ..activities import internal, pas
-    from ..contracts import Action, CaseInput, CaseResult, Decision, Rating, ReviewRequest, Route
+    from ..contracts import (
+        Action,
+        CaseInput,
+        CaseResult,
+        Decision,
+        ProductConfig,
+        Rating,
+        ReviewRequest,
+        Route,
+    )
     from ..llm.schemas import SPECS
     from ..money import euros
-    from ..products import INITIAL, INITIAL_VERSION
+    from ..products import INITIAL, INITIAL_VERSION, LABELS
     from ..rules import underwriting as rules
+
+
+def product_responsible(product: ProductConfig) -> dict[str, Any]:
+    owner = product.responsible
+    return {
+        "rules": f"tarifa {LABELS[product.lob]}",
+        "version": product.version,
+        "responsible": owner.model_dump() if owner else None,
+    }
 
 
 class UnderwritingWorkflow(CaseWorkflow):
@@ -34,6 +52,12 @@ class UnderwritingWorkflow(CaseWorkflow):
     def sum_insured(self) -> float:
         return float(self.ex.val("capital" if self.kind == "LIFE" else "suma_asegurada") or 0)
 
+    def scope(self) -> tuple[str | None, float]:
+        return self.kind, self.sum_insured()
+
+    def responsibles(self) -> list[dict[str, Any]]:
+        return [*super().responsibles(), product_responsible(self.product)]
+
     def signatures(self) -> int:
         return 2 if self.sum_insured() > self.t["four_eyes_sum"] else 1
 
@@ -45,7 +69,9 @@ class UnderwritingWorkflow(CaseWorkflow):
         self.rating = rules.rate(self.kind, risk, self.enrichment, self.product.terms) if complete else None
         # Lo que falta es crítico: la decisión va a una persona aunque aquí la prima conste a 0.
         rating = self.rating or Rating(premium=0, risk_profile="sin calcular")
-        self.decision = rules.decide(self.kind, self.ex, self.enrichment, rating, self.t)
+        self.decision = rules.decide(
+            self.kind, self.ex, self.enrichment, rating, self.t, life_rejects=self.version < 7
+        )
         premium = self.rating.premium if self.rating else None
         assert self.cfg
         data: dict[str, Any] = {
@@ -55,7 +81,14 @@ class UnderwritingWorkflow(CaseWorkflow):
         }
         if self.cfg.shadow_thresholds:
             # Modo Shadow: se compara, nunca decide.
-            other = rules.decide(self.kind, self.ex, self.enrichment, rating, self.cfg.shadow_thresholds)
+            other = rules.decide(
+                self.kind,
+                self.ex,
+                self.enrichment,
+                rating,
+                self.cfg.shadow_thresholds,
+                life_rejects=self.version < 7,
+            )
             data["shadow"] = {
                 "version": self.cfg.shadow_version,
                 "route": other.route,
@@ -212,6 +245,18 @@ class EndorsementWorkflow(CaseWorkflow):
         self.changes: dict[str, Any] = {}
         self.delta: float | None = 0.0
         self.missing: list[str] = []
+        self.product: ProductConfig | None = None
+
+    def scope(self) -> tuple[str | None, float]:
+        """Cuenta la mayor de las dos sumas: también se decide sobre lo que ya estaba asegurado."""
+        if not self.policy:
+            return None, 0
+        terms = self.policy["terms"]
+        key = rules.sum_key(terms)
+        return self.policy["lob"], float(max(terms.get(key) or 0, self.changes.get(key) or 0))
+
+    def responsibles(self) -> list[dict[str, Any]]:
+        return [*super().responsibles(), *([product_responsible(self.product)] if self.product else [])]
 
     def approval_blocker(self) -> str | None:
         if self.policy is None:
@@ -231,7 +276,7 @@ class EndorsementWorkflow(CaseWorkflow):
         self.policy = await run(pas.pas_get_policy, str(number), queue=config.TQ_PAS) if number else None
         data: dict[str, Any] = {}
         enrichment: dict[str, Any] = {}
-        self.changes, self.delta, self.missing = {}, 0.0, []
+        self.changes, self.delta, self.missing, self.product = {}, 0.0, [], None
         if self.policy:
             await self.bind(self.policy["holder_name"], self.policy["holder_nif"])
             terms, lob = self.policy["terms"], self.policy["lob"]
@@ -241,6 +286,7 @@ class EndorsementWorkflow(CaseWorkflow):
                 # La tarifa es la del contrato, no la vigente.
                 pinned = self.policy.get("product_version") or INITIAL_VERSION
                 product = await run(core_acts.load_product, lob, pinned, queue=config.TQ_INGESTION)
+                self.product = product
                 facts = rules.endorsement_facts(self.ex, lob, terms, self.t["min_confidence"])
                 self.missing = rules.missing_policy_facts(lob, facts)
             if lob == "LIFE":
@@ -271,7 +317,9 @@ class EndorsementWorkflow(CaseWorkflow):
             }
             if self.version >= 3:
                 data["product"] = {"lob": lob, "version": product.version}
-        self.decision = rules.decide_endorsement(self.ex, self.policy, self.changes, enrichment, self.t)
+        self.decision = rules.decide_endorsement(
+            self.ex, self.policy, self.changes, enrichment, self.t, life_rejects=self.version < 7
+        )
         if self.missing and self.decision.route != Route.AUTO_REJECT:
             self.to_human(f"Prima sin calcular: la póliza no guarda {', '.join(self.missing)}")
         key = rules.sum_key(self.policy["terms"]) if self.policy else ""

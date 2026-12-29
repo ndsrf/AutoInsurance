@@ -1,5 +1,7 @@
 """Columna vertebral común: configuración fijada, extracción, cola humana y proyección."""
 
+import asyncio
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -15,6 +17,8 @@ with workflow.unsafe.imports_passed_through():
         Action,
         AgentConfig,
         Approval,
+        AssignRequest,
+        Authority,
         BrokerReply,
         BrokerRequest,
         CaseInput,
@@ -24,6 +28,7 @@ with workflow.unsafe.imports_passed_through():
         Evidence,
         Extraction,
         Queue,
+        ReassignRequest,
         ReviewAck,
         ReviewRequest,
         Role,
@@ -32,10 +37,10 @@ with workflow.unsafe.imports_passed_through():
     from ..llm.client import from_structured
     from ..llm.schemas import SPECS, normalize
     from ..registry import AGENT_BY_KIND
-    from ..rules import requests
+    from ..rules import authority, requests
     from ..rules.finance import FourEyesViolation, assert_signatures, check_second_pair_of_eyes
     from ..rules.reading import confirmation_reason
-    from ..security.identity import current_identity
+    from ..security.identity import SYSTEM, current_identity
     from ..temporal import (
         SA_AMOUNT,
         SA_BROKER,
@@ -121,6 +126,10 @@ class CaseWorkflow:
         self._notices: list[str] = []
         self._deadline: datetime | None = None
         self._actor = current_identity.get()
+        # Desde la versión 7, en suscripción: a quién le toca.
+        self.assignee: Authority | None = None
+        self._assigning = asyncio.Lock()
+        self._revision = 0  # cambia con los datos
 
     @property
     def t(self) -> dict[str, float]:
@@ -148,6 +157,22 @@ class CaseWorkflow:
         """Firmas que hacen falta con los datos actuales."""
         return self.required
 
+    def scope(self) -> tuple[str | None, float]:
+        """Ramo y suma asegurada que debe cubrir la autorización de quien decide."""
+        return None, 0
+
+    def responsibles(self) -> list[dict[str, Any]]:
+        """Versiones que deciden sin intervención, con la persona que responde de cada una."""
+        assert self.cfg
+        owner = self.cfg.responsible
+        return [
+            {
+                "rules": self.cfg.agent_id,
+                "version": self.cfg.version,
+                "responsible": owner.model_dump() if owner else None,
+            }
+        ]
+
     def blocker(self) -> str | None:
         return requests.conflict_blocker(self.kind, self.ex) or self.approval_blocker()
 
@@ -173,8 +198,15 @@ class CaseWorkflow:
             status="PROCESSING",
             config_version=self.cfg.version,
             workflow_version=self.version if self.version >= 2 else None,
-            details={"agent": self.cfg.agent_id, "version": self.cfg.version},
+            details={
+                "agent": self.cfg.agent_id,
+                "version": self.cfg.version,
+                **({"submitted_by": current_identity.get().sub} if self.version >= 7 else {}),
+            },
         )
+        if self.version >= 7:
+            # Lo que nadie decide lo hace el sistema, no quien envió el documento.
+            current_identity.set(SYSTEM)
 
     async def extract(self) -> str | None:
         """Rellena `self.ex`. Devuelve un motivo si hay que pasar a una persona."""
@@ -225,6 +257,10 @@ class CaseWorkflow:
                 updates.append(SA_POLICY.value_set(kw["policy_id"]))
             if kw.get("amount") is not None:
                 updates.append(SA_AMOUNT.value_set(float(kw["amount"])))
+            if self.version >= 7 and kw.get("route") not in (None, Route.HUMAN_REVIEW):
+                automatic = {"rules": self.responsibles(), "workflow_version": self.version}
+                kw["data"] = {**kw.get("data", {}), "automatic": automatic}
+                kw["details"] = {**kw.get("details", {}), "decided_by_rules": automatic["rules"]}
             if kw.get("qa_sampled") is not None:
                 updates.append(SA_QA.value_set(kw["qa_sampled"]))
         if updates:
@@ -295,6 +331,8 @@ class CaseWorkflow:
         outcome = self._outcome
         if outcome.action == Action.APPROVE:
             assert_signatures(self.approvals, self.required)
+            if self._by_authority():
+                authority.assert_limits(self.approvals, self.scope()[1])
         await self.project("REVIEW_COMPLETED", clear_queue=True, status="PROCESSING")
         return outcome
 
@@ -302,6 +340,7 @@ class CaseWorkflow:
         self, event: str, *, data: dict[str, Any] | None = None, details: dict[str, Any] | None = None
     ) -> None:
         """Deja el Expediente en la Cola humana, con el plazo completo por delante."""
+        await self._assign()
         seconds = (self.inp.sla_seconds if self.inp else None) or self.t["sla_seconds"]
         self._deadline, self._waiting = workflow.now() + timedelta(seconds=seconds), False
         await self.project(
@@ -315,7 +354,7 @@ class CaseWorkflow:
                 "decision": self.decision.model_dump(mode="json"),
                 "review": self._review_view(),
             },
-            details=details or {},
+            details={**(details or {}), **self._assigned()},
         )
 
     def _review_view(self) -> dict[str, Any]:
@@ -327,7 +366,105 @@ class CaseWorkflow:
         if self.version >= 5 and self.kind in SPECS:
             view["queue"] = self.review_queue
             view["gaps"] = requests.gaps(self.ex, self.needed())
+        if self._by_authority():
+            lob, amount = self.scope()
+            view["lob"], view["amount"] = lob, amount
+            view["assignee"] = self.assignee.model_dump(include={"sub", "name"}) if self.assignee else None
         return view
+
+    # --- Reparto y autorizaciones (desde la versión 7) --------------------------
+    def _by_authority(self) -> bool:
+        return self.version >= 7 and self.review_queue == Queue.UNDERWRITING
+
+    def _signers(self) -> list[str]:
+        return [a.sub for a in self.approvals if a.action == Action.APPROVE]
+
+    def _assigned(self) -> dict[str, Any]:
+        if not self._by_authority():
+            return {}
+        return {"assigned_to": self.assignee.name if self.assignee else None}
+
+    async def _assign(self) -> None:
+        """Le busca Responsable. Quien ya lo tiene lo conserva si todavía puede llevarlo."""
+        if not self._by_authority():
+            return
+        async with self._assigning:
+            lob, amount = self.scope()
+            self.assignee = await run(
+                core_acts.assign_case,
+                AssignRequest(
+                    case_id=self.case_id,
+                    lob=lob,
+                    amount=amount,
+                    exclude=self._signers(),
+                    keep=self.assignee.sub if self.assignee else None,
+                ),
+                queue=config.TQ_INGESTION,
+            )
+
+    def _check_turn(self, sub: str) -> None:
+        if not self._by_authority():
+            return
+        if self.assignee is None:
+            raise ValueError("El Expediente está sin asignar: tiene que asignarlo un sénior")
+        if self.assignee.sub != sub:
+            raise ValueError(f"El Expediente está asignado a {self.assignee.name}")
+
+    async def _authorize(self, recheck: Callable[[], None], approving: bool = False) -> Authority | None:
+        """Lee la autorización de quien actúa y repite las comprobaciones: la lectura deja pasar a otros."""
+        if not self._by_authority():
+            return None
+        revision, (lob, _) = self._revision, self.scope()
+        who = await run(core_acts.load_authority, current_identity.get().sub, lob, queue=config.TQ_INGESTION)
+        try:
+            if revision != self._revision:
+                raise ValueError("Los datos acaban de cambiar: revísalos antes de decidir")
+            recheck()
+            if why := authority.denial(who, lob, self.scope()[1] if approving else None):
+                raise ValueError(why)
+        except ValueError as e:
+            raise ApplicationError(str(e), type="NotAuthorized", non_retryable=True) from e
+        return who
+
+    @workflow.update
+    async def reassign(self, req: ReassignRequest) -> str:
+        await self._authorize(lambda: self._check_reassign(req))
+        async with self._assigning:
+            before = self.assignee
+            exclude = self._signers() + ([before.sub] if before else [])
+            lob, amount = self.scope()
+            found = await run(
+                core_acts.assign_case,
+                AssignRequest(
+                    case_id=self.case_id, lob=lob, amount=amount, exclude=exclude, to=req.to, manual=True
+                ),
+                queue=config.TQ_INGESTION,
+            )
+            if found is None:
+                raise ApplicationError(
+                    f"{req.to or 'Ninguna otra persona'} no puede llevarlo: hace falta estar disponible, "
+                    "tener límite suficiente en el ramo y no haberlo firmado ni tenerlo ya",
+                    type="NotAuthorized",
+                    non_retryable=True,
+                )
+            self.assignee = found
+        await self.project(
+            "CASE_REASSIGNED",
+            data={"review": self._review_view()},
+            details={"from": before.name if before else None, "reason": req.reason, **self._assigned()},
+        )
+        return found.sub
+
+    @reassign.validator
+    def _check_reassign(self, req: ReassignRequest) -> None:
+        if not self._by_authority():
+            raise ValueError("Este Expediente no se reparte entre suscriptores")
+        if not self._reviewing or self._deciding:
+            raise ValueError("El expediente no está pendiente de decisión")
+        if Role.SENIOR_UNDERWRITER not in current_identity.get().roles:
+            raise ValueError("Solo un suscriptor sénior reasigna Expedientes")
+        if not req.reason.strip():
+            raise ValueError("Indica por qué lo reasignas")
 
     # --- Petición al bróker y respuesta (desde la versión 5) -------------------
     async def askable(self) -> list[str]:
@@ -338,6 +475,7 @@ class CaseWorkflow:
         return [] if ask and await self.killed() else ask
 
     async def _request(self, fields: list[str], message: str = "", *, automatic: bool) -> None:
+        await self._assign()  # quien llame al bróker o decida mientras se espera
         now = workflow.now()
         due = now + timedelta(seconds=self.t.get("broker_wait_seconds", requests.WAIT_SECONDS))
         text = requests.request_text(self.case_id, self.kind, fields, message)
@@ -357,7 +495,11 @@ class CaseWorkflow:
                 "review": self._review_view(),
                 "sla_breached": False,
             },
-            details={"text": message, "fields": requests.labels(self.kind, fields)},
+            details={
+                "text": message,
+                "fields": requests.labels(self.kind, fields),
+                **self._assigned(),
+            },
         )
 
     async def _broker_silent(self) -> None:
@@ -369,6 +511,7 @@ class CaseWorkflow:
         """Une los documentos de una respuesta. Después siempre decide una persona."""
         assert self.cfg
         self._recomputing = True
+        self._revision += 1
         given: list[str] = []
         self._notices = []
         for doc in reply.documents:
@@ -429,6 +572,7 @@ class CaseWorkflow:
         """Recalcula tras una corrección manual o un aviso externo."""
         pending, self._corrections, self._refresh = self._corrections, {}, False
         self._recomputing = True
+        self._revision += 1
         current_identity.set(self._actor)
         for spec in SPECS[self.kind]:
             if spec.name in pending:
@@ -452,6 +596,7 @@ class CaseWorkflow:
             # Ya no hay nada que esperar.
             await self._enqueue(event, data=extraction, details=details)
         else:
+            await self._assign()  # la suma puede haber dejado de caber en su límite
             await self.project(
                 event,
                 data={
@@ -459,8 +604,10 @@ class CaseWorkflow:
                     "decision": self.decision.model_dump(mode="json"),
                     "review": self._review_view(),
                 },
-                details=details,
+                details={**details, **self._assigned()},
             )
+        if self.version >= 7:
+            current_identity.set(SYSTEM)
         self._recomputing = False
 
     @workflow.update
@@ -479,6 +626,7 @@ class CaseWorkflow:
     @workflow.update
     async def submit_decision(self, req: ReviewRequest) -> ReviewAck:
         who = current_identity.get()
+        held = await self._authorize(lambda: self._check_decision(req), req.action == Action.APPROVE)
         if req.action == Action.REQUEST_INFO and self.version >= 5 and self.kind in SPECS:
             self._asking = True
             await self._request(req.fields, req.justification, automatic=False)
@@ -501,6 +649,7 @@ class CaseWorkflow:
                 action=req.action,
                 justification=req.justification,
                 at=workflow.now().isoformat(),
+                limit=held.limit if held else None,
             )
         )
         if req.adjusted_premium is not None:
@@ -508,10 +657,16 @@ class CaseWorkflow:
         signed = sum(a.action == Action.APPROVE for a in self.approvals)
         final = req.action != Action.APPROVE or signed >= self.required
         self._deciding = final
+        if not final:
+            await self._assign()  # la segunda firma es de otra persona
         await self.project(
             f"HUMAN_{req.action}",
             data={"review": self._review_view()},
-            details={"justification": req.justification, "signatures": signed},
+            details={
+                "justification": req.justification,
+                "signatures": signed,
+                **({} if final else self._assigned()),
+            },
         )
         if final:
             self._actor = who
@@ -537,6 +692,7 @@ class CaseWorkflow:
             check_second_pair_of_eyes(previous, who.sub, who.roles, self.review_roles)
         except FourEyesViolation as e:
             raise ValueError(str(e)) from e
+        self._check_turn(who.sub)
         if req.action == Action.SEND_TO_SIU and not self.allows_siu:
             raise ValueError("Esta operación no admite derivación a SIU")
         asked = req.fields if self.version >= 5 and req.action == Action.REQUEST_INFO else []
@@ -558,6 +714,7 @@ class CaseWorkflow:
 
     @workflow.update
     async def correct_fields(self, corrections: dict[str, str]) -> None:
+        await self._authorize(lambda: self._check_corrections(corrections))
         self._actor = current_identity.get()
         self._corrections = {**self._corrections, **corrections}
 
@@ -567,6 +724,7 @@ class CaseWorkflow:
             raise ValueError("El expediente no admite correcciones")
         if not set(self.review_roles) & set(current_identity.get().roles):
             raise ValueError("Tu rol no permite corregir este expediente")
+        self._check_turn(current_identity.get().sub)
         specs = {s.name: s for s in SPECS[self.kind]}
         for name, value in corrections.items():
             if name not in specs or normalize(value, specs[name].type) is None:

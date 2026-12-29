@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { KIND, ROUTE, show } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 import type { CaseDetail } from "@/lib/types";
+import { isSenior, useMyLimit, type Lob } from "./team";
 import { Badge, Button, Cell, Empty, ErrorNote, Panel, Table } from "./ui";
 
 interface Built {
@@ -68,9 +69,10 @@ export function SaveGoldenCase({ c }: { c: CaseDetail }) {
   const [word, setWord] = useState("");
   const [shown, setShown] = useState<Preview | null>(null);
   const [checked, setChecked] = useState(false);
+  const limit = useMyLimit((c.data.review?.lob ?? c.kind) as Lob);
 
   const possible = (c.kind === "PROPERTY" || c.kind === "LIFE") && !!c.document && !!c.data.decision;
-  if (!possible || !user.roles.includes("senior_underwriter")) return null;
+  if (!possible || !isSenior(user) || limit <= 0) return null;
   const specs = c.field_specs.filter((s) => s.critical);
 
   const start = () => {

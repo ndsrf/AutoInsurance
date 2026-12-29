@@ -40,7 +40,7 @@ export function MissingData({
   const conflicts = c.field_specs.filter((s) => ex.conflicts?.[s.name]);
   if (!waiting && specs.length === 0 && conflicts.length === 0) return null;
 
-  const able = canReview(c, user.roles);
+  const able = canReview(c, user);
   const asked = specs.filter((s) => picked[s.name] ?? ask.includes(s.name)).map((s) => s.name);
   const typed = Object.entries(values).filter(([name, v]) => v.trim() && specs.some((s) => s.name === name));
 

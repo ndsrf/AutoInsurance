@@ -24,8 +24,25 @@ USERS = [
     ("admin.arch", "Alex Molina", "Gobierno IA / Arquitectura", ["ai_governance"]),
     # Segundas firmas: quien propone un cambio o pausa un agente no lo aprueba ni lo reactiva.
     ("marta.senior", "Marta Vidal", "Suscriptora sénior", ["underwriter", "senior_underwriter"]),
+    (
+        "lucia.vida",
+        "Lucía Ferrer",
+        "Suscriptora sénior de Life",
+        ["underwriter", "senior_underwriter"],
+    ),
     ("nuria.gov", "Nuria Sanz", "Gobierno IA (segunda firma)", ["ai_governance"]),
 ]
+
+# Hasta qué suma asegurada puede aprobar cada suscriptor en cada ramo. Con 0 no puede hacer nada en él.
+UNDERWRITING_LIMITS = {
+    "ana.underwriter": {"PROPERTY": 5_000_000, "LIFE": 500_000},
+    "carlos.qa": {"PROPERTY": 25_000_000, "LIFE": 0},
+    "marta.senior": {"PROPERTY": 25_000_000, "LIFE": 5_000_000},
+    "lucia.vida": {"PROPERTY": 0, "LIFE": 5_000_000},
+}
+# Responden de las versiones iniciales. Las siguientes, quien las promociona.
+AGENT_RESPONSIBLE = "admin.arch"
+PRODUCT_RESPONSIBLE = {"PROPERTY": "carlos.qa", "LIFE": "lucia.vida"}
 
 
 @dataclass(frozen=True)

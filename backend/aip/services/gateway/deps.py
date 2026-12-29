@@ -4,13 +4,15 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import WorkflowUpdateFailedError
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
-from ... import workflow_versions
+from ... import staffing, workflow_versions
 from ...contracts import Identity, Role
 from ...db import Case, dump
+from ...rules import authority
 from ...temporal import connect
 
 UW = {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE}
@@ -35,6 +37,33 @@ def check_visible(case: Case | None, ident: Identity) -> Case:
     if case.kind not in visible_kinds(ident):
         raise HTTPException(403, "Tu rol no da acceso a este expediente")
     return case
+
+
+async def require_authority(
+    s: AsyncSession, ident: Identity, lob: str | None, amount: float | None = None
+) -> None:
+    """Ser suscriptor no basta: hace falta autorización en ese ramo y, si se aprueba, para esa suma."""
+    who = await staffing.authority_of(s, ident.sub, lob)
+    if why := authority.denial(who, lob, amount):
+        raise HTTPException(403, why)
+
+
+def lob_of(case: Case) -> str | None:
+    """Ramo que autoriza el Expediente. El de un Suplemento es el de su póliza, si se ha localizado."""
+    if case.kind in authority.LOBS:
+        return case.kind
+    data = case.data or {}
+    return (data.get("review") or {}).get("lob") or (data.get("product") or {}).get("lob")
+
+
+async def require_case_authority(
+    s: AsyncSession, ident: Identity, case: Case, approving: bool = False
+) -> None:
+    """Primer control, en la API. El workflow lo repite con sus propios datos."""
+    if VIEW[case.kind] is not UW:
+        return
+    amount = ((case.data or {}).get("review") or {}).get("amount", case.amount) or 0
+    await require_authority(s, ident, lob_of(case), float(amount) if approving else None)
 
 
 def case_view(case: Case, full: bool = False) -> dict[str, Any]:

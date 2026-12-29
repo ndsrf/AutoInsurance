@@ -15,12 +15,13 @@ from ...alerting import CHAIN_CHECK
 from ...contracts import Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
 from ...evals.runner import cases_for, run_evals
+from ...rules.authority import LOBS
 from ...security.codec import EncryptionCodec
 from ...security.crypto import KeyDestroyed, KmsKeys
 from ...security.identity import STAFF, require
 from ...storage import client as minio_client
 from ..common import Db
-from .deps import http
+from .deps import http, require_authority
 from .golden import new_cases_blocker, saved_cases
 
 router = APIRouter(prefix="/governance", tags=["Gobierno IA"])
@@ -62,6 +63,10 @@ async def set_switch(
     can_stop = STOPPERS.get(agent_id) in ident.roles and body.engaged
     if Role.GOVERNANCE not in ident.roles and not can_stop:
         raise HTTPException(403, "Tu rol no permite cambiar este Kill Switch")
+    if Role.GOVERNANCE not in ident.roles and STOPPERS[agent_id] == Role.SENIOR_UNDERWRITER:
+        # Los Suplementos no son de un solo ramo: basta con tener autorización en alguno.
+        lob = next((k for k in LOBS if registry.AGENT_BY_KIND[k] == agent_id), None)
+        await require_authority(s, ident, lob)
     row.engaged, row.changed_by, row.changed_at = body.engaged, ident.sub, datetime.now(UTC)
     await _audit(s, ident, "KILL_SWITCH", {"agent": agent_id, "engaged": body.engaged})
     await s.commit()
@@ -237,6 +242,8 @@ async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, w
         .values(status=demoted)
     )
     row.status, row.approved_by, row.approved_at = status, who.sub, datetime.now(UTC)
+    if status == "active":
+        row.responsible = who.sub
     await _audit(s, who, f"CONFIG_{status.upper()}", {"agent": agent_id, "version": version})
     await s.commit()
     return dump(row)

@@ -16,6 +16,7 @@ from ...registry import AGENT_BY_KIND
 from ...security.identity import require
 from ..common import Db
 from ..product_evaluation import compare, promotion_blocker
+from .deps import require_authority
 from .golden import new_cases_blocker, saved_cases
 
 router = APIRouter(prefix="/product", tags=["Producto"])
@@ -65,6 +66,7 @@ async def catalogue(s: Db, _: Identity = Depends(viewer)) -> list[dict[str, Any]
 
 @router.post("/{lob}/drafts", status_code=201)
 async def create_draft(lob: Lob, body: Draft, s: Db, ident: Identity = Depends(owner)) -> dict[str, Any]:
+    await require_authority(s, ident, lob)
     if found := products.problems(lob, body.terms):
         raise HTTPException(422, found)
     number = (await _versions(s, lob))[0].number + 1
@@ -86,6 +88,7 @@ async def create_draft(lob: Lob, body: Draft, s: Db, ident: Identity = Depends(o
 
 @router.post("/{lob}/versions/{version}/evaluate")
 async def evaluate(lob: Lob, version: str, s: Db, ident: Identity = Depends(owner)) -> dict[str, Any]:
+    await require_authority(s, ident, lob)
     row, active = _pick(await _versions(s, lob), version)
     if row.status != "draft":
         raise HTTPException(409, f"La versión está en estado {row.status}")
@@ -101,6 +104,7 @@ async def evaluate(lob: Lob, version: str, s: Db, ident: Identity = Depends(owne
 
 @router.post("/{lob}/versions/{version}/promote")
 async def promote(lob: Lob, version: str, s: Db, ident: Identity = Depends(owner)) -> dict[str, Any]:
+    await require_authority(s, ident, lob)
     row, active = _pick(await _versions(s, lob), version)
     if blocker := promotion_blocker(row.status, row.evaluation, active.version):
         raise HTTPException(409, blocker)
@@ -110,6 +114,7 @@ async def promote(lob: Lob, version: str, s: Db, ident: Identity = Depends(owner
         raise HTTPException(409, blocker)
     active.status = "retired"
     row.status, row.approved_by, row.approved_at = "active", ident.sub, datetime.now(UTC)
+    row.responsible = ident.sub
     _audit(s, ident, "PRODUCT_ACTIVE", row, replaces=active.version)
     await s.commit()
     return dump(row)

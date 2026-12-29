@@ -216,7 +216,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent
 
-# Comprobar los 22 casos contra su resultado esperado
+# Comprobar los 23 casos contra su resultado esperado
 ./seguros verificar
 ```
 

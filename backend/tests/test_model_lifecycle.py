@@ -18,7 +18,7 @@ from test_model_support import Database
 from aip import products, registry
 from aip.activities import core
 from aip.contracts import Identity, ProductTerms
-from aip.db import AgentVersion, KillSwitch, ProductVersion
+from aip.db import AgentVersion, KillSwitch, ProductVersion, UnderwritingLimit, User
 from aip.services.gateway import governance, product
 
 AGENT = "property-uw-agent"
@@ -92,6 +92,9 @@ class LifecycleMachine(RuleBasedStateMachine):
             ),
             ProductVersion(lob=LOB, terms=TERMS.model_dump(), **common),
         )
+        for who in (WHO, OTHER):
+            self.db.seed(User(username=who.sub, name=who.name, title="", roles=[*who.roles, "underwriter"]))
+            self.db.seed(UnderwritingLimit(username=who.sub, lob=LOB, amount=1, changed_by="seed"))
         self.patch = mock.patch.object(core, "Session", self.db.session)
         self.patch.start()
         self.agent, self.price = Model(), Model()
@@ -174,6 +177,8 @@ class LifecycleMachine(RuleBasedStateMachine):
         for table, model in ((AgentVersion, self.agent), (ProductVersion, self.price)):
             rows = self.db.rows(select(table))
             assert {r.version: r.status for r in rows} == model.status
+            # Quien promociona responde de lo que la versión decida sola.
+            assert all(r.responsible == OTHER.sub for r in rows if r.version != "v1" and r.status == "active")
             assert all(r.approved_by == OTHER.sub for r in rows if r.version != "v1" and r.status != "draft")
 
     @precondition(lambda self: self.db is not None)
@@ -181,6 +186,7 @@ class LifecycleMachine(RuleBasedStateMachine):
     def new_case_pins_what_the_model_says(self) -> None:
         cfg = self.loop.run_until_complete(core.load_agent_config(AGENT))
         assert (cfg.version, cfg.shadow_version) == (self.agent.holder("active"), self.agent.holder("shadow"))
+        assert cfg.responsible is None if cfg.version == "v1" else cfg.responsible.sub == OTHER.sub
         assert cfg.thresholds == THRESHOLDS[self.agent.quality[cfg.version]]
         live = self.loop.run_until_complete(core.load_product(LOB))
         assert live.version == self.price.holder("active")

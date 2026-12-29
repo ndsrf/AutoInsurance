@@ -41,7 +41,8 @@ ACTIONS = {
     "derivar-siu": "SEND_TO_SIU",
 }
 REVIEWER = {"UNDERWRITING": "ana.underwriter", "CLAIMS": "laura.claims", "FINANCE": "david.finance1"}
-OWNER = "carlos.qa"  # el producto lo cambia suscripción sénior
+# El producto lo cambia suscripción sénior con autorización en el ramo.
+OWNER = {"PROPERTY": "carlos.qa", "LIFE": "lucia.vida"}
 APPROVER = "marta.senior"  # 4 ojos: promociona otra persona
 SCREEN = {"CLAIM": "/operations", "PAYOUT": "/operations?tab=payouts", "PREMIUM": "/operations?tab=premiums"}
 
@@ -66,6 +67,15 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "estado": c["status"],
         "ruta": c["route"],
         "version_workflow": c["workflow_version"],
+        "responsable": c["assigned_to"],
+        "decidido_por_reglas": [
+            {
+                "reglas": r["rules"],
+                "version": r["version"],
+                "responsable": (r["responsible"] or {}).get("sub"),
+            }
+            for r in (d.get("automatic") or {}).get("rules", [])
+        ],
         "motivos": decision.get("reasons", []),
         "canal": c["channel"],
         "broker": c["broker_id"],
@@ -118,6 +128,9 @@ def missing(c: dict[str, Any]) -> dict[str, dict[str, str]] | None:
 
 
 def reviewer(c: dict[str, Any]) -> str:
+    """Su Responsable, porque nadie más puede. En las colas sin reparto, alguien que la atienda."""
+    if c["assigned_to"]:
+        return c["assigned_to"]
     queue = c["queue"] or (c["data"].get("review") or {}).get("queue") or ""
     return REVIEWER.get(queue, "ana.underwriter")
 
@@ -280,7 +293,8 @@ def cmd_lecturas(args: argparse.Namespace) -> Any:
 
 
 def cmd_revisar_lectura(args: argparse.Namespace) -> Any:
-    who = args.como or REVIEWER.get(case(args.expediente)["queue"] or "", "admin.arch")
+    c = case(args.expediente)
+    who = args.como or (reviewer(c) if c["queue"] else "admin.arch")
     wrong = {name: value for name, _, value in (f.partition("=") for f in args.mal)}
     return ok(api(who, "POST", f"/readings/{args.expediente}/review", json={"wrong": wrong}))
 
@@ -300,7 +314,13 @@ def cmd_versiones(args: argparse.Namespace) -> Any:
 def cmd_cola(args: argparse.Namespace) -> Any:
     rows = ok(api("admin.arch", "GET", "/cases?status=PENDING_REVIEW&limit=500"))
     return [
-        {"id": c["id"], "cola": c["queue"], "titulo": c["title"], "motivo": (c["reasons"] or [""])[0]}
+        {
+            "id": c["id"],
+            "cola": c["queue"],
+            "responsable": c["assigned_to"],
+            "titulo": c["title"],
+            "motivo": (c["reasons"] or [""])[0],
+        }
         for c in rows
     ]
 
@@ -324,6 +344,39 @@ def cmd_decidir(args: argparse.Namespace) -> Any:
         moving = ("PENDING_REVIEW", "WAITING_BROKER", "PROCESSING")
         poll(lambda: case(args.expediente)["status"] not in moving, "decisión", 30)
     return evidence(case(args.expediente))
+
+
+def cmd_reasignar(args: argparse.Namespace) -> Any:
+    body = {"to": args.a, "reason": args.motivo}
+    ok(api(args.como, "POST", f"/cases/{args.expediente}/assignee", json=body))
+    return evidence(case(args.expediente))
+
+
+def cmd_equipo(args: argparse.Namespace) -> Any:
+    """Quién puede decidir qué, hasta qué suma y cuánto lleva encima."""
+    path = f"/team/{args.persona}"
+    if args.operacion == "limite":
+        body = {"limit": args.importe, "reason": args.motivo}
+        ok(api(args.como or "admin.arch", "PUT", f"{path}/limits/{args.ramo}", json=body))
+    elif args.operacion == "disponible":
+        body = {"available": args.valor == "si"}
+        ok(api(args.como or args.persona, "PUT", f"{path}/availability", json=body))
+    team = ok(api("admin.arch", "GET", "/team"))
+    return {
+        "sin_asignar": team["unassigned"],
+        "personas": [
+            {
+                "usuario": m["username"],
+                "nombre": m["name"],
+                "senior": m["senior"],
+                "disponible": m["available"],
+                "limites": m["limits"],
+                "carga": m["load"],
+                "expedientes": m["open_cases"],
+            }
+            for m in team["members"]
+        ],
+    }
 
 
 def cmd_corregir(args: argparse.Namespace) -> Any:
@@ -368,7 +421,7 @@ def cmd_producto(args: argparse.Namespace) -> Any:
     path = f"/product/{args.ramo}"
     if args.operacion in ("evaluar", "promocionar"):
         action = {"evaluar": "evaluate", "promocionar": "promote"}[args.operacion]
-        who = APPROVER if args.operacion == "promocionar" else OWNER
+        who = APPROVER if args.operacion == "promocionar" else OWNER[args.ramo]
         row = ok(api(who, "POST", f"{path}/versions/{args.version}/{action}"))
         if args.operacion == "evaluar" and not row["evaluation"]["passed"]:
             raise Mismatch(product_view(row))
@@ -385,7 +438,9 @@ def cmd_producto(args: argparse.Namespace) -> Any:
         terms["coverages"] = args.coberturas.split(",")
     if args.franquicia is not None:
         terms["deductible"] = args.franquicia
-    return product_view(ok(api(OWNER, "POST", f"{path}/drafts", json={"terms": terms, "notes": args.motivo})))
+    return product_view(
+        ok(api(OWNER[args.ramo], "POST", f"{path}/drafts", json={"terms": terms, "notes": args.motivo}))
+    )
 
 
 def product_view(v: dict[str, Any]) -> dict[str, Any]:
@@ -395,6 +450,7 @@ def product_view(v: dict[str, Any]) -> dict[str, Any]:
         "version": v["version"],
         "estado": v["status"],
         "autor": v["created_by"],
+        "responsable": v["responsible"],
         "notas": v["notes"],
         "tasas_por_mil": {r["activity"]: r["rate"] for r in terms["activity_rates"]},
         "factores": terms["factors"],
@@ -490,9 +546,9 @@ def cmd_guardar_caso(args: argparse.Namespace) -> Any:
     body = {"title": args.titulo, "route": args.decision, "fields": values, "hide": args.ocultar}
     path = f"/qa/cases/{args.expediente}/golden"
     if args.visto:
-        row = ok(api(OWNER, "POST", path, json=body | {"seen": args.visto}))
+        row = ok(api(OWNER[c["kind"]], "POST", path, json=body | {"seen": args.visto}))
         return {"id": row["id"], "titulo": row["title"], "esperado": row["expected"]}
-    shown = ok(api(OWNER, "POST", f"{path}/preview", json=body))
+    shown = ok(api(OWNER[c["kind"]], "POST", f"{path}/preview", json=body))
     return {
         "titulo": shown["case"]["title"],
         "paginas": shown["case"]["pages"],
@@ -517,7 +573,11 @@ def cmd_casos_guardados(args: argparse.Namespace) -> Any:
 
 
 def cmd_retirar_caso(args: argparse.Namespace) -> Any:
-    return ok(api(OWNER, "POST", f"/qa/golden-cases/{args.caso}/withdraw", json={"reason": args.motivo}))
+    saved = next((g for g in ok(api("admin.arch", "GET", "/qa/golden-cases")) if g["id"] == args.caso), None)
+    if saved is None:
+        raise ApiError(404, "No hay ningún caso guardado con ese número")
+    path = f"/qa/golden-cases/{args.caso}/withdraw"
+    return ok(api(OWNER[saved["kind"]], "POST", path, json={"reason": args.motivo}))
 
 
 def parser() -> argparse.ArgumentParser:
@@ -586,12 +646,32 @@ def parser() -> argparse.ArgumentParser:
     s = add("decidir", cmd_decidir, "Toma la decisión de una persona")
     s.add_argument("expediente")
     s.add_argument("accion", choices=ACTIONS)
-    s.add_argument("--como", metavar="USUARIO", help="por defecto, quien atiende esa cola")
+    s.add_argument("--como", metavar="USUARIO", help="por defecto, su Responsable")
     s.add_argument("--motivo", default="")
     s.add_argument("--prima", type=float, help="ajuste de prima en EUR")
     s.add_argument(
         "--datos", nargs="+", default=[], metavar="CAMPO", help="qué se pide al bróker, con pedir-informacion"
     )
+    s = add("reasignar", cmd_reasignar, "Un sénior pasa un expediente a otra persona")
+    s.add_argument("expediente")
+    s.add_argument("--a", metavar="USUARIO", help="por defecto, quien tenga menos carga")
+    s.add_argument("--motivo", required=True)
+    s.add_argument("--como", metavar="USUARIO", default="marta.senior")
+    s = add("equipo", cmd_equipo, "Suscriptores: límite por ramo, carga y disponibilidad")
+    teamwork = s.add_subparsers(dest="operacion", metavar="limite|disponible")
+    s.set_defaults(persona=None)
+    t = teamwork.add_parser(
+        "limite", help="fija hasta qué suma decide en un ramo; 0 le quita la autorización"
+    )
+    t.add_argument("persona")
+    t.add_argument("ramo", choices=["PROPERTY", "LIFE"])
+    t.add_argument("importe", type=float, metavar="EUR")
+    t.add_argument("--motivo", required=True)
+    t.add_argument("--como", metavar="USUARIO", help="por defecto, admin.arch")
+    t = teamwork.add_parser("disponible", help="entra o sale del reparto")
+    t.add_argument("persona")
+    t.add_argument("valor", choices=["si", "no"])
+    t.add_argument("--como", metavar="USUARIO", help="por defecto, la propia persona")
     s = add("corregir", cmd_corregir, "Corrige datos extraídos y espera al recálculo")
     s.add_argument("expediente")
     s.add_argument("campo", nargs="+", metavar="campo=valor")

@@ -10,7 +10,8 @@ from temporalio.client import WorkflowUpdateFailedError
 from test_rules import assess
 from test_workflows import APPROVE, rejected, result, reviewing, scenario, status
 
-from aip.contracts import Identity, ProductConfig
+from aip import staffing
+from aip.contracts import Authority, Identity, ProductConfig
 from aip.evals.runner import agent_config
 from aip.products import COVERAGES, INITIAL, problems
 from aip.reference import SITES
@@ -96,7 +97,11 @@ def test_invalid_products_are_rejected(bad):
     assert problems("PROPERTY", type(PROPERTY.terms)(**raw))
 
 
-async def test_only_senior_underwriting_changes_the_product():
+async def test_only_senior_underwriting_changes_the_product(monkeypatch):
+    async def authority(s, sub, lob):
+        return Authority(sub=sub, name=sub, limit={"PROPERTY": 1}.get(lob, 0))
+
+    monkeypatch.setattr(staffing, "authority_of", authority)
     invalid = PROPERTY.terms.model_dump() | {"coverages": []}
     transport = httpx.ASGITransport(app=app)
     try:
@@ -105,6 +110,8 @@ async def test_only_senior_underwriting_changes_the_product():
                 app.dependency_overrides[authenticated] = lambda who=who: who
                 r = await c.post("/product/PROPERTY/drafts", json={"terms": invalid})
                 assert r.status_code == code, who.sub
+            r = await c.post("/product/LIFE/drafts", json={"terms": invalid})
+            assert r.status_code == 403 and "Life" in r.json()["detail"]
     finally:
         app.dependency_overrides.clear()
 

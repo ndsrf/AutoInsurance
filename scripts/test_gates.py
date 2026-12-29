@@ -144,7 +144,7 @@ BREACHES = [
         "Ninguna Compañía quita un control del producto",
         "backend/aip/rules/company.py",
         swap('if fraud["level"] == "RED":', "if False:"),
-        [*PYTEST, "tests/test_rulebook.py"],
+        [*PYTEST, "tests/test_rulebook.py", "-k", "no_package_removes"],
         "test_no_package_removes_the_controls_of_the_product",
     ),
     Breach(

@@ -49,7 +49,7 @@ class Model:
         self.status = {"v1": "active"}
         self.quality = {"v1": "good"}
         self.passed: dict[str, bool] = {}
-        self.against: dict[str, str] = {}
+        self.against: dict[str, Any] = {}
 
     def holder(self, status: str) -> str | None:
         return next((v for v, s in self.status.items() if s == status), None)
@@ -133,18 +133,22 @@ class LifecycleMachine(RuleBasedStateMachine):
         assert self.call(governance.create_draft, AGENT, body) == 200
         self.agent.add(q)
 
+    def active_pair(self) -> tuple[str | None, str | None]:
+        """Un agente se evalúa con las reglas en vigor: si cambian, hay que repetirlo."""
+        return self.agent.holder("active"), self.price.holder("active")
+
     @rule(n=pick)
     def evaluate_agent(self, n: int) -> None:
         v = self.agent.choose(n, self.agent.open())
         assert self.call(governance.evaluate, AGENT, v) == 200
         self.agent.passed[v] = self.agent.quality[v] == "good"
-        self.agent.against[v] = self.agent.holder("active")
+        self.agent.against[v] = self.active_pair()
 
     @rule(n=pick, to=st.sampled_from(["shadow", "promote"]))
     def activate_agent(self, n: int, to: str) -> None:
         m, v = self.agent, self.agent.choose(n, self.agent.ready())
         ok = m.status[v] in ("draft", "shadow") and m.passed.get(v, False)
-        ok = ok and m.against[v] == m.holder("active")
+        ok = ok and m.against[v] == self.active_pair()
         fn = governance.shadow if to == "shadow" else governance.promote
         if to == "promote" and ok:
             assert self.call(fn, AGENT, v) == 409, "Quien crea la versión no puede promocionarla"

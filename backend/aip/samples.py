@@ -92,6 +92,35 @@ def _life(r: random.Random, **over: Any) -> dict[str, Any]:
     }
 
 
+def _ciber(r: random.Random, **over: Any) -> dict[str, Any]:
+    """Los nombres de los campos propios son los de `companias/compania-a/ramos/ciber/campos.yaml`."""
+    return {
+        "tomador": "Ferretería Ebro SL",
+        "nif": "B50220028",
+        "efecto": (date.today() + timedelta(days=12)).isoformat(),
+        "suma_asegurada": 200_000 + r.randrange(6) * 50_000,
+        "sector": "Comercio al por menor",
+        "facturacion": 1_800_000,
+        "web": "ferreteria-ebro.example",
+        "doble_factor": True,
+        "copias": "diarias",
+        **over,
+    }
+
+
+def _ciber_claim(r: random.Random, **over: Any) -> dict[str, Any]:
+    return _claim(
+        r,
+        "POL-2026-1006",
+        tipo="Fuga de datos",
+        descripcion=(
+            "Un correo fraudulento dio acceso a la agenda de citas. Se cambiaron las claves, se avisó a "
+            "los pacientes afectados y un técnico revisó los equipos."
+        ),
+        **({"importe": 1900.0} | over),
+    )
+
+
 def _endorsement(r: random.Random, **over: Any) -> dict[str, Any]:
     p = _policy("POL-2026-1002")
     return {
@@ -178,6 +207,17 @@ SCENARIOS = {
                  lambda r: _life(r, impreso={"Índice de masa corporal": None, "Antecedentes médicos": None}),
                  extras=("medical_form", "conditions")),
         Scenario("life_email", "LIFE", "Life en un correo sin PDF", "PENDING_REVIEW", _life, "email"),
+        Scenario("ciber_auto", "CIBER", "Ciber auto-aprobable", "PENDING_SIGNATURE", _ciber, line="ciber"),
+        Scenario("ciber_review", "CIBER", "Ciber con servicios expuestos en internet", "PENDING_REVIEW",
+                 lambda r: _ciber(r, tomador="Textil Moncayo SA", nif="A50440040", sector="Fabricación textil",
+                                  facturacion=9_000_000, web="textil-moncayo.example", plan_respuesta=True),
+                 line="ciber"),
+        Scenario("ciber_reject", "CIBER", "Ciber fuera de apetito", "REJECTED",
+                 lambda r: _ciber(r, tomador="Distribuciones Alameda SL", nif="B29110017",
+                                  sector="Apuestas en línea", web="alameda-distribuciones.example"),
+                 line="ciber"),
+        Scenario("ciber_unanswered", "CIBER", "Ciber con un dato sin contestar", "WAITING_BROKER",
+                 lambda r: _ciber(r, impreso={"Copias de seguridad": "Pendiente de contestar"}), line="ciber"),
         Scenario("endorsement_auto", "ENDORSEMENT", "Suplemento auto-aprobable", "PENDING_SIGNATURE", _endorsement),
         Scenario("endorsement_review", "ENDORSEMENT", "Suplemento con aumento del 90 %", "PENDING_REVIEW",
                  lambda r: _endorsement(r, suma_asegurada=4_000_000, cobertura=None)),
@@ -197,6 +237,10 @@ SCENARIOS = {
         Scenario("claim_letter", "CLAIM", "Siniestro en una carta", "PENDING_REVIEW", _claim, "letter"),
         Scenario("claim_unsigned", "CLAIM", "Siniestro sobre póliza sin firmar", "REJECTED",
                  lambda r: _claim(r, "POL-2026-1003", importe=400.0)),
+        Scenario("ciber_claim", "CLAIM", "Siniestro de Ciber con su factura", "PAID", _ciber_claim,
+                 extras=("invoice",), line="ciber"),
+        Scenario("ciber_claim_no_invoice", "CLAIM", "Siniestro de Ciber sin su factura", "PENDING_REVIEW",
+                 _ciber_claim, line="ciber"),
         Scenario("premium_confirmed", "PREMIUM", "Prima cobrada", "PREMIUM_PAID", _premium),
         Scenario("premium_in_transit", "PREMIUM", "Prima en tránsito", "IN_TRANSIT", _premium),
         Scenario("premium_mismatch", "PREMIUM", "Prima con descuadre (-150 EUR)", "PENDING_REVIEW",
@@ -226,12 +270,16 @@ SAMPLE_FILES = {
     "18_property_actividad_peligrosa.pdf": "property_rare_hazard",
     "19_life_con_cuestionario.pdf": "life_medical_form",
     "20_claim_con_factura.pdf": "claim_with_invoice",
+    "21_ciber_auto_aprobable.pdf": "ciber_auto",
+    "22_ciber_sin_contestar.pdf": "ciber_unanswered",
+    "23_ciber_siniestro.pdf": "ciber_claim",
 }
 
 # Documentos que acompañan a una solicitud: de qué ejemplo sale cada uno y cuál es.
 EXTRA_FILES = {
     "19b_cuestionario_medico.pdf": ("19_life_con_cuestionario.pdf", "medical_form"),
     "20b_factura.pdf": ("20_claim_con_factura.pdf", "invoice"),
+    "23b_factura.pdf": ("23_ciber_siniestro.pdf", "invoice"),
     "90_condiciones_generales.pdf": ("19_life_con_cuestionario.pdf", "conditions"),
     "91_logo.png": ("20_claim_con_factura.pdf", "logo"),
     "92_health_questionnaire.pdf": ("04_life_auto_aprobable.pdf", "english_form"),

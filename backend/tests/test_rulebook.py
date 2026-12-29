@@ -45,7 +45,7 @@ def edited(base=A, **changes):
 @pytest.mark.parametrize("package", [A, B], ids=["A", "B"])
 def test_a_package_survives_the_round_trip(package):
     files = dump(package)
-    assert sorted(files) == sorted(FILES)
+    assert sorted(f for f in files if not f.startswith("ramos/")) == sorted(FILES)
     assert parse(files) == package
     assert check(package.model_dump(mode="json")).digest() == package.digest()
     assert problems(package) == []
@@ -53,7 +53,9 @@ def test_a_package_survives_the_round_trip(package):
 
 @pytest.mark.parametrize("package", [A, B], ids=["A", "B"])
 def test_each_company_passes_its_own_cases(package):
-    results = [try_example(s, package, c) for s in SECTIONS for c in package.section(s).pruebas.casos]
+    results = [
+        try_example(s, package, c) for s in package.sections() for c in package.section(s).pruebas.casos
+    ]
     assert len(results) > 10
     assert [r for r in results if not r["ok"]] == []
 

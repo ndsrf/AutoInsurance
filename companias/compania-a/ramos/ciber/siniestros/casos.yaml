@@ -1,0 +1,21 @@
+casos:
+  - id: fuga-1500
+    titulo: Fuga de datos de 1.500 EUR
+    datos: {tipo: Fuga de datos, cobertura: Respuesta a incidentes, importe: 2000, importe_a_pagar: 1500, semaforo_fraude: verde, dias_desde_efecto: 120}
+    esperado: {decision: aprobar}
+  - id: justo-en-el-limite
+    titulo: Importe justo en el límite
+    datos: {tipo: Fuga de datos, cobertura: Respuesta a incidentes, importe: 3500, importe_a_pagar: 3000, semaforo_fraude: verde, dias_desde_efecto: 120}
+    esperado: {decision: aprobar}
+  - id: sobre-el-limite
+    titulo: Un euro por encima del límite
+    datos: {tipo: Fuga de datos, cobertura: Respuesta a incidentes, importe: 3501, importe_a_pagar: 3001, semaforo_fraude: verde, dias_desde_efecto: 120}
+    esperado: {decision: revisar}
+  - id: rescate
+    titulo: Extorsión con petición de rescate
+    datos: {tipo: Extorsión informática, cobertura: Rescate, importe: 2000, importe_a_pagar: 1500, semaforo_fraude: verde, dias_desde_efecto: 120}
+    esperado: {decision: revisar}
+  - id: recien-contratada
+    titulo: A los diez días de contratar
+    datos: {tipo: Fuga de datos, cobertura: Respuesta a incidentes, importe: 2000, importe_a_pagar: 1500, semaforo_fraude: verde, dias_desde_efecto: 10}
+    esperado: {decision: revisar}

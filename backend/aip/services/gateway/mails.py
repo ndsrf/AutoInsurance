@@ -16,7 +16,7 @@ from ...documents.reader import MAX_DOCUMENTS
 from ...llm.schemas import is_read
 from ...rules.matching import awaited
 from ...rules.requests import labels
-from ...security.access import CASEWORK
+from ...security.access import CASEWORK, kinds_for
 from ...security.crypto import KeyDestroyed
 from ...security.identity import require
 from ...storage import delete_sealed, load_sealed
@@ -39,7 +39,7 @@ def _visible(mail: Mail, cases: dict[str, Case], ident: Identity) -> bool:
     """Lo ve quien puede abrir alguno de sus posibles Expedientes. Si no hay ninguna pista, todos."""
     kinds = {cases[i].kind for i in mail.candidates if i in cases} | set(mail.kinds or [])
     kinds |= {mail.kind} if mail.kind else set()
-    return not kinds or any(opens(ident, k) for k in kinds)
+    return any(opens(ident, k) for k in kinds) if kinds else bool(kinds_for(ident.roles))
 
 
 def _view(mail: Mail, cases: dict[str, Case], ident: Identity) -> dict[str, Any]:

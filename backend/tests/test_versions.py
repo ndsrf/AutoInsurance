@@ -47,7 +47,8 @@ async def test_recorded_histories_replay(path):
 
 
 def test_histories_cover_every_workflow():
-    names = {w.__name__ for w in ALL_WORKFLOWS}
+    # El de los Ramos configurables nace en la versión 11.
+    names = {w.__name__ for w in ALL_WORKFLOWS} - {"LineUnderwritingWorkflow"}
     assert len(names) == 6
     for version in workflow_versions.VERSIONS:
         assert list(HISTORIES.glob(f"v{version.number}/*.json")), f"Graba la versión {version.number}"
@@ -63,6 +64,9 @@ def test_histories_cover_every_workflow():
         ):
             still_open.add(name)
     assert found == still_open == names
+    assert {"ciber_auto", "ciber_waiting_open", "ciber_claim_open", "ciber_endorsement_open"} <= {
+        p.stem for p in HISTORIES.glob("v11/*.json")
+    }
 
 
 async def test_a_change_without_a_version_breaks_replay():

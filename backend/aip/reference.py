@@ -51,6 +51,8 @@ AUTHORITY_LIMITS = {
     # Hacen falta dos con límite alto: cada firma de un pago cubre el importe entero.
     "sergio.finance3": {"PAYOUT": 250_000, "PREMIUM": 0},
 }
+# Los de un Ramo configurable, solo si la Compañía empieza con él: uno nuevo nace sin límites para nadie.
+LINE_LIMITS = {"CIBER": {"ana.underwriter": 1_000_000, "marta.senior": 5_000_000}}
 # Responden de las versiones iniciales. Las siguientes, quien las promociona.
 AGENT_RESPONSIBLE = "admin.arch"
 PRODUCT_RESPONSIBLE = {"PROPERTY": "carlos.qa", "LIFE": "lucia.vida"}
@@ -61,6 +63,8 @@ RULES_RESPONSIBLE = {
     "siniestros": "admin.arch",
     "pagos": "admin.arch",
     "primas": "admin.arch",
+    "ciber": "marta.senior",
+    "siniestros_ciber": "admin.arch",
 }
 
 
@@ -110,6 +114,7 @@ DOMAINS = {
     "alameda-distribuciones.example": {"exposed_services": 0, "mail_protected": True, "leaks": 0},
     "ferreteria-ebro.example": {"exposed_services": 1, "mail_protected": True, "leaks": 0},
     "textil-moncayo.example": {"exposed_services": 7, "mail_protected": False, "leaks": 3},
+    "clinica-arenal.example": {"exposed_services": 0, "mail_protected": True, "leaks": 0},
     "asesoria-prado.example": {"exposed_services": 0, "mail_protected": True, "leaks": 1},
 }
 
@@ -190,6 +195,16 @@ SEED_POLICIES = [
                "anio_construccion": 2009, "cubierta": "Teja", "proteccion": "Extintores",
                "suma_asegurada": 200_000, "coberturas": ["Incendio", "Agua"]},
         premium=290, deductible=100, signed=True, paid=True, days=(-700, -335),
+    ),
+    dict(
+        id="POL-2026-1006", lob="CIBER", broker_id="BRK-ATLAS",
+        holder_name="Clínica Dental Arenal SL", holder_nif="B48330039",
+        terms={"sector": "Clínica dental", "facturacion": 1_400_000, "web": "clinica-arenal.example",
+               "doble_factor": True, "copias": "diarias", "suma_asegurada": 250_000,
+               "coberturas": ["Respuesta a incidentes", "Recuperación de datos", "Rescate",
+                              "Responsabilidad frente a terceros"],
+               "sublimites": {"Rescate": 50_000}},
+        premium=1253, deductible=500, signed=True, paid=True, days=(-60, 305),
     ),
 ]  # fmt: skip
 

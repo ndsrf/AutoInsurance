@@ -163,15 +163,20 @@ LAYOUTS: dict[str, Callable[[str, dict[str, Any]], bytes]] = {
 }
 
 
-def render(layout: str, kind: str, d: dict[str, Any], own: Sequence[FieldSpec] = ()) -> bytes:
-    """`own`: los campos de la Compañía, que solo lleva el formato estándar."""
+def with_own(kind: str, d: dict[str, Any], own: Sequence[FieldSpec]) -> dict[str, Any]:
+    """Añade, ya escritos, los datos que son de la Compañía."""
     known = {s.name for s in specs_of(kind)}
     printed = [
         (f.label, _printed(d[f.name], f.type))
         for f in own
         if f.name not in known and d.get(f.name) is not None
     ]
-    return LAYOUTS[layout](kind, d | {"own": printed})
+    return d | {"own": printed}
+
+
+def render(layout: str, kind: str, d: dict[str, Any], own: Sequence[FieldSpec] = ()) -> bytes:
+    """`own`: los campos de la Compañía."""
+    return LAYOUTS[layout](kind, with_own(kind, d, own))
 
 
 def extras(names: tuple[str, ...], d: dict[str, Any]) -> list[tuple[str, bytes]]:

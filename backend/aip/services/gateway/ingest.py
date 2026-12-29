@@ -57,14 +57,14 @@ from .sorting import Calls, sort
 
 router = APIRouter(prefix="/ingest", tags=["Ingesta"])
 
-PREFIX = {
+PREFIX: dict[str, str] = {
     Kind.PROPERTY: "SOL",
     Kind.LIFE: "SOL",
     Kind.ENDORSEMENT: "SUP",
     Kind.CLAIM: "CLM",
     Kind.PREMIUM: "PRI",
 }
-WORKFLOW = {
+WORKFLOW: dict[str, tuple[str, str]] = {
     Kind.PROPERTY: ("PropertyUnderwritingWorkflow", config.NS_PROPERTY),
     Kind.LIFE: ("LifeUnderwritingWorkflow", config.NS_LIFE),
     Kind.ENDORSEMENT: ("EndorsementWorkflow", config.NS_PROPERTY),

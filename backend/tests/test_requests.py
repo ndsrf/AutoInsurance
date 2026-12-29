@@ -20,6 +20,7 @@ from aip.evals import runner
 from aip.llm import traces
 from aip.llm.client import from_structured
 from aip.llm.reading import read_document
+from aip.llm.schemas import SPECS
 from aip.rules import requests
 from aip.samples import INJECTION, SCENARIOS
 from aip.services.gateway.ingest import written
@@ -49,7 +50,7 @@ def gaps(ex: Extraction, kind: str = "LIFE") -> dict[str, list[str]]:
 @pytest.mark.parametrize("answer", ["Pendiente de contestar", "", "-", "No consta", "N/D", "sin datos"])
 @pytest.mark.parametrize("label", ["Fumador", "Antecedentes médicos", "Capital asegurado", "Edad"])
 async def test_a_blank_answer_is_not_a_value(label, answer):
-    name = next(s.name for s in runner.requests.SPECS["LIFE"] if s.label == label)
+    name = next(s.name for s in SPECS["LIFE"] if s.label == label)
     ex = await read(life(impreso={label: answer}))
     field = ex.fields[name]
     assert (field.value, field.gap) == (None, Gap.BLANK), field
@@ -97,7 +98,7 @@ async def test_something_written_but_not_understood_is_looked_at():
 
 
 async def test_every_critical_field_has_words_to_look_for():
-    for kind, specs in runner.requests.SPECS.items():
+    for kind, specs in SPECS.items():
         assert not {s.name for s in specs if s.critical} - set(traces.WORDS), kind
 
 

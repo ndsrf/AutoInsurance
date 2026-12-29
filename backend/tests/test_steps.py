@@ -391,11 +391,13 @@ async def test_an_email_that_is_not_a_request_is_rejected(body, reason, mailbox)
 
 @pytest.mark.parametrize(
     ("role", "kinds"),
-    [(Role.UNDERWRITER, {"PROPERTY", "LIFE", "ENDORSEMENT"}), (Role.CLAIMS, {"CLAIM"})],
+    [(Role.UNDERWRITER, {"PROPERTY", "LIFE", "CIBER", "ENDORSEMENT"}), (Role.CLAIMS, {"CLAIM"})],
 )
 async def test_the_example_emails_are_of_the_kinds_you_can_see(role, kinds):
     who = Identity(sub="x", name="x", roles=[role])
-    async with Database().session() as s:
+    base = Database()
+    with_rules(base, COMPANY_A)
+    async with base.session() as s:
         emails = (await simulator.mailbox(s, who))["emails"]
     assert {e["kind"] for e in emails} == kinds
 

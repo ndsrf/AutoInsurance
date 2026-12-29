@@ -1,0 +1,32 @@
+- id: sector
+  etiqueta: Sector de actividad
+  tipo: texto
+  pregunta: ¿A qué se dedica la empresa?
+
+- id: facturacion
+  etiqueta: Facturación anual
+  tipo: dinero
+
+- id: web
+  etiqueta: Dominio web
+  tipo: texto
+  pregunta: ¿Cuál es el dominio web principal de la empresa?
+
+- id: doble_factor
+  etiqueta: Doble factor de autenticación
+  tipo: si_no
+  pregunta: ¿El acceso remoto y el correo exigen doble factor de autenticación?
+
+- id: copias
+  etiqueta: Copias de seguridad
+  tipo: opcion
+  valores: [diarias, semanales, ninguna]
+  pregunta: ¿Cada cuánto se hacen copias de seguridad fuera de la red?
+
+- id: plan_respuesta
+  etiqueta: Plan de respuesta a incidentes
+  tipo: si_no
+  # A una empresa pequeña no se le pregunta.
+  solo_si:
+    - facturacion > 5000000
+  si_falta: revisar

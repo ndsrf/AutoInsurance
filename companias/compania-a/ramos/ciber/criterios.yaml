@@ -1,0 +1,41 @@
+- id: sector-excluido
+  si:
+    - sector contiene [apuestas, casino, criptomonedas]
+  entonces: rechazar
+  motivo: "Sector excluido del apetito: {coincide}"
+
+- id: sin-copias
+  si:
+    - copias = ninguna
+  entonces: rechazar
+  motivo: No se asegura a quien no hace copias de seguridad
+
+- id: sin-doble-factor
+  si:
+    - doble_factor = no
+  entonces: revisar
+  motivo: No exige doble factor de autenticación
+
+- id: servicios-expuestos
+  si:
+    - servicios_expuestos > 5
+  entonces: revisar
+  motivo: "Demasiados servicios expuestos en internet: {servicios_expuestos}"
+
+- id: credenciales-filtradas
+  si:
+    - filtraciones > 2
+  entonces: revisar
+  motivo: "Credenciales filtradas conocidas: {filtraciones}"
+
+- id: sin-plan-de-respuesta
+  si:
+    - plan_respuesta = no
+  entonces: revisar
+  motivo: Empresa grande sin plan de respuesta a incidentes
+
+- id: prima-alta
+  si:
+    - prima > 10000
+  entonces: revisar
+  motivo: "Prima por encima del límite automático ({limite})"

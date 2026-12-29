@@ -48,12 +48,15 @@ from .reference import (
     BLOCKED_BROKER,
     BROKERS,
     FRAUD_BENEFICIARY,
+    LINE_LIMITS,
     PRODUCT_RESPONSIBLE,
     RULES_RESPONSIBLE,
     SEED_POLICIES,
     USERS,
 )
+from .rulebook import Package, section_of
 from .rulebook_files import read_folder
+from .rules.form import fields
 from .samples import EXTRA_FILES, SAMPLE_FILES, SCENARIOS
 from .storage import client as minio_client
 from .temporal import SEARCH_ATTRIBUTES
@@ -106,8 +109,8 @@ def restrict_app_user() -> None:
     engine.dispose()
 
 
-async def seed_rules(s: AsyncSession) -> str:
-    """La primera versión sale de los ficheros de la Compañía. Las siguientes, del portal."""
+async def seed_rules(s: AsyncSession) -> tuple[Package, bool]:
+    """La primera versión sale de los ficheros de la Compañía. Las siguientes, del portal. Dice si la acaba de crear."""
     package = read_folder(Path(config.COMPANIES_DIR) / config.COMPANY)
     if first := await s.get(RuleVersion, "v1"):
         if first.company != package.compania:
@@ -115,7 +118,7 @@ async def seed_rules(s: AsyncSession) -> str:
                 f"Esta base de datos es de «{first.company}» y COMPANY dice «{package.compania}»: "
                 "cada Compañía tiene su instalación"
             )
-        return first.version
+        return rulebook_store.package_of(first), False
     notes = "Versión inicial, de los ficheros de la Compañía"
     if left := await _customised(s):
         notes += f". No se han traído {left}: revísalo y pásalo a un borrador"
@@ -124,9 +127,9 @@ async def seed_rules(s: AsyncSession) -> str:
         s, package, notes=notes, origin={"type": "inicial"}, created_by="bootstrap"
     )
     row.approved_at = row.effective_at = datetime.now(UTC)
-    row.responsibles = RULES_RESPONSIBLE
+    row.responsibles = {k: v for k, v in RULES_RESPONSIBLE.items() if k in package.sections()}
     await s.flush()
-    return row.version
+    return package, True
 
 
 async def _customised(s: AsyncSession) -> str:
@@ -210,7 +213,18 @@ async def seed() -> None:
                 for p in products.INITIAL.values()
             ],
         )
-        rules = await seed_rules(s)
+        rules, created = await seed_rules(s)
+        policies = [p for p in SEED_POLICIES if section_of(p["lob"]) in rules.sections()]
+        if created:
+            await put(
+                AuthorityLimit,
+                [
+                    {"username": u, "area": area, "amount": amount, "changed_by": "bootstrap"}
+                    for area, limits in LINE_LIMITS.items()
+                    if section_of(area) in rules.sections()
+                    for u, amount in limits.items()
+                ],
+            )
         # Cobro que espera al justificante de ejemplo `09_justificante_prima.pdf`.
         await put(IncomingTransfer, [{"reference": "POL-2026-1004", "amount": 3200, "status": "CONFIRMED"}])
         await put(
@@ -222,7 +236,7 @@ async def seed() -> None:
             [
                 {
                     **{k: p[k] for k in ("id", "lob", "broker_id", "holder_name", "holder_nif", "terms")},
-                    "rules_version": rules,
+                    "rules_version": "v1",
                     "premium": Decimal(p["premium"]),
                     "deductible": Decimal(p["deductible"]),
                     "effective_from": today + timedelta(days=p["days"][0]),
@@ -235,7 +249,7 @@ async def seed() -> None:
                     if p["signed"]
                     else "PENDING_SIGNATURE",
                 }
-                for p in SEED_POLICIES
+                for p in policies
             ],
         )
         await put(BankAccount, [{"holder": h, "iban": i} for h, i in [*BENEFICIARIES, FRAUD_BENEFICIARY]])
@@ -356,14 +370,15 @@ def setup_buckets() -> None:
 
 
 # --- PDFs ---------------------------------------------------------------------
-def write_samples() -> None:
+def write_samples(package: Package) -> None:
     folder = Path(config.SAMPLES_DIR)
     folder.mkdir(parents=True, exist_ok=True)
     for name in [*SAMPLE_FILES, *EXTRA_FILES]:
         path = folder / name
-        if path.exists():
+        scenario = SCENARIOS[SAMPLE_FILES[EXTRA_FILES.get(name, (name, ""))[0]]]
+        if path.exists() or (scenario.line and scenario.line not in package.sections()):
             continue
-        path.write_bytes(sample_pdf(name))
+        path.write_bytes(sample_pdf(name, fields(scenario.kind, package)))
         path.chmod(0o666)
     example = folder / "api_property.json"
     if not example.exists():
@@ -387,7 +402,7 @@ async def main() -> None:
     log.info("Base de datos lista")
     await asyncio.gather(until_ready("Temporal", setup_temporal), until_ready("MinIO", buckets))
     log.info("Namespaces, search attributes y buckets listos")
-    write_samples()
+    write_samples(read_folder(Path(config.COMPANIES_DIR) / config.COMPANY))
     log.info("Bootstrap completado")
 
 

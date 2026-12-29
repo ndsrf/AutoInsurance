@@ -3,15 +3,18 @@
 import random
 
 import pytest
+from conftest import COMPANY_A
 
 from aip import config
 from aip.documents.generator import GENERATORS
 from aip.documents.reader import InvalidDocument, inspect, pages_text, render_page
+from aip.documents.variants import render
 from aip.evals.runner import agent_config, company_package, run_evals
 from aip.llm import client
 from aip.llm.redaction import Redactor
 from aip.llm.schemas import normalize
 from aip.rulebook_files import check
+from aip.rules.form import fields
 from aip.samples import SCENARIOS
 
 CFG = agent_config("property-uw-agent", {})
@@ -19,12 +22,16 @@ CFG = agent_config("property-uw-agent", {})
 
 def pages(name: str, **over) -> list[str]:
     sc = SCENARIOS[name]
-    return pages_text(GENERATORS[sc.kind](sc.build(random.Random(1)) | over))
+    return pages_text(
+        render("standard", sc.kind, sc.build(random.Random(1)) | over, fields(sc.kind, COMPANY_A))
+    )
 
 
 @pytest.mark.parametrize("name", SCENARIOS)
 async def test_every_sample_is_read_with_verified_quotes(name):
-    ex, _ = await client.extract(CFG, SCENARIOS[name].kind, pages(name))
+    ex, _ = await client.extract(
+        CFG, SCENARIOS[name].kind, pages(name), specs=fields(SCENARIOS[name].kind, COMPANY_A)
+    )
     for field, e in ex.fields.items():
         assert e.value is None or (e.verified and e.page and e.quote), field
 

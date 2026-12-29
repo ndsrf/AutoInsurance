@@ -1,0 +1,10 @@
+nombre: Ciber
+# Lo que lee la Clasificación para reconocer una solicitud.
+descripcion: Seguro frente a ataques informáticos, pérdida de datos y extorsión digital
+# La reserva, si la IA no responde.
+titulos: [cuestionario de ciberriesgo, seguro de ciberriesgos, petición de cobertura ciber]
+palabras: [doble factor, copias de seguridad, dominio web, ciberseguridad]
+# De la lista cerrada del producto: qué se consulta y con qué dato de la solicitud.
+consultas:
+  dominio: web
+  siniestralidad: nif

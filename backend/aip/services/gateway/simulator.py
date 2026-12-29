@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ... import config
 from ...contracts import Channel, Identity
 from ...db import Case, Endorsement, IncomingTransfer, Policy
-from ...documents.variants import extras, prose, render, sample_pdf
+from ...documents.variants import extras, prose, render, sample_pdf, with_own
 from ...llm.schemas import specs_of
 from ...reference import BLOCKED_BROKER, BROKERS
 from ...rulebook import Package
@@ -29,12 +29,13 @@ router = APIRouter(prefix="/sim", tags=["Simulador"], dependencies=[Depends(simu
 EMAILS = {
     "PROPERTY": "property_auto",
     "LIFE": "life_auto",
+    "CIBER": "ciber_auto",
     "CLAIM": "claim_normal",
     "ENDORSEMENT": "endorsement_auto",
 }
 
 # Escenario del que salen los datos de ejemplo de una solicitud completa.
-COMPLETE = {"PROPERTY": "property_auto", "LIFE": "life_auto"}
+COMPLETE = {"PROPERTY": "property_auto", "LIFE": "life_auto", "CIBER": "ciber_auto"}
 
 
 # Lo que contesta el bróker de ejemplo a un campo propio de la Compañía.
@@ -81,9 +82,10 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
     ]
     emails = []
     for kind, scenario in EMAILS.items():
-        if not opens(ident, kind):
+        if not _offered(SCENARIOS[scenario], ident, package):
             continue
-        subject, body = prose(kind, SCENARIOS[scenario].build(random.Random(secrets.randbits(64))))
+        data = SCENARIOS[scenario].build(random.Random(secrets.randbits(64)))
+        subject, body = prose(kind, with_own(kind, data, await fields_now(s, kind)))
         emails.append({"kind": kind, "subject": subject, "body": body})
     waiting = await s.scalars(
         select(Case)
@@ -124,12 +126,14 @@ async def complete(case_id: str, s: Db, ident: Identity = Depends(simulating)) -
 
 
 @router.get("/samples/{name}")
-async def sample(name: str) -> Response:
+async def sample(name: str, s: Db) -> Response:
     """El mismo PDF que el arranque deja en `data/samples`."""
     if name not in SAMPLE_FILES and name not in EXTRA_FILES:
         raise HTTPException(404, "PDF de ejemplo desconocido")
+    kind = SCENARIOS[SAMPLE_FILES[EXTRA_FILES.get(name, (name, ""))[0]]].kind
+    own = await fields_now(s, kind)
     media = "image/png" if name.endswith(".png") else "application/pdf"
-    return Response(sample_pdf(name), media_type=media)
+    return Response(sample_pdf(name, own), media_type=media)
 
 
 async def _pick_premium(s: AsyncSession) -> dict[str, Any]:

@@ -36,9 +36,9 @@ from aip.contracts import (
 )
 from aip.llm import research
 from aip.llm.client import from_structured
-from aip.lookups import LOOKUPS
+from aip.lookups import CATALOGUE, LOOKUPS
 from aip.reference import BENEFICIARIES, SEED_POLICIES
-from aip.rulebook import SECTIONS, Package
+from aip.rulebook import Package
 from aip.rulebook_files import check, read_folder
 from aip.rules import authority
 from aip.rules.finance import valid_iban
@@ -179,7 +179,9 @@ class World:
             return RulesConfig(
                 version=version,
                 package=w.rules[version],
-                responsibles=dict.fromkeys(SECTIONS, Person(sub=MARTA.sub, name=MARTA.name)),
+                responsibles=dict.fromkeys(
+                    w.rules[version].sections(), Person(sub=MARTA.sub, name=MARTA.name)
+                ),
             )
 
         @activity.defn
@@ -257,7 +259,8 @@ class World:
             if tool == w.broken_lookup:
                 raise RuntimeError("la fuente no responde")
             w.lookups.append((tool, value))
-            return getattr(evaluation, LOOKUPS[tool].path)(value)
+            path = CATALOGUE[tool].path
+            return getattr(evaluation, "exposure" if path == "domain" else path)(value)
 
         @activity.defn
         async def score_fraud(check: dict[str, Any]) -> dict[str, Any]:

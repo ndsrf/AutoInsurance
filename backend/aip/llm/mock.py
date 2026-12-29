@@ -52,7 +52,8 @@ ALIASES = {
 
 
 # Frases con las que una carta o un correo dan cada dato. `v` es el valor y `q` la cita.
-_NAME = r"(?-i:(?!(?:DNI|NIF|CIF)\b)[A-ZÁÉÍÓÚÑ][\w&-]*(?: (?:(?:de|del|la|las|los|y) )*[A-ZÁÉÍÓÚÑ][\w&-]*)*)"
+# Un nombre llega ya oculto como marcador.
+_NAME = r"(?-i:\[\[NOMBRE_\d+\]\]|(?!(?:DNI|NIF|CIF)\b)[A-ZÁÉÍÓÚÑ][\w&-]*(?: (?:(?:de|del|la|las|los|y) )*[A-ZÁÉÍÓÚÑ][\w&-]*)*)"
 _MONEY = r"\d{1,3}(?:\.\d{3})+(?:,\d{2})? ?(?:€|EUR|euros)|\d+(?:,\d{2})? ?(?:€|EUR|euros)"
 _DATE = r"\d{2}/\d{2}/\d{4}"
 _WHO = (

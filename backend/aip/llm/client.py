@@ -252,6 +252,23 @@ def _chain(cfg: AgentConfig) -> list[tuple[str, str]]:
     return chain
 
 
+# Documentos que traen datos de salud aunque el ramo aún no se sepa.
+HEALTH = re.compile(
+    r"(?i)antecedentes m[eé]dicos|cuestionario (?:m[eé]dico|de salud)|informe m[eé]dico|fumador"
+)
+LOCAL = {"mock", "ollama"}
+
+
+def allowed_for(kind: str, text: str, chain: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Los datos de salud solo salen hacia un proveedor autorizado para ellos, tampoco como respaldo."""
+    if kind != "LIFE" and not HEALTH.search(text):
+        return chain
+    allowed = [(p, m) for p, m in chain if p in LOCAL or p in config.HEALTH_PROVIDERS]
+    if not allowed:
+        raise ProviderError("Ningún proveedor disponible está autorizado para datos de salud")
+    return allowed
+
+
 async def ask_model(
     cfg: AgentConfig,
     step: Step,
@@ -265,7 +282,7 @@ async def ask_model(
     system, user = prompt
     who = (cfg.agent_id, cfg.version, cfg.prompt_version)
     last: ProviderError | None = None
-    for provider, model in _chain(cfg):
+    for provider, model in allowed_for(kind, user, _chain(cfg)):
         if reserve:
             await reserve(estimate_tokens(system + user))
         params = {

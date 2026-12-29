@@ -1,7 +1,7 @@
 """Reconoce nombres de personas y empresas con un modelo pequeño que corre aquí: nada sale de la máquina."""
 
 import re
-from functools import cache
+from functools import cache, lru_cache
 from typing import Any
 
 from .. import config
@@ -20,13 +20,30 @@ def _model() -> Any:
 
 
 CAPITALS = re.compile(r"\b[A-ZÁÉÍÓÚÑ]{2,}\b")
+SHOUTED = re.compile(r"\b[A-ZÁÉÍÓÚÑ]{2,}[ \t]+[A-ZÁÉÍÓÚÑ]{2,}\b")
+NOT_A_NAME = re.compile(r"[\d_\[\]]|\bEUR\b")
 
 
 def names(text: str) -> list[str]:
-    """Los nombres tal como están escritos en `text`."""
-    model = _model()
-    if not model:
-        return []
+    """Nombres de al menos dos palabras, tal como están escritos en `text`.
+
+    Con una sola palabra el modelo confunde materiales o diagnósticos con personas."""
+    return list(_names(text)) if _model() else []
+
+
+@lru_cache(maxsize=512)
+def _names(text: str) -> tuple[str, ...]:
+    readings = [text]
     # A un formulario en mayúsculas no le encuentra nombres: se repite con la inicial en mayúscula.
-    readings = {text, CAPITALS.sub(lambda m: m.group().capitalize(), text)}
-    return [text[e.start_char : e.end_char] for r in readings for e in model(r).ents if e.label_ in LABELS]
+    if SHOUTED.search(text):
+        readings.append(CAPITALS.sub(lambda m: m.group().capitalize(), text))
+    found = []
+    for reading in readings:
+        for e in _model()(reading).ents:
+            if e.label_ not in LABELS:
+                continue
+            # Un nombre no salta de renglón.
+            for part in re.split(r"[\n|:]", text[e.start_char : e.end_char]):
+                if len(part.split()) >= 2 and not NOT_A_NAME.search(part):
+                    found.append(part.strip())
+    return tuple(found)

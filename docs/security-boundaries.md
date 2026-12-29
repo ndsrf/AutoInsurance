@@ -22,7 +22,7 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 
 ## Redacción de datos personales
 
-`backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. También oculta los nombres y domicilios que el documento identifica con un rótulo («Tomador:», «Dirección del riesgo:»), en todos los sitios donde se repitan. Un nombre sin rótulo, la edad y los antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`. Los rótulos son en español: en un documento en otro idioma el nombre puede no ocultarse.
+`backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. También oculta los nombres y domicilios que el documento identifica con un rótulo («Tomador:», «Dirección del riesgo:»), en todos los sitios donde se repitan. Sin rótulo, las direcciones y razones sociales se reconocen por su forma y las personas con un modelo local (spaCy `es_core_news_md`, `PII_MODEL`). Ninguno acierta siempre: `backend/tests/test_pii.py` mide lo que se escapa. La edad y los antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`, y los datos de salud solo a los de `HEALTH_PROVIDERS` (por defecto `anthropic`). Autorizar uno exige un contrato de tratamiento de datos, que este código no comprueba. Los rótulos son en español: en un documento en otro idioma el nombre puede no ocultarse.
 
 La Clasificación recibe las 4 primeras páginas de todo documento sin Formato conocido, con la misma redacción. Lo hace al entrar, también si después no se abre ningún Expediente.
 
@@ -88,7 +88,7 @@ La Clasificación recibe las 4 primeras páginas de todo documento sin Formato c
 ## Cifrado, KMS y WORM
 
 - AES-256-GCM con una clave por Expediente (el pago comparte la del siniestro). El KMS simulado las guarda envueltas con una clave maestra en un volumen del servicio `codec`. No hay rotación.
-- Cifrado: payloads de Temporal y documentos en MinIO. Sin cifrar: PostgreSQL (portal, PAS, banco, avisos, auditoría), los search attributes de Temporal y los PDF de `data/samples`.
+- Cifrado: payloads de Temporal y documentos en MinIO. Los datos de cada Expediente van cifrados en PostgreSQL con `DATA_KEY`, una sola clave para la columna. Sin cifrar: el resto de PostgreSQL (título y cliente del Expediente, PAS, banco, avisos, auditoría), los search attributes de Temporal y los PDF de `data/samples`.
 - El historial de los Expedientes cerrados se copia a `audit-worm` con Object Lock COMPLIANCE, 365 días por defecto (`WORM_RETENTION_DAYS`). Va con los payloads cifrados.
 - El Crypto-shredding exige Expedientes cerrados y solo afecta a claves asociadas a un cliente. Los workers y el gateway guardan claves en memoria hasta 30 segundos.
 

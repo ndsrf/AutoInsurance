@@ -34,8 +34,11 @@ STREET = re.compile(
     r"|\b\d{1,4},?[ \t]+rue[ \t]+[^\n,.]{2,40}"
     r"|(?-i:\b(?:\d{1,4}[ \t]+)?[A-Z]\w+[ \t]+(?:Street|Road|Avenue|Lane)(?:[ \t]+\d{1,4})?)"
 )
+_WORD = r"[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+"
+# La forma social puede caer en el renglón siguiente.
 COMPANY = re.compile(
-    r"\b(?:[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+[ \t]+(?:(?:de|del|e|y)[ \t]+)?){1,5}(?:S\.?L\.?U?|S\.?A\.?)(?![\wÁÉÍÓÚÑ])"
+    rf"\b(?:{_WORD}[ \t]+(?:(?:de|del|e|y)[ \t]+)?){{0,4}}{_WORD}(?:[ \t]+|[ \t]*\n[ \t]*)"
+    r"(?:S\.?L\.?U?|S\.?A\.?)(?![\wÁÉÍÓÚÑ])"
 )
 
 INJECTION = [
@@ -90,12 +93,14 @@ class Redactor:
 
     def redact(self, text: str) -> str:
         for tok, value in sorted(self.tokens.items(), key=lambda t: -len(t[1])):
-            text = text.replace(value, tok)
+            # Partido en dos renglones sigue siendo el mismo nombre.
+            text = re.sub(r"\s+".join(map(re.escape, value.split())), lambda _, t=tok: t, text)
         for kind, rx in PATTERNS:
             text = rx.sub(lambda m, k=kind: self._token(k, m.group()), text)
         return text
 
     def _token(self, kind: str, original: str) -> str:
+        original = " ".join(original.split())
         for tok, val in self.tokens.items():
             if val == original:
                 return tok

@@ -68,7 +68,7 @@ async def get_case(case_id: str, s: Db, ident: Identity = Depends(staff)) -> dic
     return out
 
 
-async def _document(case: Case, source: int) -> bytes:
+async def document_of(case: Case, source: int = 0) -> bytes:
     """`source`: 0 es el documento que abrió el Expediente; n, el n-ésimo de las respuestas del bróker."""
     replies = [r["document"] for r in (case.data or {}).get("replies", [])]
     ref = [case.document, *replies][source] if 0 <= source <= len(replies) else None
@@ -82,7 +82,7 @@ async def _document(case: Case, source: int) -> bytes:
 
 @router.get("/cases/{case_id}/document.pdf")
 async def document(case_id: str, s: Db, source: int = 0, ident: Identity = Depends(staff)) -> Response:
-    data = await _document(check_visible(await s.get(Case, case_id), ident), source)
+    data = await document_of(check_visible(await s.get(Case, case_id), ident), source)
     return Response(data, media_type="application/pdf")
 
 
@@ -96,7 +96,7 @@ async def page(
     ident: Identity = Depends(staff),
 ) -> Response:
     """Página renderizada con la cita del agente resaltada."""
-    data = await _document(check_visible(await s.get(Case, case_id), ident), source)
+    data = await document_of(check_visible(await s.get(Case, case_id), ident), source)
     try:
         png = await asyncio.to_thread(render_page, data, number, quote)
     except InvalidDocument as e:

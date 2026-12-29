@@ -26,4 +26,6 @@
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
 | Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
 | 4 ojos para cambiar una tarifa | Basta una persona de suscripción sénior, y queda en el registro de auditoría. |
+| Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
+| Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
 | Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

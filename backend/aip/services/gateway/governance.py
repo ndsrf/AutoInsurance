@@ -20,6 +20,7 @@ from ...security.identity import STAFF, require
 from ...storage import client as minio_client
 from ..common import Db
 from .deps import http
+from .golden import new_cases_blocker, saved_cases
 
 router = APIRouter(prefix="/governance", tags=["Gobierno IA"])
 admin = require(Role.GOVERNANCE)
@@ -169,7 +170,8 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
 async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
     """Puerta de calidad: ejecuta el Golden Dataset con los umbrales y el prompt del borrador."""
     row = await _version(s, agent_id, version)
-    report = await run_evals({agent_id: (row.thresholds, row.prompt_template)})
+    saved = await saved_cases(s, agent_id)
+    report = await run_evals({agent_id: (row.thresholds, row.prompt_template)}, saved)
     if not cases_for(agent_id):
         # Aprobar sin un solo caso propio sería dar por probado lo que nadie ha probado.
         report |= {"passed": False, "note": "El Golden Dataset no tiene casos de este agente"}
@@ -187,6 +189,8 @@ async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, w
         raise HTTPException(409, f"La versión está en estado {row.status}")
     if not row.evaluation or not row.evaluation["passed"]:
         raise HTTPException(409, "Bloqueado: la versión no ha superado el Golden Dataset")
+    if blocker := await new_cases_blocker(s, agent_id, row.evaluation):
+        raise HTTPException(409, blocker)
     demoted = "retired" if status == "active" else "draft"
     await s.execute(
         update(AgentVersion)

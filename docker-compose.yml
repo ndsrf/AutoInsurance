@@ -277,7 +277,7 @@ services:
     profiles: [tools]
     # El navegador ve las mismas URL que una persona, pero dentro de la red de Docker.
     environment:
-      HOST_RULES: MAP localhost:3000 portal:3000, MAP localhost:8233 temporal-ui:8080, MAP localhost:8002 codec:8002
+      HOST_RULES: MAP localhost:3000 portal:3000, MAP localhost:8233 temporal-ui:8080, MAP localhost:8002 codec:8002, MAP localhost:16686 jaeger:16686
     volumes: ["./data/evidence:/evidence"]
 
   demo:

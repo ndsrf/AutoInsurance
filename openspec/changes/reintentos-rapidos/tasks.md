@@ -20,6 +20,6 @@
 
 ## 4. Documentación
 
-- [ ] 4.1 README: sustituir «Reintentos lentos» por el comportamiento y las cifras medidas
+- [ ] 4.1 `docs/manual.md`: sustituir «Reintentos lentos» por el comportamiento y las cifras medidas
 - [ ] 4.2 Glosario: término «Señal de vida»
 - [ ] 4.3 Archivar el cambio, que añade el requisito a `agent-governance`

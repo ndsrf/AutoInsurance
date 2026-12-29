@@ -4,7 +4,7 @@
 
 Con Temporal saturado, una lectura de documento puede quedar asignada a un `worker-llm` que nunca la recibió, y lo
 mismo pasa si el worker se cae a mitad. Temporal no se entera: espera los 200 segundos de plazo antes de repetirla, y
-el Expediente tarda más de tres minutos. El README lo declara como límite («Reintentos lentos»).
+el Expediente tarda más de tres minutos. El manual lo declara como límite («Reintentos lentos»).
 
 ## What Changes
 
@@ -66,5 +66,5 @@ confirmado expresamente:
 
 ## Impact
 
-`activities/llm.py`, `workflows/base.py`, `worker.py`, `scripts/load.py`, tests, README y glosario. Sin
+`activities/llm.py`, `workflows/base.py`, `worker.py`, `scripts/load.py`, tests, manual y glosario. Sin
 cambios en pantallas, base de datos ni prompts.

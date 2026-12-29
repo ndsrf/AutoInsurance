@@ -1,4 +1,4 @@
-.PHONY: audit backup restore up down reset logs ps check lint test eval spec portal gates demo load e2e tools histories
+.PHONY: audit backup restore up down reset logs ps check lint test eval spec portal gates demo load e2e capturas tools histories
 
 TESTS = docker compose run --rm --no-deps tests
 
@@ -69,3 +69,7 @@ load: ## Envía 100 expedientes a la vez y mide colas, ritmo y conexiones (requi
 e2e: ## Recorre el guion en un navegador y guarda capturas en data/evidence (requiere make up)
 	docker compose build e2e
 	docker compose run --rm --no-deps e2e
+
+capturas: ## Rehace las imágenes de docs/capturas (requiere make reset y make up)
+	docker compose build e2e
+	docker compose run --rm --no-deps -v "$(CURDIR)/docs/capturas:/capturas" e2e node capturas.mjs

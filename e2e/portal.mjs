@@ -95,7 +95,9 @@ await step("Correo de un bróker: auto-aprobado, emitido y firmado", async () =>
   await item(issued).click();
   await main.getByText("Riesgo dentro de apetito y datos verificados").waitFor();
   await shot("01-correo-auto-aprobado");
-  await simulator.getByRole("button", { name: "Firmar", exact: true }).first().click();
+  // La 1003 se queda sin firmar: la necesita el siniestro que se rechaza por eso.
+  const unsigned = simulator.locator("li", { hasText: "POL-" }).filter({ hasNotText: "POL-2026-1003" });
+  await unsigned.getByRole("button", { name: "Firmar", exact: true }).first().click();
   await toast("firmada en el PAS").waitFor();
 });
 
@@ -295,7 +297,7 @@ await step("El dato está con otras palabras: Ana lo ve en el documento", async 
 await step("Equipo: Life no llega a quien no tiene límite, y un sénior lo reasigna", async () => {
   await as("carlos.qa");
   await module("Equipo");
-  await main.locator("tr", { hasText: "Carlos Ruiz" }).getByText("Sin autorización").waitFor();
+  await main.locator("tr", { hasText: "Carlos Ruiz" }).getByText("Sin autorización").first().waitFor();
   await shot("18-equipo");
   await module("Underwriter Workbench");
   const id = await launch("Life fuera de la edad de contratación");
@@ -501,6 +503,146 @@ await step("Reglas: se cambian con formularios, se prueban y las aprueba otra pe
   await publish(franchise("150"), "Vuelta a los valores anteriores");
   await main.getByRole("tab", { name: "Reglas", exact: true }).click();
   await shot("29-reglas");
+});
+
+await step("Ciber: se aprueba solo con sus consultas, y el siniestro se paga sin la franquicia", async () => {
+  await as("ana.underwriter");
+  await module("Underwriter Workbench");
+  const id = await launch("Ciber auto-aprobable");
+  await main.getByRole("tab", { name: /^Todos/ }).click();
+  await item(id).click();
+  await main.getByText("Filtraciones de credenciales conocidas").waitFor();
+  await main.getByText("Prima calculada por reglas").waitFor();
+  await shot("32-ciber");
+  await as("laura.claims");
+  await module("Claims y Finanzas");
+  const claim = await launch("Siniestro de Ciber con su factura");
+  await row(claim).getByText("Pagado").waitFor();
+});
+
+await step("Reglas: un ramo nuevo entero, creado con formularios y sin programar", async () => {
+  const editor = main.getByRole("form", { name: "Editor de reglas" });
+  // Con la etiqueta exacta, tenga o no una ayuda debajo.
+  const control = (label) =>
+    editor
+      .locator("label", { has: page.locator(`span:text-is("${label}")`) })
+      .locator("input, select")
+      .or(editor.getByLabel(label, { exact: true }))
+      .first();
+  const set = (label, value) => control(label).fill(String(value));
+  const pick = (label, value) => control(label).selectOption(value);
+  const press = (name) => editor.getByRole("button", { name, exact: true }).click();
+  const publish = async () => {
+    await press("Guardar borrador");
+    const version = (await toast(/Borrador v\d+/).innerText()).match(/v\d+/)[0];
+    const shown = async () => {
+      await main.getByRole("tab", { name: "Versiones", exact: true }).click();
+      await main.getByRole("button", { name: `Ver ${version}`, exact: true }).click();
+    };
+    await shown();
+    await button("Evaluar").click();
+    await main.getByRole("heading", { name: new RegExp(`Evaluación de ${version}`) }).waitFor();
+    for (const [who, name] of [["marta.senior", "Marta"], ["rosa.claims", "Rosa"]]) {
+      await as(who);
+      await module("Reglas");
+      await shown();
+      await button("Aprobar").click();
+      await main.getByText(`Aprobado por ${name}`).waitFor();
+    }
+    await main.locator("tr", { hasText: version }).first().getByText("En vigor").waitFor();
+  };
+  await as("carlos.qa");
+  await module("Reglas");
+  await main.getByRole("tab", { name: "Reglas", exact: true }).click();
+  await button("Cambiar las reglas").click();
+  await press("Añadir un ramo");
+  await set("Nombre del ramo nuevo", "Mascotas");
+  await press("Añadir");
+  await set("Qué cubre", "Gastos veterinarios y daños a terceros de un animal de compañía");
+  await set("Títulos con los que se reconoce", "seguro para mi mascota");
+  await press("Añadir campo");
+  await set("Etiqueta del campo 1", "Vacunas al día");
+  await pick("Tipo del campo 1", "si_no");
+  await press("Añadir campo");
+  await set("Etiqueta del campo 2", "Edad del animal");
+  await pick("Tipo del campo 2", "numero");
+  await press("Añadir criterio");
+  await pick("Criterio 1, todas 1: dato", "vacunas_al_dia");
+  await pick("Criterio 1, todas 1: valor", "no");
+  await set("Motivo del criterio 1", "No tiene las vacunas al día");
+  await press("Añadir paso");
+  await set("Nombre del paso 1", "Edad del animal");
+  await pick("Clase del paso 1", "tasa_por_mil");
+  await pick("Dato del paso 1", "edad_del_animal");
+  await set("Edad del animal: tramo 1, menor que", 8);
+  await set("Edad del animal: tramo 1, vale", 20);
+  await set("Edad del animal: resto", 35);
+  await set("Prima mínima (EUR)", 60);
+  await set("Recargo por cobertura añadida", 0.1);
+  await set("Perfil medio desde", 1.2);
+  await set("Perfil alto desde", 1.6);
+  await set("Suma asegurada que se puede aprobar sin una persona (EUR)", 10000);
+  await set("Dos firmas por encima de (EUR)", 30000);
+  await set("Coberturas", "Veterinario, Daños a terceros");
+  await set("Franquicia (EUR)", 50);
+  await press("Añadir límite");
+  await pick("Cobertura con límite 1", "Veterinario");
+  await set("Límite de la cobertura 1", 1200);
+  await press("Añadir caso");
+  await set("Título del caso 1", "Perro joven y vacunado");
+  await editor.getByText(/^Datos del caso 1/).click();
+  await set("Suma asegurada (caso 1)", 5000);
+  await pick("Vacunas al día (caso 1)", "sí");
+  await set("Edad del animal (caso 1)", 3);
+  await set("Prima esperada del caso 1", 100);
+  // Cada criterio necesita un caso que lo pruebe: sin él, la evaluación no se supera.
+  await press("Añadir caso");
+  await set("Título del caso 2", "Sin vacunar");
+  await pick("Decisión esperada del caso 2", "revisar");
+  await editor.getByText(/^Datos del caso 2/).click();
+  await set("Suma asegurada (caso 2)", 5000);
+  await pick("Vacunas al día (caso 2)", "no");
+  await set("Edad del animal (caso 2)", 3);
+  await shot("33-ramo-nuevo");
+  await editor.getByRole("tab", { name: "Siniestros de Mascotas" }).click();
+  await set("Importe a pagar que se puede aprobar sin una persona (EUR)", 600);
+  await press("Añadir tipo");
+  await set("Tipo de siniestro 1", "veterinario");
+  await pick("Cobertura del tipo 1", "Veterinario");
+  await editor.getByLabel("Exigir factura en el tipo 1").check();
+  await press("Añadir tipo");
+  await set("Tipo de siniestro 2", "mordedura");
+  await pick("Cobertura del tipo 2", "Daños a terceros");
+  await press("Añadir caso");
+  await set("Título del caso 1", "Consulta con factura");
+  await editor.getByText(/^Datos del caso 1/).click();
+  await set("Importe a pagar (caso 1)", 150);
+  await press("Probar los casos");
+  await toast(/^Coinciden/).waitFor();
+  await shot("34-siniestros-del-ramo-nuevo");
+  await publish();
+
+  // Con el ramo en vigor, Gobierno IA dice quién puede decidirlo.
+  await as("admin.arch");
+  await module("Equipo");
+  await main.getByRole("columnheader", { name: "Mascotas" }).waitFor();
+  const limit = main.getByRole("form", { name: "Cambiar un límite" });
+  await limit.getByLabel("Persona").selectOption("marta.senior");
+  await limit.getByLabel("Área").selectOption("MASCOTAS");
+  await limit.getByLabel(/^Límite/).fill("50000");
+  await limit.getByLabel("Motivo").fill("Responsable del ramo nuevo");
+  await limit.getByRole("button", { name: "Guardar límite" }).click();
+  await toast("en Mascotas").waitFor();
+  await shot("35-equipo-con-ramos");
+
+  // Se retira para que el guion se pueda repetir. Ya lo aprueba quien tiene límite en él.
+  await as("carlos.qa");
+  await module("Reglas");
+  await main.getByRole("tab", { name: "Reglas", exact: true }).click();
+  await button("Cambiar las reglas").click();
+  await editor.getByRole("tab", { name: "Mascotas", exact: true }).click();
+  await press("Quitar el ramo");
+  await publish();
 });
 
 await step("Reglas: la IA propone a partir de un manual y una persona elige", async () => {

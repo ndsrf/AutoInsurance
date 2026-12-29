@@ -99,6 +99,16 @@ def company_package(name: str) -> Package:
     return read_folder(Path(config.COMPANIES_DIR) / name)
 
 
+def case_package(case: dict[str, Any], package: Package | None) -> Package | None:
+    """Con qué ramos se examina un documento: los de la instalación o, en CI, los de la Compañía del caso."""
+    return package or (company_package(case["company"]) if "company" in case else None)
+
+
+def offered(kind: str, package: Package | None) -> bool:
+    """Una instalación no se examina de un Ramo configurable que no tiene."""
+    return not (package and is_line(kind)) or section_of(kind) in package.sections()
+
+
 def companies() -> list[str]:
     return sorted(f.parent.name for f in Path(config.COMPANIES_DIR).glob(f"*/{HEADER}"))
 

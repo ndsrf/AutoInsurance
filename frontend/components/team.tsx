@@ -7,6 +7,7 @@ import type { Area, CaseDetail, User } from "@/lib/types";
 import { Button, Panel } from "./ui";
 
 const NOT_LOBS = ["CLAIM", "PAYOUT", "PREMIUM"];
+const COLUMN: Record<Area, string> = { CLAIM: "Siniestros", PAYOUT: "Pagos", PREMIUM: "Primas" };
 
 export interface Member {
   username: string;
@@ -28,7 +29,7 @@ export interface Team {
 }
 
 export const areaLabel = (team: Team | undefined, area: Area) =>
-  team?.areas.find((a) => a.area === area)?.label ?? KIND[area] ?? area;
+  COLUMN[area] ?? team?.areas.find((a) => a.area === area)?.label ?? KIND[area] ?? area;
 export const isSenior = (user: User) => user.roles.includes("senior_underwriter");
 export const limitText = (v: number) => (v > 0 ? `Hasta ${eur0(v)}` : "Sin autorización");
 

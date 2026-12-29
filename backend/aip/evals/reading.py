@@ -20,8 +20,9 @@ from ..documents.generator import mail_pdf
 from ..documents.reader import Page, read_pages
 from ..lines import is_line
 from ..llm.reading import interpret
+from ..rulebook import Package
 from ..rules.form import fields
-from .runner import MIN_FIELD_ACCURACY, agent_config, company_package
+from .runner import MIN_FIELD_ACCURACY, agent_config, case_package, offered
 
 FOLDER = Path(__file__).with_name("reading_dataset")
 AT_ONCE = 6  # llamadas simultáneas al proveedor
@@ -66,15 +67,13 @@ def _judge(name: str, expected: Any, ex: Extraction) -> dict[str, Any] | None:
     }
 
 
-async def run_case(case: dict[str, Any], cfg: AgentConfig) -> dict[str, Any]:
+async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package | None = None) -> dict[str, Any]:
     pages = list(await asyncio.to_thread(pages_of, case["file"]))
-    package = company_package(case["company"]) if "company" in case else None
-    ex, _ = await interpret(
-        cfg, case["kind"], pages, specs=fields(case["kind"], package) if package else None
-    )
+    own = case_package(case, package) if is_line(case["kind"]) else None
+    ex, _ = await interpret(cfg, case["kind"], pages, specs=fields(case["kind"], own) if own else None)
     assert ex.reading
     found = {name: _judge(name, value, ex) for name, value in case["expected"].items()}
-    kind = classify([p.text for p in pages], package.ramos if package else ())
+    kind = classify([p.text for p in pages], own.ramos if own else ())
     return {
         "id": case["id"],
         "title": case["title"],
@@ -93,15 +92,17 @@ def _field_accuracy(results: list[dict[str, Any]]) -> float:
     return 1 - sum(len(r["wrong"]) for r in results) / total if total else 0.0
 
 
-async def run_reading(configs: dict[str, AgentConfig], cases: Iterable[dict[str, Any]]) -> dict[str, Any]:
+async def run_reading(
+    configs: dict[str, AgentConfig], cases: Iterable[dict[str, Any]], package: Package | None = None
+) -> dict[str, Any]:
     """`configs` lleva, por agente de ramo, la Interpretación con su Ingesta dentro."""
     limit = asyncio.Semaphore(AT_ONCE)
 
     async def one(case: dict[str, Any]) -> dict[str, Any]:
         async with limit:
-            return await run_case(case, configs[registry.agent_for(case["kind"])])
+            return await run_case(case, configs[registry.agent_for(case["kind"])], package)
 
-    results = await asyncio.gather(*(one(c) for c in cases))
+    results = await asyncio.gather(*(one(c) for c in cases if offered(c["kind"], package)))
     layouts: dict[str, dict[str, int]] = {}
     for r in results:
         g = layouts.setdefault(r["layout"], {"cases": 0, "fields": 0, "right": 0})

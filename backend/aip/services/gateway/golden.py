@@ -28,7 +28,7 @@ from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
 from .cases import document_of
-from .deps import check_visible, fields_of, http, require_authority, require_case_authority
+from .deps import check_visible, fields_of, http, require_authority, require_case_authority, rules_now
 
 router = APIRouter(prefix="/qa", tags=["Golden Dataset"])
 viewer = require(*SCREENS["/qa"])
@@ -253,7 +253,7 @@ async def preview_type(
     out = await _build_type(case_id, body, s, ident)
     try:
         cfg = await load_agent_config(CLASSIFICATION)
-        result = await classification.run_case(out["case"] | {"id": "nuevo"}, cfg)
+        result = await classification.run_case(out["case"] | {"id": "nuevo"}, cfg, await rules_now(s))
     except ProviderError as e:
         raise HTTPException(503, str(e)) from e
     return out | {"today": result}

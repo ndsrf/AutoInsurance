@@ -93,7 +93,10 @@ async def get_case(case_id: str, s: Db, ident: Identity = Depends(caseworker)) -
     events = await s.scalars(select(AuditEvent).where(AuditEvent.case_id == case_id).order_by(AuditEvent.id))
     out["audit"] = [dump(e, "dedupe_key", "case_id") for e in events]
     out["llm_calls"] = [
-        dump(c) for c in await s.scalars(select(LlmCall).where(LlmCall.workflow_id == case_id))
+        dump(c)
+        for c in await s.scalars(
+            select(LlmCall).where(LlmCall.workflow_id == case_id).order_by(LlmCall.at, LlmCall.id)
+        )
     ]
     out["notifications"] = [
         dump(n) for n in await s.scalars(select(Notification).where(Notification.case_id == case_id))

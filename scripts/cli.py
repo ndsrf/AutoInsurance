@@ -998,7 +998,12 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("correo", metavar="MAIL-n")
     what = s.add_mutually_exclusive_group(required=True)
     what.add_argument("--a", metavar="EXPEDIENTE")
-    what.add_argument("--nuevo", type=str.upper, metavar="TIPO", help=f"{', '.join(KINDS)} o un ramo de la compañía, como CIBER")
+    what.add_argument(
+        "--nuevo",
+        type=str.upper,
+        metavar="TIPO",
+        help=f"{', '.join(KINDS)} o un ramo de la compañía, como CIBER",
+    )
     what.add_argument("--descartar", metavar="MOTIVO")
     what.add_argument(
         "--repartir",
@@ -1104,7 +1109,11 @@ def parser() -> argparse.ArgumentParser:
         help="fija hasta qué importe decide en un área; 0 le quita la autorización",
     )
     t.add_argument("persona")
-    t.add_argument("area", type=str.upper, help="PROPERTY, LIFE, CLAIM, PAYOUT, PREMIUM o un ramo de la compañía, como CIBER")
+    t.add_argument(
+        "area",
+        type=str.upper,
+        help="PROPERTY, LIFE, CLAIM, PAYOUT, PREMIUM o un ramo de la compañía, como CIBER",
+    )
     t.add_argument("importe", type=float, metavar="EUR")
     t.add_argument("--motivo", required=True)
     t.add_argument("--como", metavar="USUARIO", help="por defecto, admin.arch")

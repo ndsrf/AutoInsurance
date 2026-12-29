@@ -763,10 +763,18 @@ def configurable_lines() -> None:
     section("13. Ramos configurables")
     c = wait(launch("ciber_auto"), "PENDING_SIGNATURE")
     asked = c["data"]["enrichment"]["lookups"]
-    check("Ciber: se consulta el dominio y la siniestralidad", set(asked) == {"dominio", "siniestralidad"}, asked)
+    check(
+        "Ciber: se consulta el dominio y la siniestralidad",
+        set(asked) == {"dominio", "siniestralidad"},
+        asked,
+    )
     check("...y se aprueba solo, con la prima de sus reglas", c["route"] == "AUTO_APPROVE", c["route"])
     c = wait(launch("ciber_unanswered"), "WAITING_BROKER")
-    check("Se pide al bróker el dato propio que falta", c["data"]["review"]["gaps"]["ask"] == ["copias"], c["data"])
+    check(
+        "Se pide al bróker el dato propio que falta",
+        c["data"]["review"]["gaps"]["ask"] == ["copias"],
+        c["data"],
+    )
     c = wait(launch("ciber_claim"), "PAID")
     cover = c["data"]["coverage"]
     check("Siniestro de Ciber pagado sin la franquicia", cover["payable"] == cover["claimed"] - 500, cover)
@@ -805,6 +813,8 @@ def configurable_lines() -> None:
         "palabras": ["aeronave no tripulada", "licencia de vuelo"],
     }
     drones["condiciones"]["automatico_hasta"] = 100000
+    # Las reglas exigen al menos un caso que acabe aprobado.
+    drones["pruebas"]["casos"][0]["datos"]["suma_asegurada"] = 90000
     # Con otro límite automático, los casos de Ciber que salían solos los ve una persona.
     trial = {**before, "ramos": [*before["ramos"], drones]}
     tried = ok(api("carlos.qa", "POST", "/rules/try", json={"content": trial}))["own"]

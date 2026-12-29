@@ -242,15 +242,13 @@ def _with_draft(active: dict[str, AgentConfig], draft: AgentConfig) -> dict[str,
     return {a: draft.model_copy(update={"ingestion": c.ingestion}) for a, c in active.items()}
 
 
-async def _evaluate(
-    draft: AgentConfig, saved: list[dict[str, Any]], package: Package | None
-) -> dict[str, Any]:
+async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]], package: Package) -> dict[str, Any]:
     """Primero, si decide bien; después, si lee al menos tan bien como la versión activa."""
     if draft.agent_id == registry.RESEARCH:
         return await run_research(draft)
     if draft.agent_id == registry.CLASSIFICATION:
         current = await load_agent_config(draft.agent_id)
-        report = await run_classification(draft, current, saved)
+        report = await run_classification(draft, current, saved, package)
         return report | {"evaluated_with": {current.agent_id: current.version}}
     active = await _active_readers(draft.agent_id)
     candidate = _with_draft(active, draft) or {draft.agent_id: draft}
@@ -263,8 +261,8 @@ async def _evaluate(
     )
     if active:
         cases = reading.dataset(draft.agent_id)
-        read = await reading.run_reading(candidate, cases)
-        report["reading"] = reading.compare(read, await reading.run_reading(active, cases))
+        read = await reading.run_reading(candidate, cases, package)
+        report["reading"] = reading.compare(read, await reading.run_reading(active, cases, package))
         report["passed"] = report["passed"] and report["reading"]["passed"]
     if not cases_for(draft.agent_id):
         # Aprobar sin un solo caso propio sería dar por probado lo que nadie ha probado.
@@ -277,12 +275,10 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
     """Puerta de calidad: los dos Golden Datasets con los umbrales, el prompt y el modelo del borrador."""
     row = await _version(s, agent_id, version)
     try:
-        package, rules = None, None
-        if agent_id in (registry.INGESTION, *registry.READERS):
-            rules = await rulebook_store.active(s)
-            package = rulebook_store.package_of(rules)
+        rules = await rulebook_store.active(s)
+        package = rulebook_store.package_of(rules)
         report = await _evaluate(config_of(row), await saved_cases(s, agent_id), package)
-        if rules:
+        if agent_id in (registry.INGESTION, *registry.READERS):
             report["evaluated_with"]["las reglas"] = rules.version
     except ProviderError as e:
         raise HTTPException(503, f"No se ha podido evaluar: {e}") from e

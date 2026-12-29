@@ -5,6 +5,7 @@ programar algo, estas pruebas lo dirían.
 """
 
 import copy
+from unittest import mock
 
 import pytest
 from conftest import COMPANY_A, COMPANY_B, MARTA, case_input, policy
@@ -15,11 +16,13 @@ from test_product import correct_and_approve
 from test_rules_lifecycle import ALEX, CARLOS, ROSA, api, report  # noqa: F401
 from test_workflows import APPROVE, result, reviewing, scenario, start_payout, status  # noqa: F401
 
+from aip import registry
 from aip.contracts import DocType, DocumentRef
 from aip.db import AuthorityLimit
 from aip.documents.classify import classify, classify_document
 from aip.documents.reader import pages_text
 from aip.documents.variants import render
+from aip.evals import classification, reading
 from aip.evals.runner import agent_config
 from aip.llm.classify import SORT, build_prompt, propose
 from aip.llm.client import extract, from_structured
@@ -30,7 +33,7 @@ from aip.rules import claims, company, requests, underwriting
 from aip.rules.engine import try_example, untried
 from aip.rules.form import fields
 from aip.security.access import can_open
-from aip.services.gateway import team
+from aip.services.gateway import cases, team
 
 live = pytest.mark.asyncio(loop_scope="session")
 
@@ -427,3 +430,33 @@ async def test_the_screen_describes_each_line(api):  # noqa: F811
     assert sections["siniestros_ciber"]["approver"] == "senior_claims"
     assert {"servicios_expuestos", "prima"} <= {f["name"] for f in sections["ciber"]["facts"]}
     assert "rechazar" not in sections["siniestros_ciber"]["actions"]
+
+
+async def test_the_screen_knows_how_to_describe_a_line_that_does_not_exist_yet(api):  # noqa: F811
+    new = (await api.call(ALEX, "GET", ""))["new_line"]
+    assert {f["name"] for f in new["facts"]} == {"suma_asegurada", "prima"}
+    assert {x["id"] for x in new["lookups"]} == {"dominio", "siniestralidad", "ubicacion"}
+    assert "rechazar" in new["actions"] and "rechazar" not in new["claim_actions"]
+
+
+async def test_a_line_no_longer_sold_keeps_its_name():
+    base = Database()
+    with_rules(base, COMPANY_A)
+    raw = COMPANY_A.model_dump(mode="json")
+    raw.pop("ramos")
+    with_rules(base, check(raw), "v2")
+    async with base.session() as s:
+        assert await cases.lines(s) == [{"kind": "CIBER", "label": "Ciber", "active": False}]
+
+
+async def test_an_installation_is_not_examined_on_lines_it_does_not_have():
+    """En la plataforma no están las carpetas de todas las Compañías: se usan las reglas en vigor."""
+    with mock.patch("aip.evals.runner.company_package", side_effect=AssertionError("no hay carpetas")):
+        for package, more in ((COMPANY_A, 0), (COMPANY_B, 3)):
+            found = await classification.run_classification(
+                agent_config(registry.CLASSIFICATION, {}), package=package
+            )
+            assert found["passed"] and found["cases"] == len(classification.dataset()) - more
+            readers = {a: agent_config(a, {}) for a in registry.READERS}
+            read = await reading.run_reading(readers, reading.dataset(), package)
+            assert read["cases"] == len(reading.dataset()) - (5 if more else 0)

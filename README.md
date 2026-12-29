@@ -177,6 +177,15 @@ cambiarían. Después lo aprueba otra persona.
 
 ![Dos reglas propuestas a partir de un manual, cada una con su cita](docs/capturas/reglas-manual.webp)
 
+**Un ramo nuevo también se crea con formularios.** Se dice cómo se reconoce, qué se consulta fuera, qué se pregunta y cómo se calcula la
+prima, sin programar.
+
+![Editor de reglas con un ramo nuevo, Mascotas](docs/capturas/ramo-nuevo.webp)
+
+**Ciber es el primer ramo hecho así.** Sus solicitudes pasan por la misma pantalla que las demás.
+
+![Solicitud de Ciber aprobada, con sus datos, sus consultas y su prima](docs/capturas/ciber.webp)
+
 ### Pedir lo que falta
 
 **Un dato que falta se pide al bróker, no se supone.** La solicitud no dice si la persona fuma: la petición sale sola, con la
@@ -583,7 +592,7 @@ Sigue haciendo falta programar una fuente externa nueva, un proceso con otros pa
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
 | `make eval` | Los 22 casos del Golden Dataset, los 24 de lectura, los 11 de Investigación y los 43 de Clasificación. Una aprobación indebida o un dato inventado lo bloquean |
-| `make gates` | Rompe diez reglas a propósito y exige que cada control lo detecte |
+| `make gates` | Rompe 19 reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |
 | `make e2e` | El recorrido de arriba en un navegador, con capturas en `data/evidence` |

@@ -117,7 +117,7 @@ def _ciber_claim(r: random.Random, **over: Any) -> dict[str, Any]:
             "Un correo fraudulento dio acceso a la agenda de citas. Se cambiaron las claves, se avisó a "
             "los pacientes afectados y un técnico revisó los equipos."
         ),
-        **({"importe": 1900.0} | over),
+        **({"importe": 1400.0} | over),
     )
 
 

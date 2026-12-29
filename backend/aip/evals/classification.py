@@ -15,8 +15,9 @@ from .. import config, registry
 from ..contracts import AgentConfig, DocType
 from ..documents.classify import classify_document
 from ..llm.classify import label_of, propose
+from ..rulebook import Package
 from ..rules.sorting import accepted
-from .runner import MIN_FIELD_ACCURACY, agent_config, company_package
+from .runner import MIN_FIELD_ACCURACY, agent_config, case_package, offered
 
 DATASET = Path(__file__).with_name("classification_dataset.json")
 AT_ONCE = 6  # llamadas simultáneas al proveedor
@@ -28,8 +29,9 @@ def dataset() -> list[dict[str, Any]]:
     return json.loads(DATASET.read_text(encoding="utf-8"))
 
 
-async def run_case(case: dict[str, Any], cfg: AgentConfig) -> dict[str, Any]:
-    ramos = company_package(case["company"]).ramos if "company" in case else ()
+async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package | None = None) -> dict[str, Any]:
+    known = case_package(case, package)
+    ramos = known.ramos if known else ()
     p = await propose(cfg, case["pages"], ramos=ramos)
     got = label_of(p.type, p.kind) if accepted(p, cfg.thresholds["min_confidence"]) else UNSORTED
     expected = case["expected"]["label"]
@@ -57,16 +59,27 @@ def _accuracy(results: list[dict[str, Any]]) -> float:
 
 
 async def run_classification(
-    cfg: AgentConfig, active: AgentConfig | None = None, saved: Sequence[dict[str, Any]] = ()
+    cfg: AgentConfig,
+    active: AgentConfig | None = None,
+    saved: Sequence[dict[str, Any]] = (),
+    package: Package | None = None,
 ) -> dict[str, Any]:
-    """Con `active`, además, no puede acertar menos que ella en ningún tipo."""
-    source = dataset()
+    """Con `active`, además, no puede acertar menos que ella en ningún tipo.
+
+    `package` son las reglas de la instalación. Sin él, cada caso lleva las de su Compañía.
+    """
+    labels = [str(t) for t in DocType]
+
+    def ours(cases: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [c for c in cases if (x := c["expected"]["label"]) in labels or offered(x, package)]
+
+    source, saved = ours(dataset()), ours(saved)
     cases = [*source, *saved]
     limit = asyncio.Semaphore(AT_ONCE)
 
     async def one(case: dict[str, Any], who: AgentConfig) -> dict[str, Any]:
         async with limit:
-            return await run_case(case, who)
+            return await run_case(case, who, package)
 
     results = await asyncio.gather(*(one(c, cfg) for c in cases))
     before = _by_type(await asyncio.gather(*(one(c, active) for c in cases))) if active else {}

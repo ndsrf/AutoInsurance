@@ -64,6 +64,22 @@ aprobación de quien responde de cada parte, que nunca es quien lo ha escrito.
 
 Prueba: `backend/tests/test_lines.py::test_a_line_without_cases_is_not_approved`
 
+#### Scenario: Una instalación sin ese ramo
+
+- **GIVEN** una Compañía que no ofrece Ciber
+- **WHEN** evalúa una versión de la Clasificación o de la lectura
+- **THEN** no cuentan los casos de Ciber, y los demás se examinan con sus reglas en vigor
+
+Prueba: `backend/tests/test_lines.py::test_an_installation_is_not_examined_on_lines_it_does_not_have`
+
+#### Scenario: Describir un ramo que aún no existe
+
+- **GIVEN** una persona que edita las reglas
+- **WHEN** añade un ramo
+- **THEN** la pantalla le ofrece solo los datos y las Consultas que el producto conoce
+
+Prueba: `backend/tests/test_lines.py::test_the_screen_knows_how_to_describe_a_line_that_does_not_exist_yet`
+
 #### Scenario: Dos aprobaciones
 
 - **GIVEN** un ramo nuevo con su evaluación superada
@@ -153,6 +169,14 @@ Prueba: `backend/tests/test_lines.py::test_a_lookup_that_fails_needs_a_person`
 - **THEN** el Expediente termina con la definición con la que empezó
 
 Prueba: `backend/tests/test_lines.py::test_an_open_case_keeps_the_definition_it_started_with`
+
+#### Scenario: El nombre de un ramo retirado
+
+- **GIVEN** un ramo que la Compañía ha retirado
+- **WHEN** se consulta un Expediente suyo
+- **THEN** sigue apareciendo con su nombre
+
+Prueba: `backend/tests/test_lines.py::test_a_line_no_longer_sold_keeps_its_name`
 
 #### Scenario: El ramo ya no existe
 

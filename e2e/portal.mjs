@@ -21,6 +21,8 @@ page.on("pageerror", (e) => failures.push(`${current}: error en la página: ${e.
 
 const main = page.locator("main");
 const simulator = page.getByRole("complementary", { name: "Simulador Demo" });
+// Por su rótulo exacto: «Contesta a» sale delante si hay peticiones, y sus opciones también contienen «de».
+const from = simulator.locator("label", { has: page.getByText("De", { exact: true }) }).locator("select");
 const toast = (text) => page.locator("[aria-live] p", { hasText: text }).last();
 const button = (name) => main.getByRole("button", { name }).first();
 const row = (id) => main.locator("tr", { hasText: id }).first();
@@ -48,7 +50,7 @@ const launch = async (label) => {
   return caseId(label);
 };
 const mail = async (sample, sender) => {
-  if (sender) await simulator.getByLabel("De", { exact: false }).first().selectOption({ label: sender });
+  if (sender) await from.selectOption({ label: sender });
   await simulator.getByLabel("PDF adjunto").selectOption(sample);
   await simulator.getByRole("button", { name: "Enviar correo" }).click();
 };
@@ -108,7 +110,7 @@ await step("Un correo suplantado y un remitente desconocido se rechazan", async 
   await simulator.getByLabel("Suplantado").uncheck();
   await mail("01_property_auto_aprobable.pdf", "Remitente desconocido");
   await toast("no es un bróker registrado").waitFor();
-  await simulator.getByLabel("De", { exact: false }).first().selectOption({ label: "Atlas Correduría" });
+  await from.selectOption({ label: "Atlas Correduría" });
 });
 
 await step("Confianza baja: la suscriptora corrige y aprueba", async () => {
@@ -246,7 +248,15 @@ await step("Un correo sin referencia: se une por el DNI o lo asigna Ana", async 
 
 await step("Varios documentos: el que falta sale del cuestionario, y dos solicitudes las reparte cada área", async () => {
   const add = (name) => simulator.getByLabel("Añadir otro documento").selectOption(name);
-  await mail("19_life_con_cuestionario.pdf"); // el simulador ya le añade su cuestionario y las condiciones
+  // Desde un bróker sin peticiones abiertas: los casos preparados eligen bróker al azar, y si el mismo cliente
+  // espera un dato con ese bróker, el correo va con razón a «Correos sin asignar».
+  const mailbox = await (await page.waitForResponse((r) => r.url().endsWith("/sim/mailbox") && r.ok())).json();
+  const free = ["Atlas Correduría", "Norte Brokers", "Mediación Sur"].find((name) => {
+    const { address } = mailbox.senders.find((s) => s.name === name);
+    return !mailbox.requests.some((r) => r.sender === address);
+  });
+  if (!free) throw new Error("Todos los brókers tienen peticiones abiertas: empieza con make reset");
+  await mail("19_life_con_cuestionario.pdf", free); // el simulador ya le añade su cuestionario y las condiciones
   const id = await caseId("Correo aceptado");
   await openAsResponsible(id);
   const papers = main.getByRole("list", { name: "Documentos del expediente" });

@@ -426,6 +426,8 @@ def claims() -> None:
     ok(decide("elena.finance2", pay))
     wait(c, "PAID")
     check("4 ojos: pagado con dos firmantes", True)
+    r = api("elena.finance2", "GET", "/finance/summary")
+    check("Finanzas ve el tope diario y lo pagado hoy", r.status_code == 200 and r.json()["used"] > 0, r.text)
 
     c = wait(launch("claim_review"), "PENDING_REVIEW")
     ok(decide("laura.claims", c["id"], "REJECT", justification="Daño excluido en la póliza"))

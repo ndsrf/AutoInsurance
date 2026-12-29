@@ -13,7 +13,7 @@ from typing import Any
 from ..llm.client import FIGURE
 from ..llm.mock import ALIASES
 from ..llm.redaction import PATTERNS
-from ..llm.schemas import SPECS, normalize
+from ..llm.schemas import SPECS, FieldSpec, normalize
 from ..reference import EXCLUDED_ACTIVITIES
 from .formats import FORMATS
 
@@ -141,6 +141,7 @@ def anonymize(
     *,
     known: Iterable[str] = (),
     hide: Iterable[str] = (),
+    specs: Iterable[FieldSpec] | None = None,
 ) -> Anonymous:
     """`read` es lo que entendió la plataforma y `correct` lo que confirma la persona.
 
@@ -203,7 +204,7 @@ def anonymize(
 
     masked = [clean(p) for p in pages]
     masked_title = clean(title)
-    specs = {s.name: s for s in SPECS[kind]}
+    specs = {s.name: s for s in (SPECS[kind] if specs is None else specs)}
     values: dict[str, Any] = {}
     for name, value in correct.items():
         if specs[name].type == "text":

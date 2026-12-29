@@ -3,5 +3,7 @@
 # La carpeta actual se monta en solo lectura para poder adjuntar tus PDF.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
+mode=ro
+if [ "${1-} ${2-}" = "reglas exportar" ]; then mode=rw; fi # escribe los ficheros en tu carpeta
 exec docker compose --project-directory "$root" -f "$root/docker-compose.yml" --progress quiet \
-  run --rm --no-deps -T -v "$PWD:/work:ro" -w /work demo python /scripts/cli.py "$@"
+  run --rm --no-deps -T --user "$(id -u):$(id -g)" -v "$PWD:/work:$mode" -w /work demo python /scripts/cli.py "$@"

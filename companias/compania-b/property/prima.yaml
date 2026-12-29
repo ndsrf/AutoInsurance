@@ -1,0 +1,23 @@
+# No tiene en cuenta la zona: esta Compañía no pone precio a la inundación.
+base: suma_asegurada
+pasos:
+  - nombre: Actividad
+    tasa_por_mil: actividad
+    valores: {restaurante: 2.5, hotel: 2, comercio: 1.5, industrial: 3, almacén: 2.8, oficina: 0.8, vivienda: 0.9}
+    si_no_consta: 3
+  - nombre: Siniestralidad previa
+    factor: siniestros_previos
+    por_cada_uno: 0.1
+  - nombre: Cocina
+    factor: tipo_cocina
+    valores: {gas: 1.15, eléctrica: 1}
+  - nombre: Terraza
+    factor: metros_terraza
+    tramos:
+      - {menor_que: 1, vale: 1}
+      - {menor_que: 50, vale: 1.05}
+    resto: 1.1
+    si_no_consta: 1.1
+prima_minima: 300
+recargo_por_cobertura: 0.1
+perfil: {medio_desde: 1.1, alto_desde: 1.3}

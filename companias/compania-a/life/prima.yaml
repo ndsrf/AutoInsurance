@@ -1,0 +1,19 @@
+base: capital
+pasos:
+  - nombre: Mortalidad
+    tasa_por_mil: mortalidad     # la de la tabla actuarial, según edad y tabaco
+    si_no_consta: 5
+    decimales: 4
+  - nombre: Gastos y margen
+    fijo: 1.35
+  - nombre: Índice de masa corporal
+    factor: imc
+    tramos:
+      - {menor_que: 30, vale: 1}
+    resto: 1.25
+  - nombre: Antecedentes médicos
+    factor: con_antecedentes
+    valores: {sí: 1.4, no: 1}
+prima_minima: 60
+recargo_por_cobertura: 0.06
+perfil: {medio_desde: 1.05, alto_desde: 1.5}

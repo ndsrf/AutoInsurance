@@ -49,7 +49,7 @@ from ...security.access import CASEWORK
 from ...security.identity import require
 from ...storage import store_document
 from ...temporal import connect
-from .deps import workflow_update
+from .deps import fields_now, workflow_update
 from .placement import Attachment, broker_reference, candidates, keep, nifs
 from .sorting import Calls, sort
 
@@ -495,8 +495,12 @@ async def _unreferenced(
     if not kind:
         digest = hashlib.sha256(text.encode()).hexdigest()
         _, kind, sorting = await sort([Page(text)], digest, calls)
-    needed = critical(kind) if kind else []
-    complete = bool(recognised) or len(mentioned(kind, needed, [text])) > len(needed) / 2 if kind else False
+    complete = bool(recognised)
+    if kind:
+        async with Session() as s:
+            specs = await fields_now(s, kind)
+        needed = critical(kind, specs)
+        complete = complete or len(mentioned(kind, needed, [text], specs)) > len(needed) / 2
     unknown = None if files else REFERENCE.search(text)
     everything = [text, envelope.text] if files else [text]
 
@@ -727,14 +731,17 @@ PY = {
 }  # fmt: skip
 
 
-def _model(kind: str) -> type[BaseModel]:
+async def _model(kind: str) -> type[BaseModel]:
+    """Con los campos que pide hoy la Compañía. Los suyos son opcionales: si hacen falta, los pide el Expediente."""
+    async with Session() as s:
+        specs = await fields_now(s, kind)
+    shared = {s.name for s in SPECS[kind]}
+    types = {s.name: Literal[s.options] if s.options else PY[s.type] for s in specs}
     fields: dict[str, Any] = {
-        s.name: (PY[s.type], ...) if s.critical else (PY[s.type] | None, None) for s in SPECS[kind]
+        s.name: (types[s.name], ...) if s.critical and s.name in shared else (types[s.name] | None, None)
+        for s in specs
     }
     return create_model(f"{kind.title()}Submission", __config__=ConfigDict(extra="forbid"), **fields)
-
-
-MODELS = {k: _model(k) for k in SPECS}
 
 
 class Submission(BaseModel):
@@ -746,11 +753,11 @@ class Submission(BaseModel):
     broker_reference: str | None = Field(None, max_length=40)
 
 
-def validate_structured(kind: str, data: dict[str, Any]) -> dict[str, Any]:
-    if kind not in MODELS:
+async def validate_structured(kind: str, data: dict[str, Any]) -> dict[str, Any]:
+    if kind not in SPECS:
         raise HTTPException(422, f"Tipo no admitido: {kind}")
     try:
-        return MODELS[kind].model_validate(data).model_dump(mode="json")
+        return (await _model(kind)).model_validate(data).model_dump(mode="json")
     except ValidationError as e:
         errors = [f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()]
         raise HTTPException(422, errors) from e
@@ -759,9 +766,9 @@ def validate_structured(kind: str, data: dict[str, Any]) -> dict[str, Any]:
 @router.get("/schemas/{kind}")
 async def schema(kind: Kind) -> dict[str, Any]:
     """JSON Schema que valida cada tipo de envío estructurado."""
-    if kind not in MODELS:
+    if kind not in SPECS:
         raise HTTPException(404, "Tipo no admitido")
-    return MODELS[kind].model_json_schema()
+    return (await _model(kind)).model_json_schema()
 
 
 @router.post("/submissions", status_code=202)
@@ -773,7 +780,7 @@ async def submissions(
         channel=Channel.API_JSON,
         broker_id=_acting_broker(ident, body.broker_id),
         kind=body.kind,
-        structured=validate_structured(body.kind, body.data),
+        structured=await validate_structured(body.kind, body.data),
         force_qa=body.force_qa,
         sla_seconds=body.sla_seconds,
         key=key,

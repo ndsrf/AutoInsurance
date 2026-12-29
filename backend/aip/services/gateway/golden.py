@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+from collections.abc import Sequence
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ... import config
+from ... import config, rulebook_store
 from ...activities.core import load_agent_config
 from ...contracts import Identity, Role
 from ...db import AuditEvent, Broker, Case, GoldenCase, dump
@@ -21,13 +22,13 @@ from ...evals import classification
 from ...evals.runner import run_case
 from ...llm.classify import LABELS, MAX_PAGE_TEXT, MAX_PAGES
 from ...llm.client import ProviderError
-from ...llm.schemas import SPECS, normalize
+from ...llm.schemas import FieldSpec, read_value
 from ...registry import AGENT_BY_KIND, CLASSIFICATION, INGESTION
 from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
 from .cases import document_of
-from .deps import check_visible, http, require_authority, require_case_authority
+from .deps import check_visible, fields_of, http, require_authority, require_case_authority
 
 router = APIRouter(prefix="/qa", tags=["Golden Dataset"])
 viewer = require(*SCREENS["/qa"])
@@ -88,15 +89,15 @@ class ConfirmedType(RightType):
     seen: str
 
 
-def _correct(kind: str, given: dict[str, str]) -> dict[str, Any]:
-    specs = {s.name: s for s in SPECS[kind] if s.critical}
+def _correct(fields: Sequence[FieldSpec], given: dict[str, str]) -> dict[str, Any]:
+    specs = {s.name: s for s in fields if s.critical}
     if unknown := set(given) - set(specs):
         raise HTTPException(422, f"Campos desconocidos: {', '.join(sorted(unknown))}")
     out = {}
     for name, raw in given.items():
         if not raw.strip():
             continue
-        if (value := normalize(raw, specs[name].type)) is None:
+        if (value := read_value(specs[name], raw)) is None:
             raise HTTPException(422, f"«{specs[name].label}» no es un valor válido")
         out[name] = value
     return out
@@ -151,7 +152,8 @@ async def _build(case_id: str, body: Proposal, s: Db, ident: Identity) -> dict[s
         raise HTTPException(422, "No se ha podido leer ninguna página del documento")
     fields = ((case.data or {}).get("extraction") or {}).get("fields", {})
     read = {k: f["value"] for k, f in fields.items() if f["value"] is not None}
-    correct = _correct(case.kind, body.fields)
+    specs = await fields_of(s, case)
+    correct = _correct(specs, body.fields)
     anon = anonymize(
         case.kind,
         pages,
@@ -160,8 +162,9 @@ async def _build(case_id: str, body: Proposal, s: Db, ident: Identity) -> dict[s
         correct,
         known=await _broker_names(s, case),
         hide=body.hide,
+        specs=specs,
     )
-    labels = {spec.name: spec for spec in SPECS[case.kind]}
+    labels = {spec.name: spec for spec in specs}
     expected = {k: printed(anon.pages, v, labels[k].type) for k, v in anon.values.items()}
     if absent := [labels[k].label for k, v in expected.items() if v is None]:
         raise HTTPException(
@@ -202,7 +205,8 @@ async def preview(case_id: str, body: Proposal, s: Db, ident: Identity = Depends
     out = await _build(case_id, body, s, ident)
     try:
         cfg = await load_agent_config(out["case"]["agent"])
-        result = await run_case(out["case"] | {"id": "nuevo"}, cfg)
+        package = rulebook_store.package_of(await rulebook_store.active(s))
+        result = await run_case(out["case"] | {"id": "nuevo"}, cfg, package)
     except ProviderError as e:
         raise HTTPException(503, str(e)) from e
     return out | {"today": result}

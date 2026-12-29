@@ -9,16 +9,23 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from ... import config, workflow_versions
-from ...contracts import Action, DocumentRef, Identity, ReassignRequest, ReviewAck, ReviewRequest
+from ...contracts import Action, ChangeRules, DocumentRef, Identity, ReassignRequest, ReviewAck, ReviewRequest
 from ...db import AuditEvent, Case, LlmCall, Notification, dump
 from ...documents.reader import InvalidDocument, render_page
-from ...llm.schemas import SPECS
-from ...security.access import CASEWORK, STAFF
+from ...security.access import CASEWORK, STAFF, UW, VIEW
 from ...security.crypto import KeyDestroyed
 from ...security.identity import Role, require
 from ...storage import load_document, load_sealed
 from ..common import Db
-from .deps import case_view, check_visible, http, require_case_authority, visible_kinds, workflow_update
+from .deps import (
+    case_view,
+    check_visible,
+    fields_of,
+    http,
+    require_case_authority,
+    visible_kinds,
+    workflow_update,
+)
 
 router = APIRouter(tags=["Expedientes"])
 staff = require(*STAFF)
@@ -57,8 +64,15 @@ async def get_case(case_id: str, s: Db, ident: Identity = Depends(caseworker)) -
     case = check_visible(await s.get(Case, case_id), ident)
     out = case_view(case, full=True)
     out["field_specs"] = [
-        {"name": f.name, "label": f.label, "type": f.type, "critical": f.critical}
-        for f in SPECS.get(case.kind, [])
+        {
+            "name": f.name,
+            "label": f.label,
+            "type": f.type,
+            "critical": f.critical,
+            "question": f.question,
+            "options": f.options,
+        }
+        for f in await fields_of(s, case)
     ]
     events = await s.scalars(select(AuditEvent).where(AuditEvent.case_id == case_id).order_by(AuditEvent.id))
     out["audit"] = [dump(e, "dedupe_key", "case_id") for e in events]
@@ -155,6 +169,27 @@ async def reassign(
     case = check_visible(await s.get(Case, case_id), ident)
     await require_case_authority(s, ident, case)
     return {"assigned_to": await workflow_update(case, "reassign", body, str)}
+
+
+@router.post("/cases/{case_id}/rules")
+async def change_rules(
+    case_id: str,
+    body: ChangeRules,
+    s: Db,
+    ident: Identity = Depends(require(Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)),
+) -> dict[str, str]:
+    """Pasa un Expediente abierto a las reglas que rigen hoy. Se recalcula y se anulan las firmas dadas.
+
+    Lo hace quien aprueba esas reglas. En Siniestros es Gobierno IA, por su número: sigue sin ver el Expediente."""
+    case = await s.get(Case, case_id)
+    if case is None:
+        raise HTTPException(404, "Expediente inexistente")
+    if Role.GOVERNANCE not in ident.roles:
+        await require_case_authority(s, ident, check_visible(case, ident))
+    elif VIEW[case.kind] == UW:
+        raise HTTPException(403, "Las reglas de este Expediente las cambia suscripción sénior")
+    version = await workflow_update(case, "change_rules", body, str)
+    return {"id": case_id, "rules_version": version}
 
 
 @router.get("/workflows/versions")

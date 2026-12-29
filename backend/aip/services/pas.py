@@ -28,6 +28,7 @@ class NewPolicy(BaseModel):
     effective_from: date
     source_case: str
     product_version: str | None = None
+    rules_version: str | None = None
 
 
 class NewEndorsement(BaseModel):

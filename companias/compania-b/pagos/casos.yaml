@@ -1,0 +1,13 @@
+casos:
+  - id: pago-300
+    titulo: Pago de 300 EUR
+    datos: {importe: 300, semaforo_fraude: verde, aprobado_sin_persona: sí}
+    esperado: {decision: aprobar}
+  - id: pago-400-automatico
+    titulo: 400 EUR que nadie ha visto
+    datos: {importe: 400, semaforo_fraude: verde, aprobado_sin_persona: sí}
+    esperado: {decision: revisar}
+  - id: pago-400-revisado
+    titulo: 400 EUR aprobados por un tramitador
+    datos: {importe: 400, semaforo_fraude: verde, aprobado_sin_persona: no}
+    esperado: {decision: aprobar}

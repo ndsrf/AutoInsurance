@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo
 from .. import config
 from ..contracts import Action, Approval, Role
 
+RULES_ENGINE = "motor-de-reglas"  # quien aprueba un siniestro sin que lo vea nadie
+
 
 class FourEyesViolation(ValueError):
     pass

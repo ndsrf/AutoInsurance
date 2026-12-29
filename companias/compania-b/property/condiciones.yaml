@@ -1,0 +1,4 @@
+automatico_hasta: 500000
+dos_firmas_por_encima_de: 5000000
+coberturas: [Incendio, Agua, Robo]
+franquicia: 300

@@ -1,0 +1,9 @@
+casos:
+  - id: un-euro-menos
+    titulo: Cobro de un euro menos
+    datos: {importe_esperado: 3200, importe_recibido: 3199}
+    esperado: {decision: aprobar}
+  - id: faltan-150
+    titulo: Faltan 150 EUR
+    datos: {importe_esperado: 3200, importe_recibido: 3050}
+    esperado: {decision: revisar}

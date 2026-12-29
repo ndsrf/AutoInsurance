@@ -1,0 +1,11 @@
+- id: recien-contratada
+  si:
+    - dias_desde_efecto < 15
+  entonces: siu
+  motivo: "Siniestro a los {dias_desde_efecto} días de contratar"
+
+- id: robo-siempre-se-mira
+  si:
+    - cobertura contiene [robo]
+  entonces: revisar
+  motivo: Todo robo lo ve un tramitador

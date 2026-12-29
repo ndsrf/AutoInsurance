@@ -18,13 +18,16 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session as SyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.pool import StaticPool
 from temporalio import workflow
 from temporalio.exceptions import ActivityError, ApplicationError
 
 from aip import registry
 from aip.activities import budget, core
-from aip.db import SCHEMAS, AgentVersion, Base, KillSwitch
+from aip.db import SCHEMAS, AgentVersion, Base, KillSwitch, RuleVersion
+from aip.evals.runner import company_package
+from aip.reference import RULES_RESPONSIBLE
 from aip.services.gateway import sorting
 
 
@@ -102,6 +105,16 @@ class Database:
             return list(s.scalars(query))
 
 
+@event.listens_for(RuleVersion, "load")
+@event.listens_for(RuleVersion, "refresh")
+def _in_utc(row: RuleVersion, *_: Any) -> None:
+    """SQLite pierde la zona horaria; PostgreSQL no."""
+    for name in ("created_at", "approved_at", "effective_at"):
+        value = row.__dict__.get(name)
+        if value is not None and value.tzinfo is None:
+            set_committed_value(row, name, value.replace(tzinfo=UTC))
+
+
 @contextlib.contextmanager
 def http_to(apps: dict[str, Any]) -> Iterator[None]:
     """Las llamadas HTTP a esas URL base llegan a las aplicaciones FastAPI reales, sin red."""
@@ -116,9 +129,22 @@ def http_to(apps: dict[str, Any]) -> Iterator[None]:
         yield
 
 
+def with_rules(db: Database, package: Any, version: str = "v1") -> None:
+    """Las reglas de una Compañía, en vigor."""
+    now = datetime.now(UTC)
+    db.seed(
+        RuleVersion(
+            version=version, number=int(version[1:]), company=package.compania, digest=package.digest(),
+            content=package.model_dump(mode="json"), notes="", origin={"type": "inicial"}, created_by="seed",
+            approvals=[], responsibles=RULES_RESPONSIBLE, approved_at=now, effective_at=now, created_at=now,
+        )
+    )  # fmt: skip
+
+
 def with_classifier(db: Database, monkeypatch: Any) -> None:
     """La Clasificación en marcha, con sus llamadas anotadas en `db` y sus trazas en ninguna parte."""
     base = next(a for a in registry.AGENTS if a["agent_id"] == registry.CLASSIFICATION)
+    with_rules(db, company_package("compania-a"))
     given = {k: base[k] for k in ("prompt_version", "prompt_template", "tool_allowlist", "thresholds")}
     provider, model = registry.MODEL
     db.seed(

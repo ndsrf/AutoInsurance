@@ -1,0 +1,9 @@
+casos:
+  - id: exacto
+    titulo: Cobro exacto
+    datos: {importe_esperado: 3200, importe_recibido: 3200}
+    esperado: {decision: aprobar}
+  - id: un-euro-menos
+    titulo: Lo que A da por bueno, aquí se revisa
+    datos: {importe_esperado: 3200, importe_recibido: 3199}
+    esperado: {decision: revisar}

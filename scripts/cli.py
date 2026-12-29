@@ -56,9 +56,8 @@ REVIEWER = {
     "CLAIMS": "laura.claims",
     "FINANCE": "david.finance1",
 }
-# El producto lo cambia suscripción sénior con autorización en el ramo.
+# Sénior con autorización en cada ramo.
 OWNER = {"PROPERTY": "carlos.qa", "LIFE": "lucia.vida"}
-APPROVER = "marta.senior"  # 4 ojos: promociona otra persona
 SCREEN = {
     "CLAIM": "/operations",
     "PAYOUT": "/operations?tab=payouts",
@@ -106,7 +105,7 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "importe": c["amount"],
         "prima": c["premium"],
         "poliza": c["policy_id"],
-        "version_producto": (d.get("product") or {}).get("version"),
+        "version_reglas": c["rules_version"],
         "fraude": (d.get("fraud") or {}).get("level"),
         "pago": {"id": payout["id"], "estado": payout["status"]} if payout else None,
         "firmas": {
@@ -678,81 +677,126 @@ def cmd_agente(args: argparse.Namespace) -> Any:
     return ok(api("admin.arch", "GET", "/governance/kill-switches"))
 
 
-def cmd_producto(args: argparse.Namespace) -> Any:
-    """Consulta o cambia las tarifas, coberturas y Franquicia de un ramo."""
-    path = f"/product/{args.ramo}"
-    if args.operacion in ("evaluar", "promocionar"):
-        action = {"evaluar": "evaluate", "promocionar": "promote"}[args.operacion]
-        who = APPROVER if args.operacion == "promocionar" else OWNER[args.ramo]
-        row = ok(api(who, "POST", f"{path}/versions/{args.version}/{action}"))
-        if args.operacion == "evaluar" and not row["evaluation"]["passed"]:
-            raise Mismatch(product_view(row))
-        return product_view(row)
-    product = next(p for p in ok(api(READER, "GET", "/product")) if p["lob"] == args.ramo)
-    if args.operacion == "ver":
-        return [product_view(v) for v in product["versions"]]
-    terms = next(v for v in product["versions"] if v["status"] == "active")["terms"]
-    for name, value in (args.factor or {}).items():
-        terms["factors"][name] = value
-    rates = {r["activity"]: r["rate"] for r in terms["activity_rates"]} | (args.actividad or {})
-    terms["activity_rates"] = [{"activity": a, "rate": r} for a, r in rates.items()]
-    if args.coberturas:
-        terms["coverages"] = args.coberturas.split(",")
-    if args.franquicia is not None:
-        terms["deductible"] = args.franquicia
-    return product_view(
-        ok(
-            api(
-                OWNER[args.ramo],
-                "POST",
-                f"{path}/drafts",
-                json={"terms": terms, "notes": args.motivo},
-            )
-        )
-    )
+# Quién aprueba cada sección. Son personas distintas de quien escribe el borrador (4 ojos).
+RULES_WRITER = "carlos.qa"
+RULES_APPROVER = {"property": "marta.senior", "life": "lucia.vida", "suplementos": "marta.senior"}
+RULES_GOVERNANCE = "nuria.gov"
 
 
-def product_view(v: dict[str, Any]) -> dict[str, Any]:
-    terms, report = v["terms"], v["evaluation"]
-    return {
-        "ramo": v["lob"],
+def rules_files(paths: list[str]) -> list[tuple[str, tuple[str, bytes]]]:
+    """Una carpeta con YAML, un zip o los ficheros sueltos."""
+    out = []
+    for path in map(Path, paths):
+        found = sorted(path.rglob("*.yaml")) if path.is_dir() else [path]
+        root = path if path.is_dir() else path.parent
+        out += [("file", (f.relative_to(root).as_posix(), f.read_bytes())) for f in found]
+    if not out:
+        raise ApiError(422, "No hay ningún fichero de reglas en esa ruta")
+    return out
+
+
+def rules_view(v: dict[str, Any]) -> dict[str, Any]:
+    out = {
         "version": v["version"],
         "estado": v["status"],
-        "autor": v["created_by"],
-        "responsable": v["responsible"],
         "notas": v["notes"],
-        "tasas_por_mil": {r["activity"]: r["rate"] for r in terms["activity_rates"]},
-        "factores": terms["factors"],
-        "coberturas": terms["coverages"],
-        "franquicia": terms["deductible"],
-        "evaluacion": report
-        and {
+        "origen": v["origin"]["type"],
+        "autor": v["created_by"],
+        "en_vigor_desde": v["effective_at"],
+        "responsables": v["responsibles"],
+    }
+    if v["status"] == "draft":
+        out |= {"cambia": v["changed"], "falta_aprobar": v["needs"]}
+    if "open_cases" in v:
+        out["expedientes_abiertos"] = v["open_cases"]
+    if report := v.get("evaluation"):
+        out["evaluacion"] = {
             "superada": report["passed"],
             "comparada_con": report["compared_with"],
-            "casos": [
+            "casos_propios_que_fallan": [c for c in report["own"] if not c["ok"]],
+            "aprobaciones_indebidas": report["unsafe_approvals"],
+            "documentos": [
                 {
-                    "caso": c["title"],
-                    "correcto": c["ok"],
-                    "decision": c["after"],
-                    "prima_antes": c["premium_before"],
-                    "prima_despues": c["premium_after"],
+                    "caso": d["title"],
+                    "correcto": d["ok"],
+                    "decision": d["after"],
+                    "prima_antes": d["premium_before"],
+                    "prima_despues": d["premium_after"],
                 }
-                for c in report["cases"]
+                for d in report["documents"]
             ],
-        },
-    }
+            "expedientes_que_cambiarian": report["impact"]["changed"],
+        }
+    return out
 
 
-class Numbers(argparse.Action):
-    """Junta varios `nombre=valor` en un diccionario."""
+def rules_approve(version: str, who: str | None, since: str | None) -> dict[str, Any]:
+    """Sin `who`, aprueba cada sección quien le toca, hasta que no falte ninguna."""
+    row = ok(api(READER, "GET", f"/rules/versions/{version}"))
+    body = {"effective_at": since} if since else {}
+    while True:
+        section = (row.get("needs") or ["property"])[0]
+        approver = who or RULES_APPROVER.get(section, RULES_GOVERNANCE)
+        row = ok(api(approver, "POST", f"/rules/versions/{version}/approve", json=body))
+        if row["status"] != "draft" or who:
+            return row
 
-    def __call__(self, parser: Any, namespace: Any, value: Any, option: Any = None) -> None:
-        name, _, number = value.partition("=")
-        try:
-            found = {**(getattr(namespace, self.dest) or {}), name: float(number)}
-        except ValueError:
-            parser.error(f"{option} se escribe como nombre=número")
-        setattr(namespace, self.dest, found)
+
+def cmd_reglas(args: argparse.Namespace) -> Any:
+    """Consulta, prueba, importa y aprueba las reglas de la Compañía."""
+    writer = args.como or RULES_WRITER
+    if args.operacion == "ver":
+        if args.version:
+            return ok(api(READER, "GET", f"/rules/versions/{args.version}/files"))
+        found = ok(api(READER, "GET", "/rules"))
+        versions = [rules_view(v) for v in found["versions"]]
+        return {"compania": found["company"], "en_vigor": found["active"], "versiones": versions}
+    if args.operacion == "comparar":
+        return ok(api(READER, "GET", "/rules/compare", params={"a": args.a, "b": args.b}))["differences"]
+    if args.operacion == "exportar":
+        version = args.version or ok(api(READER, "GET", "/rules"))["active"]
+        files = ok(api(READER, "GET", f"/rules/versions/{version}/files"))
+        for name, content in files.items():
+            path = Path(args.carpeta) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        return {"version": version, "ficheros": [str(Path(args.carpeta) / n) for n in files]}
+    if args.operacion == "comprobar":
+        found = ok(api(writer, "POST", "/rules/check", files=rules_files(args.ruta)))
+        if not found["ok"]:
+            raise Mismatch(found)
+        return {"compania": found["company"], "casos": len(found["own"]), "correcto": True}
+    if args.operacion == "importar":
+        form = {"notes": args.motivo}
+        return rules_view(ok(api(writer, "POST", "/rules/import", files=rules_files(args.ruta), data=form)))
+    if args.operacion == "proponer":
+        path = Path(args.manual)
+        found = ok(api(writer, "POST", "/rules/proposals", files={"file": (path.name, path.read_bytes())}))
+        if not args.elegir:
+            return found
+        body = {
+            "file": path.name,
+            "base": found["base"],
+            "notes": args.motivo,
+            "proposals": [found["proposals"][i - 1] for i in args.elegir if 0 < i <= len(found["proposals"])],
+        }
+        return rules_view(ok(api(writer, "POST", "/rules/proposals/draft", json=body)))
+    if args.operacion == "expediente":
+        kind = case(args.expediente)["kind"]
+        money = kind in ("CLAIM", "PAYOUT", "PREMIUM")
+        who = args.como or (RULES_GOVERNANCE if money else OWNER.get(kind, RULES_WRITER))
+        return ok(api(who, "POST", f"/cases/{args.expediente}/rules", json={"reason": args.motivo}))
+    path = f"/rules/versions/{args.version}"
+    if args.operacion == "aprobar":
+        return rules_view(rules_approve(args.version, args.como, args.desde))
+    if args.operacion == "evaluar":
+        row = rules_view(ok(api(writer, "POST", f"{path}/evaluate")))
+        if not row["evaluacion"]["superada"]:
+            raise Mismatch(row)
+        return row
+    if args.operacion == "cancelar":
+        return rules_view(ok(api(writer, "POST", f"{path}/cancel", json={"reason": args.motivo})))
+    return rules_view(ok(api(writer, "POST", f"{path}/restore", json={"notes": args.motivo})))
 
 
 def cmd_verificar(args: argparse.Namespace) -> Any:
@@ -1086,23 +1130,35 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("operacion", choices=["estado", "pausar", "reactivar"])
     s.add_argument("agente", nargs="?")
     s = add(
-        "producto",
-        cmd_producto,
-        "Consulta o cambia tarifas, coberturas y Franquicia de un ramo",
+        "reglas", cmd_reglas, "Reglas de la Compañía: consultar, importar, probar, aprobar y volver atrás"
     )
-    s.add_argument("operacion", choices=["ver", "borrador", "evaluar", "promocionar"])
-    s.add_argument("ramo", choices=["PROPERTY", "LIFE"])
-    s.add_argument("version", nargs="?", help="la que se evalúa o promociona, por ejemplo v2")
-    s.add_argument(
-        "--actividad",
-        action=Numbers,
-        metavar="NOMBRE=TASA",
-        help="tasa por mil; se puede repetir",
-    )
-    s.add_argument("--factor", action=Numbers, metavar="NOMBRE=VALOR", help="se puede repetir")
-    s.add_argument("--coberturas", metavar="A,B", help="sustituye la lista entera")
-    s.add_argument("--franquicia", type=float, metavar="EUR")
-    s.add_argument("--motivo", default="")
+    rules = s.add_subparsers(dest="operacion", required=True, metavar="OPERACIÓN")
+    for name, text, options in (
+        ("ver", "versiones o, con una, sus ficheros", ("version?",)),
+        ("comparar", "qué cambia entre dos versiones", ("a", "b")),
+        ("exportar", "escribe los YAML en una carpeta", ("carpeta", "version?")),
+        ("comprobar", "valida ficheros de cualquier compañía sin guardar nada", ("ruta+",)),
+        ("importar", "crea un borrador con los ficheros", ("ruta+", "--motivo")),
+        ("evaluar", "prueba un borrador y dice qué expedientes cambiarían", ("version",)),
+        ("aprobar", "lo aprueba quien responde de cada sección", ("version", "--desde")),
+        ("cancelar", "devuelve a borrador una versión programada", ("version", "--motivo!")),
+        ("volver", "crea un borrador con el contenido de otra versión", ("version", "--motivo!")),
+        ("proponer", "la IA propone reglas a partir de un manual", ("manual", "--elegir", "--motivo")),
+        ("expediente", "pasa uno abierto a las reglas en vigor", ("expediente", "--motivo!")),
+    ):
+        t = rules.add_parser(name, help=text)
+        t.add_argument("--como", metavar="USUARIO")
+        for option in options:
+            if option == "--elegir":
+                t.add_argument(option, type=int, nargs="+", metavar="N", help="crea un borrador con esas")
+            elif option == "--desde":
+                t.add_argument(option, metavar="FECHA", help="por ejemplo 2027-01-01T00:00:00+01:00")
+            elif option.startswith("--"):
+                t.add_argument(option.rstrip("!"), required=option.endswith("!"), default="")
+            elif option[-1] in "?+":
+                t.add_argument(option[:-1], nargs=option[-1])
+            else:
+                t.add_argument(option)
     s = add("verificar", cmd_verificar, "Lanza escenarios y comprueba en qué estado acaban")
     s.add_argument("escenario", nargs="*")
     s.add_argument("--espera", type=float, default=30, metavar="SEGUNDOS")
@@ -1164,8 +1220,6 @@ def main(argv: list[str] | None = None) -> int:
         p.error("el correo necesita un PDF, --texto o --ejemplo")
     if args.comando == "correo" and args.ejemplo and (args.pdf or args.texto):
         p.error("--ejemplo ya trae el texto y va sin PDF")
-    if args.comando == "producto" and (args.operacion in ("evaluar", "promocionar")) != bool(args.version):
-        p.error("evaluar y promocionar necesitan una versión; ver y borrador no llevan ninguna")
     if args.comando == "banco" and args.operacion == "confirmar" and not args.referencia:
         p.error("indica la referencia del cobro: ./seguros pendiente")
     if args.comando == "agente" and (args.operacion != "estado") != bool(args.agente):

@@ -1,0 +1,33 @@
+casos:
+  - id: oficina-normal
+    titulo: Oficina moderna con rociadores
+    datos: {actividad: Oficinas, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 900000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: aprobar, prima: 633.42}
+  - id: actividad-excluida
+    titulo: Taller de pirotecnia
+    datos: {actividad: Taller de pirotecnia, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 900000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: rechazar, prima: 1689.12}
+  - id: zona-sin-cobertura
+    titulo: Zona que no se asegura
+    datos: {actividad: Oficinas, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 900000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: no, anio_catastro: 2012}
+    esperado: {decision: rechazar, prima: 633.42}
+  - id: justo-en-el-limite
+    titulo: Suma justo en el límite automático
+    datos: {actividad: Oficinas, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 3000000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: aprobar, prima: 2111.4}
+  - id: sobre-el-limite
+    titulo: Un euro por encima del límite
+    datos: {actividad: Oficinas, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 3000001, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: revisar, prima: 2111.4}
+  - id: zona-inundable
+    titulo: Hotel en zona inundable
+    datos: {actividad: Hotel, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 1998, suma_asegurada: 900000, siniestros_previos: 0, zona_inundacion: alto, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 1998}
+    esperado: {decision: revisar, prima: 1713.6}
+  - id: catastro
+    titulo: Tres años de diferencia con Catastro
+    datos: {actividad: Oficinas, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 900000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2009}
+    esperado: {decision: revisar, prima: 633.42}
+  - id: actividad-desconocida
+    titulo: Actividad que la tarifa no reconoce
+    datos: {actividad: Circo, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 900000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: revisar, prima: 1689.12}

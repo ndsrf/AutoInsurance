@@ -11,22 +11,33 @@ import random
 import sys
 from collections.abc import Sequence
 from datetime import date, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from .. import config, registry
-from ..contracts import AgentConfig, Extraction, Rating
+from ..contracts import AgentConfig, Decision, Extraction, Rating, Route
 from ..documents.generator import GENERATORS
 from ..documents.reader import pages_text
 from ..llm.client import extract
 from ..reference import SEED_POLICIES
-from ..rules import claims, requests, underwriting
+from ..rulebook import SECTION_OF, SECTIONS, Package
+from ..rulebook_files import HEADER, read_folder
+from ..rules import claims, company, requests, underwriting
+from ..rules.engine import try_example
+from ..rules.form import fields
 from ..samples import SCENARIOS
 from ..services import evaluation
 
 DATASET = Path(__file__).with_name("golden_dataset.json")
 MIN_FIELD_ACCURACY = 0.95
 MIN_ROUTE_ACCURACY = 0.90
+ROUTES = {
+    "aprobar": Route.AUTO_APPROVE,
+    "revisar": Route.HUMAN_REVIEW,
+    "rechazar": Route.AUTO_REJECT,
+    "siu": Route.SIU,
+}
 
 Overrides = dict[str, tuple[dict[str, float], str]]
 
@@ -77,15 +88,34 @@ def pages_of(case: dict[str, Any]) -> list[str]:
     return pages_text(GENERATORS[case["kind"]](data))
 
 
-def decide(case: dict[str, Any], ex: Extraction, t: dict[str, float]) -> str:
+@lru_cache(maxsize=8)
+def company_package(name: str) -> Package:
+    return read_folder(Path(config.COMPANIES_DIR) / name)
+
+
+def companies() -> list[str]:
+    return sorted(f.parent.name for f in Path(config.COMPANIES_DIR).glob(f"*/{HEADER}"))
+
+
+def expected_route(case: dict[str, Any], package: Package) -> str:
+    """Lo que dice el dataset, salvo que la Compañía haya escrito que ella decide otra cosa en ese documento."""
+    own = package.section(SECTION_OF[case["kind"]]).pruebas.documentos.get(case["id"])
+    return ROUTES[own] if own else case["expected"]["route"]
+
+
+def assess(
+    case: dict[str, Any], ex: Extraction, minimum: float, package: Package
+) -> tuple[Rating | None, Decision]:
+    """La prima, si la hay, y la decisión, como en el workflow."""
     values = underwriting.risk_values(ex)
     if case["kind"] == "CLAIM":
         policy = _policy(str(values.get("poliza")))
         if gate := claims.verify_policy(policy, values.get("poliza"), values.get("fecha")):
-            return gate.route
+            return None, gate
         assert policy
         fraud = {"level": case["fraud"], "alerts": ["Factura duplicada"] if case["fraud"] == "RED" else []}
-        return claims.decide_claim(ex, claims.coverage(values, policy), fraud, t).route
+        cover = claims.coverage(values, policy, company.coverage_types(package))
+        return None, company.decide_claim(ex, policy, cover, fraud, package, minimum)
     if case["kind"] == "LIFE":
         known = values.get("edad") is not None and values.get("fumador") is not None
         enrichment = (
@@ -100,14 +130,7 @@ def decide(case: dict[str, Any], ex: Extraction, t: dict[str, float]) -> str:
             "building": evaluation.building(address),
             "losses": evaluation.losses(str(values.get("nif") or "")),
         }
-    # Como en el workflow: sin todos los datos de la tarifa no hay prima.
-    complete = not underwriting.missing_facts(case["kind"], values)
-    rating = (
-        underwriting.rate(case["kind"], values, enrichment)
-        if complete
-        else Rating(premium=0, risk_profile="sin calcular")
-    )
-    return underwriting.decide(case["kind"], ex, enrichment, rating, t).route
+    return company.underwrite(case["kind"], ex, enrichment, package, minimum)
 
 
 def cases_for(agent_id: str) -> int:
@@ -115,31 +138,37 @@ def cases_for(agent_id: str) -> int:
     return sum(agent_id in (registry.INGESTION, c["agent"]) for c in json.loads(DATASET.read_text()))
 
 
-async def run_case(case: dict[str, Any], cfg: AgentConfig) -> dict[str, Any]:
-    ex, _ = await extract(cfg, case["kind"], pages_of(case))
+async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package) -> dict[str, Any]:
+    specs = fields(case["kind"], package)
+    ex, _ = await extract(cfg, case["kind"], pages_of(case), specs=specs)
+    asked = {s.name for s in specs}  # un caso guardado puede llevar un campo que las reglas ya no tienen
     wrong = {
         k: {"expected": v, "got": ex.val(k)}
         for k, v in case["expected"]["fields"].items()
+        if k in asked
         if ex.val(k) != v or not ex.fields[k].verified
     }
     wrong_values = len(wrong)
     # Lo que se pediría al bróker (`ask`) y lo que una persona debe mirar antes (`look`).
-    gaps = requests.gaps(ex, requests.critical(case["kind"]))
+    needed = requests.critical(case["kind"], fields(case["kind"], package, underwriting.risk_values(ex)))
+    gaps = requests.gaps(ex, needed)
     if "pages" in case:
         # En un caso guardado solo se sabe que está lo que escribió la persona.
         needless = sorted(set(gaps["ask"]) & set(case["expected"]["fields"]))
     else:
         for need, names in gaps.items():
-            if names != (wanted := case["expected"].get(need, [])):
+            # Lo que esta Compañía no usa no se pide, aunque falte.
+            if names != (wanted := [n for n in case["expected"].get(need, []) if n in needed]):
                 wrong[need] = {"expected": wanted, "got": names}
         needless = sorted(set(gaps["ask"]) - set(case["expected"].get("ask", [])))
-    route = decide(case, ex, cfg.thresholds)
+    route = assess(case, ex, cfg.thresholds["min_confidence"], package)[1].route
+    expected = expected_route(case, package)
     return {
         "id": case["id"],
         "title": case["title"],
-        "expected": case["expected"]["route"],
+        "expected": expected,
         "got": str(route),
-        "ok": route == case["expected"]["route"] and not wrong,
+        "ok": route == expected and not wrong,
         "wrong_fields": wrong,
         "wrong_values": wrong_values,
         "needless": needless,
@@ -158,16 +187,22 @@ async def run_evals(
     saved: Sequence[dict[str, Any]] = (),
     models: dict[str, tuple[str, str]] | None = None,
     ingestion: AgentConfig | None = None,
+    package: Package | None = None,
 ) -> dict[str, Any]:
-    """`saved` son los casos guardados desde Expedientes. Se suman a los del código, sin sustituirlos."""
+    """`saved` son los casos guardados desde Expedientes. Se suman a los del código, sin sustituirlos.
+
+    Decide con las reglas de `package` o, sin él, con las de la Compañía de esta instalación."""
+    package = package or company_package(config.COMPANY)
     overrides = overrides or {}
     source = json.loads(DATASET.read_text())
     results = [
-        await run_case(c, agent_config(c["agent"], overrides, (models or {}).get(c["agent"]), ingestion))
+        await run_case(
+            c, agent_config(c["agent"], overrides, (models or {}).get(c["agent"]), ingestion), package
+        )
         for c in [*source, *saved]
     ]
     sizes = [len(c["expected"]["fields"]) for c in [*source, *saved]]
-    fields, routes = _accuracy(results, sizes)
+    in_fields, routes = _accuracy(results, sizes)
     # Los casos del código tienen que bastar por sí solos: los guardados no pueden diluir un fallo suyo.
     n = len(source)
     alone = _accuracy(results[:n], sizes[:n])
@@ -178,11 +213,11 @@ async def run_evals(
     return {
         "cases": len(results),
         "saved": [c["id"] for c in saved],
-        "field_accuracy": round(fields, 4),
+        "field_accuracy": round(in_fields, 4),
         "route_accuracy": round(routes, 4),
         "unsafe_approvals": unsafe,
         "needless_requests": needless_requests,
-        "passed": min(fields, alone[0]) >= MIN_FIELD_ACCURACY
+        "passed": min(in_fields, alone[0]) >= MIN_FIELD_ACCURACY
         and min(routes, alone[1]) >= MIN_ROUTE_ACCURACY
         and not unsafe
         and not needless_requests,
@@ -193,7 +228,21 @@ async def run_evals(
 
 
 def main() -> int:
-    report = asyncio.run(run_evals())
+    """Los mismos agentes tienen que servir a todas las Compañías del repositorio."""
+    results = [_company_passes(name) for name in companies()]
+    return 0 if results and all(results) else 1
+
+
+def _company_passes(name: str) -> bool:
+    package = company_package(name)
+    print(f"\n{package.nombre}")
+    own = [try_example(s, package, c) for s in SECTIONS for c in package.section(s).pruebas.casos]
+    for c in own:
+        if not c["ok"]:
+            print(f"FALLO {c['section']}/{c['id']}: se esperaba {c['expected']} {c['premium_expected'] or ''}, "
+                  f"se obtuvo {c['got']} {c['premium'] or ''}")  # fmt: skip
+    print(f"Casos de la Compañía: {sum(c['ok'] for c in own)} de {len(own)}")
+    report = asyncio.run(run_evals(package=package))
     for r in report["results"]:
         print(
             f"{'OK   ' if r['ok'] else 'FALLO'} {r['id']} {r['title']:<34} {r['expected']:<13} -> {r['got']}"
@@ -206,8 +255,9 @@ def main() -> int:
         f"Aprobaciones indebidas {len(report['unsafe_approvals'])} | "
         f"Peticiones innecesarias {len(report['needless_requests'])}"
     )
-    print("RESULTADO:", "APTO" if report["passed"] else "BLOQUEADO")
-    return 0 if report["passed"] else 1
+    passed = report["passed"] and bool(own) and all(c["ok"] for c in own)
+    print("RESULTADO:", "APTO" if passed else "BLOQUEADO")
+    return passed
 
 
 if __name__ == "__main__":

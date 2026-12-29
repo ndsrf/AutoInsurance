@@ -10,7 +10,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import Client
 
-from ... import config, registry
+from ... import config, registry, rulebook_store
 from ...activities.core import config_of, load_agent_config
 from ...alerting import CHAIN_CHECK
 from ...contracts import AgentConfig, Identity, Role
@@ -20,6 +20,7 @@ from ...evals.classification import run_classification
 from ...evals.research import run_research
 from ...evals.runner import cases_for, run_evals
 from ...llm.client import ProviderError
+from ...rulebook import Package
 from ...rules.authority import AREAS
 from ...security.access import STAFF
 from ...security.codec import EncryptionCodec
@@ -36,6 +37,7 @@ admin = require(Role.GOVERNANCE)
 STOPPERS = {
     "property-uw-agent": Role.SENIOR_UNDERWRITER,
     registry.RESEARCH: Role.SENIOR_UNDERWRITER,
+    registry.RULES_WRITER: Role.SENIOR_UNDERWRITER,
     "life-uw-agent": Role.SENIOR_UNDERWRITER,
     "endorsement-agent": Role.SENIOR_UNDERWRITER,
     "claims-agent": Role.CLAIMS,
@@ -133,7 +135,7 @@ async def agents(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]:
                 "step": step_of(sw.agent_id),
                 "label": sw.label,
                 "kill_switch": dump(sw),
-                "versions": [dump(v) for v in mine],
+                "versions": [_version_view(v) for v in mine],
                 "usage": {
                     "calls": st.calls if st else 0,
                     "tokens": tin + tout,
@@ -148,6 +150,13 @@ async def agents(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]:
 @router.get("/runtime")
 async def runtime(_: Identity = Depends(admin)) -> dict[str, Any]:
     return {"mock_llm": config.MOCK_LLM}
+
+
+def _version_view(row: AgentVersion) -> dict[str, Any]:
+    """Sin los umbrales que fijan las reglas de la Compañía: cambiarlos aquí no tendría efecto."""
+    out, theirs = dump(row), registry.GOVERNED_BY_RULES.get(row.agent_id, set())
+    out["thresholds"] = {k: v for k, v in row.thresholds.items() if k not in theirs}
+    return out
 
 
 class Draft(BaseModel):
@@ -179,8 +188,11 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
     active = next((r for r in rows if r.status == "active"), None)
     if active is None:
         raise HTTPException(404, "Agente desconocido")
-    if set(body.thresholds) != set(active.thresholds):
-        raise HTTPException(422, "Los umbrales deben ser los mismos que en la versión activa")
+    theirs = registry.GOVERNED_BY_RULES.get(agent_id, set())
+    if set(body.thresholds) != set(active.thresholds) - theirs:
+        raise HTTPException(
+            422, "Los umbrales deben ser los de la versión activa. Los límites de la Compañía van en «Reglas»"
+        )
     if any(v < 0 for v in body.thresholds.values()) or not body.prompt_template.strip():
         raise HTTPException(422, "Umbral negativo o prompt vacío")
     n = rows[0].number + 1
@@ -200,7 +212,7 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
         prompt_version=f"borrador-{n}" if changed else active.prompt_version,
         prompt_template=body.prompt_template,
         tool_allowlist=active.tool_allowlist,
-        thresholds=body.thresholds,
+        thresholds=body.thresholds | {k: v for k, v in active.thresholds.items() if k in theirs},
         notes=body.notes,
         created_by=ident.sub,
     )
@@ -208,7 +220,7 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
     await _audit(s, ident, "CONFIG_DRAFT", {"agent": agent_id, "version": draft.version})
     await s.commit()
     await s.refresh(draft)
-    return dump(draft)
+    return _version_view(draft)
 
 
 async def _active_readers(agent_id: str) -> dict[str, AgentConfig]:
@@ -229,7 +241,9 @@ def _with_draft(active: dict[str, AgentConfig], draft: AgentConfig) -> dict[str,
     return {a: draft.model_copy(update={"ingestion": c.ingestion}) for a, c in active.items()}
 
 
-async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]]) -> dict[str, Any]:
+async def _evaluate(
+    draft: AgentConfig, saved: list[dict[str, Any]], package: Package | None
+) -> dict[str, Any]:
     """Primero, si decide bien; después, si lee al menos tan bien como la versión activa."""
     if draft.agent_id == registry.RESEARCH:
         return await run_research(draft)
@@ -244,6 +258,7 @@ async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]]) -> dict[str
         saved,
         {a: (c.provider, c.model) for a, c in candidate.items()},
         next(iter(candidate.values())).ingestion,
+        package,
     )
     if active:
         cases = reading.dataset(draft.agent_id)
@@ -261,7 +276,13 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
     """Puerta de calidad: los dos Golden Datasets con los umbrales, el prompt y el modelo del borrador."""
     row = await _version(s, agent_id, version)
     try:
-        report = await _evaluate(config_of(row), await saved_cases(s, agent_id))
+        package, rules = None, None
+        if agent_id in (registry.INGESTION, *registry.READERS):
+            rules = await rulebook_store.active(s)
+            package = rulebook_store.package_of(rules)
+        report = await _evaluate(config_of(row), await saved_cases(s, agent_id), package)
+        if rules:
+            report["evaluated_with"]["las reglas"] = rules.version
     except ProviderError as e:
         raise HTTPException(503, f"No se ha podido evaluar: {e}") from e
     row.evaluation = report
@@ -269,15 +290,17 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
         s, ident, "CONFIG_EVALUATED", {"agent": agent_id, "version": version, "passed": report["passed"]}
     )
     await s.commit()
-    return dump(row)
+    return _version_view(row)
 
 
-async def _stale_blocker(agent_id: str, report: dict[str, Any]) -> str | None:
+async def _stale_blocker(s: AsyncSession, agent_id: str, report: dict[str, Any]) -> str | None:
     """La evaluación solo vale para las versiones con las que se hizo: el otro paso pudo cambiar."""
     if agent_id == registry.CLASSIFICATION:
         now = {agent_id: (await load_agent_config(agent_id)).version}
     else:
         now = _versions(await _active_readers(agent_id))
+        if now:
+            now["las reglas"] = (await rulebook_store.active(s)).version
     then = report.get("evaluated_with") or {}
     if changed := sorted(a for a, v in now.items() if then.get(a) != v):
         return f"Ha cambiado la versión activa de {', '.join(changed)} después de evaluar: evalúala de nuevo"
@@ -294,7 +317,7 @@ async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, w
         raise HTTPException(409, "Bloqueado: la versión no ha superado el Golden Dataset")
     if blocker := await new_cases_blocker(s, agent_id, row.evaluation):
         raise HTTPException(409, blocker)
-    if blocker := await _stale_blocker(agent_id, row.evaluation):
+    if blocker := await _stale_blocker(s, agent_id, row.evaluation):
         raise HTTPException(409, blocker)
     if status == "active":
         if row.created_by == who.sub:
@@ -323,7 +346,7 @@ async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, w
         row.responsible = who.sub
     await _audit(s, who, f"CONFIG_{status.upper()}", {"agent": agent_id, "version": version})
     await s.commit()
-    return dump(row)
+    return _version_view(row)
 
 
 @router.post("/agents/{agent_id}/versions/{version}/shadow")

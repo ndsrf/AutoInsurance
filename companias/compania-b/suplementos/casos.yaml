@@ -1,0 +1,13 @@
+casos:
+  - id: aumento-10
+    titulo: Aumento del 10 %
+    datos: {ramo: property, suma_nueva: 440000, aumento_suma: 0.1}
+    esperado: {decision: aprobar}
+  - id: aumento-25
+    titulo: Lo que A aprueba sola, aquí se revisa
+    datos: {ramo: property, suma_nueva: 450000, aumento_suma: 0.25}
+    esperado: {decision: revisar}
+  - id: traslado
+    titulo: Traslado a una zona sin riesgo
+    datos: {ramo: property, zona_nueva: bajo}
+    esperado: {decision: revisar}

@@ -4,9 +4,10 @@ import random
 from unittest import mock
 
 import pytest
+from conftest import COMPANY_A
 from fastapi import HTTPException
 from temporalio.exceptions import ApplicationError
-from test_model_support import Database, with_classifier
+from test_model_support import Database, with_classifier, with_rules
 
 from aip import config, registry
 from aip.activities import budget, core
@@ -232,13 +233,16 @@ def db(monkeypatch):
                 prompt_template=a["prompt_template"], tool_allowlist=a["tool_allowlist"], thresholds=a["thresholds"],
             ),
         )  # fmt: skip
+    with_rules(found, COMPANY_A)
     monkeypatch.setattr(core, "Session", found.session)
     return found
 
 
 async def draft(db: Database, agent: str, **over) -> dict:
     base = next(a for a in registry.AGENTS if a["agent_id"] == agent)
-    body = {k: base[k] for k in ("thresholds", "prompt_template")} | over
+    theirs = registry.GOVERNED_BY_RULES.get(agent, set())
+    thresholds = {k: v for k, v in base["thresholds"].items() if k not in theirs}
+    body = {"thresholds": thresholds, "prompt_template": base["prompt_template"]} | over
     async with db.session() as s:
         return await governance.create_draft(agent, governance.Draft(**body), s, CREATOR)
 

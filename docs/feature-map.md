@@ -48,12 +48,12 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `life_unanswered` | Life con un dato sin contestar | `WAITING_BROKER` |
 | `life_hidden_answer` | Life con un dato escrito en otro sitio | `PENDING_REVIEW` |
 
-## `product-registry` · Registro de producto
+## `company-rules` · Reglas de la Compañía
 
-**Especificación:** [openspec/specs/product-registry/spec.md](../openspec/specs/product-registry/spec.md)  
-**Pantalla:** `/product`  
-**Workflow:** `PropertyUnderwritingWorkflow`, `LifeUnderwritingWorkflow`, `EndorsementWorkflow`  
-**Código:** `backend/aip/products.py`, `backend/aip/services/gateway/product.py`, `backend/aip/services/product_evaluation.py`, `backend/aip/rules/underwriting.py`, `backend/aip/activities/core.py`, `backend/tests/test_product.py`, `scripts/cli.py`, `frontend/app/product/page.tsx`
+**Especificación:** [openspec/specs/company-rules/spec.md](../openspec/specs/company-rules/spec.md)  
+**Pantalla:** `/rules`  
+**Workflow:** todos  
+**Código:** `companias/compania-a/paquete.yaml`, `companias/compania-b/paquete.yaml`, `backend/aip/rulebook.py`, `backend/aip/rulebook_files.py`, `backend/aip/rulebook_store.py`, `backend/aip/rules/engine.py`, `backend/aip/rules/form.py`, `backend/aip/rules/company.py`, `backend/aip/services/gateway/rules.py`, `backend/aip/services/rules_evaluation.py`, `backend/aip/llm/manual.py`, `backend/aip/products.py`, `backend/tests/test_rulebook.py`, `backend/tests/test_company_rules.py`, `backend/tests/test_rules_lifecycle.py`, `backend/tests/test_product.py`, `scripts/cli.py`, `frontend/app/rules/page.tsx`, `frontend/components/rules/editor.tsx`
 
 ## `endorsements` · Suplementos
 

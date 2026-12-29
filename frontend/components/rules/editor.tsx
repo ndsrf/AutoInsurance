@@ -1,0 +1,189 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { mayLeave, unsaved } from "@/lib/guard";
+import { ApiError, useSession } from "@/lib/session";
+import { Button, Tabs } from "../ui";
+import { CasesEditor, matches } from "./cases";
+import { CriteriaEditor } from "./criteria";
+import { INPUT, Labelled, Problems } from "./inputs";
+import { clean, factsOf, type Content, type FullVersion, type SectionInfo, type SectionKey, type Trial } from "./model";
+import { FieldsEditor } from "./own-fields";
+import { PriceEditor } from "./price";
+import { TermsEditor } from "./terms";
+
+/** Desde dónde se edita. Con `draft`, se guarda sobre ese borrador; sin él, se crea otro. */
+export interface Source {
+  content: Content;
+  draft?: string;
+  from: string;
+  notes: string;
+  section: SectionKey;
+}
+
+export function Editor({
+  source,
+  sections,
+  onSaved,
+  onClose,
+}: {
+  source: Source;
+  sections: SectionInfo[];
+  onSaved: (v: FullVersion) => void;
+  onClose: () => void;
+}) {
+  const { call, notify } = useSession();
+  // Copia al abrir: el refresco periódico no pisa lo que se escribe.
+  const [content, setContent] = useState(() => structuredClone(source.content));
+  const [initial] = useState(() => JSON.stringify(source.content));
+  const [notes, setNotes] = useState(source.notes);
+  const [key, setKey] = useState(source.section);
+  const [busy, setBusy] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [trial, setTrial] = useState<{ own: Trial[]; of: string; content: Content } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+
+  const now = JSON.stringify(content);
+  const dirty = now !== initial || notes !== source.notes;
+
+  useEffect(() => {
+    unsaved.current = dirty;
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  useEffect(() => () => void (unsaved.current = false), []);
+
+  const info = sections.find((s) => s.key === key)!;
+  const section = content[key];
+  const facts = factsOf(info, section);
+  const update = (change: (s: Content[SectionKey]) => void) =>
+    setContent((c) => {
+      const next = structuredClone(c);
+      change(next[key]);
+      return next;
+    });
+
+  /** El navegador enfoca el primer campo mal relleno; lo demás lo dice la API. */
+  const attempt = async (action: () => Promise<void>) => {
+    if (form.current && !form.current.checkValidity()) {
+      const bad = form.current.querySelector<HTMLInputElement>(":invalid:not(fieldset)");
+      for (let d = bad?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
+      form.current.reportValidity();
+      return;
+    }
+    setBusy(true);
+    setProblems([]);
+    try {
+      await action();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 422) setProblems(e.details);
+      else notify((e as Error).message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const tryOut = () =>
+    attempt(async () => {
+      const sent = clean(content);
+      const r = await call<{ own: Trial[] }>("/rules/try", "POST", { content: sent });
+      setTrial({ own: r.own, of: now, content: sent });
+      const failed = r.own.filter((t) => !t.ok).length;
+      const where = sections.filter((s) => r.own.some((t) => t.section === s.key && !t.ok)).map((s) => s.label);
+      notify(
+        failed
+          ? `${failed} de ${r.own.length} casos no coinciden, en ${where.join(", ")}`
+          : `Coinciden los ${r.own.length} casos`,
+        failed ? "bad" : "ok",
+      );
+    });
+
+  const save = () =>
+    attempt(async () => {
+      const body = { content: clean(content), notes };
+      const saved = source.draft
+        ? await call<FullVersion>(`/rules/versions/${source.draft}`, "PUT", body)
+        : await call<FullVersion>("/rules/drafts", "POST", body);
+      unsaved.current = false;
+      notify(`Borrador ${saved.version} guardado`);
+      onSaved(saved);
+    });
+
+  // Los casos añadidos o quitados desde la última prueba dejan sin valor los resultados de la sección.
+  const tried = trial?.own.filter((t) => t.section === key);
+  const results = tried && tried.length === section.pruebas.casos.length ? tried : null;
+  const failing = trial?.own.filter((t) => {
+    const i = trial.own.filter((x) => x.section === t.section).indexOf(t);
+    const c = content[t.section].pruebas.casos[i];
+    return c && !matches(c.esperado, t);
+  }).length;
+
+  return (
+    <form
+      ref={form}
+      noValidate
+      aria-label="Editor de reglas"
+      className="min-w-0 space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+      // Intro en un campo no guarda nada a medias.
+      onKeyDown={(e) => e.key === "Enter" && e.target instanceof HTMLInputElement && e.preventDefault()}
+    >
+      <div>
+        <h2 className="text-lg font-semibold">
+          {source.draft ? `Editando el borrador ${source.draft}` : `Cambiando las reglas a partir de ${source.from}`}
+        </h2>
+        <p className="text-sm text-muted">Nada cambia hasta que guardes, evalúes y otra persona apruebe.</p>
+      </div>
+      <Tabs
+        value={key}
+        onChange={(next) => {
+          if (form.current?.checkValidity() === false) form.current.reportValidity();
+          else setKey(next);
+        }}
+        options={sections.map((s) => ({ id: s.key, label: s.label }))}
+      />
+      <div key={key} className="space-y-4">
+        <CriteriaEditor rules={section.criterios} facts={facts} info={info} update={(change) => update((s) => change(s.criterios))} />
+        {section.prima && <PriceEditor price={section.prima} facts={facts} update={(change) => update((s) => change(s.prima!))} />}
+        {info.base && <FieldsEditor section={section} info={info} update={update} />}
+        <TermsEditor section={key} terms={section.condiciones} update={(change) => update((s) => change(s.condiciones))} />
+        <CasesEditor
+          section={section}
+          info={info}
+          facts={facts}
+          results={results}
+          stale={!!trial && trial.of !== now}
+          busy={busy}
+          onTry={tryOut}
+          update={update}
+        />
+      </div>
+      <div className="space-y-3 rounded-lg border border-line bg-surface p-4">
+        <Problems list={problems} />
+        {trial && (
+          <p className={`text-sm font-medium ${failing ? "text-bad" : "text-ok"}`}>
+            {failing ? `Casos que no coinciden: ${failing} de ${trial.own.length}` : `Coinciden los ${trial.own.length} casos probados`}
+          </p>
+        )}
+        <Labelled label="Notas del cambio">
+          <input maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} className={INPUT} />
+        </Labelled>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" variant="primary" disabled={busy || (!dirty && !source.draft)}>
+            Guardar borrador
+          </Button>
+          <Button disabled={busy} onClick={tryOut}>
+            Probar los casos
+          </Button>
+          <Button onClick={() => mayLeave() && onClose()}>Cerrar el editor</Button>
+          {dirty && <span className="text-sm text-warn">Cambios sin guardar</span>}
+        </div>
+      </div>
+    </form>
+  );
+}

@@ -22,6 +22,7 @@ with workflow.unsafe.imports_passed_through():
         Route,
     )
     from ..money import euros
+    from ..rules import company
     from ..rules import finance as rules
     from ..rules.underwriting import critical_doubts
 
@@ -61,7 +62,8 @@ class LowValuePayoutWorkflow(CaseWorkflow):
                     "claim_approved_by": order.claim_approved_by,
                     "idempotency_key": rules.payout_key(order.claim_id),
                     "checks": check,
-                }
+                },
+                **({"rules": {"version": self.rules.version}} if self.rules else {}),
             },
             details={"blockers": hard, "warnings": soft},
         )
@@ -70,14 +72,21 @@ class LowValuePayoutWorkflow(CaseWorkflow):
             return await self._close("BLOCKED", "PAYOUT_BLOCKED", "PAYMENT_BLOCKED", reasons=hard)
 
         reasons = list(soft)
-        if order.amount > self.t["max_auto_payout"]:
+        if self.rules:
+            package = self.rules.package
+            by_rules = order.claim_approved_by == rules.RULES_ENGINE
+            reasons += company.payout_reviews(order.amount, order.fraud_level, by_rules, package)
+            daily_cap = package.pagos.condiciones.tope_diario
+        else:
+            daily_cap = self.t["daily_cap"]
+        if not self.rules and order.amount > self.t["max_auto_payout"]:
             reasons.append(f"Importe superior al umbral automático ({euros(self.t['max_auto_payout'], 0)})")
         if await self.killed():
             reasons.append("Kill Switch de pagos activado")
         if not reasons:
             day = rules.business_day(workflow.now())
             if not await run(
-                finance.reserve_daily_cap, day, order.amount, self.t["daily_cap"], queue=config.TQ_FINANCE
+                finance.reserve_daily_cap, day, order.amount, daily_cap, queue=config.TQ_FINANCE
             ):
                 reasons.append("Tope diario de pagos desatendidos alcanzado")
 
@@ -222,6 +231,7 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
                             "attachments": [],
                             "structured": {k: f.value for k, f in self.ex.fields.items()},
                             "version": self.version,
+                            "rules_version": self.rules.version if self.rules else None,
                             "polls": polls,
                             "waited_seconds": waited,
                         }
@@ -232,7 +242,7 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
     @workflow.run
     async def run(self, inp: PremiumInput) -> CaseResult:
         self.inp = inp
-        await self.begin(inp.case_id, inp.kind, inp.broker_id, inp.channel, inp.version)
+        await self.begin(inp.case_id, inp.kind, inp.broker_id, inp.channel, inp.version, inp.rules_version)
         problem = await self.extract()
         await self.assess()
         self.doubt(problem)
@@ -241,11 +251,15 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
                 self.to_human("Plazo de espera agotado sin confirmar los fondos")
             else:
                 assert self.receivable
-                ok, diff = rules.reconcile(
-                    self.receivable["expected"], self.bank["amount"], self.t["tolerance"]
-                )
-                if not ok:
-                    self.to_human(f"Descuadre de {euros(diff, signed=True)} respecto a la prima del PAS")
+                expected, received = self.receivable["expected"], self.bank["amount"]
+                if self.rules:
+                    found = company.premium_reviews(expected, received, self.rules.package)
+                else:
+                    ok, diff = rules.reconcile(expected, received, self.t["tolerance"])
+                    text = f"Descuadre de {euros(diff, signed=True)} respecto a la prima del PAS"
+                    found = [] if ok else [text]
+                if found:
+                    self.decision = Decision(route=Route.HUMAN_REVIEW, reasons=found)
                 elif await self.killed():
                     self.to_human("Kill Switch activado: revisión manual obligatoria")
         await self.project("BANK_CHECKED", data={"reconciliation": self._view()})

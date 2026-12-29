@@ -458,29 +458,61 @@ await step("La Clasificación se evalúa tipo a tipo", async () => {
   await shot("27-clasificacion-por-tipo");
 });
 
-await step("Producto: una tarifa nueva se evalúa y se promociona", async () => {
-  await as("carlos.qa");
-  await module("Producto");
-  const versions = main.locator("section", { hasText: "Cambios sobre la activa" }).last();
-  const publish = async (deductible, notes) => {
-    await button("Nuevo borrador").click();
-    await main.getByLabel("Franquicia (EUR)").fill(deductible);
-    await main.getByLabel("Tasa por mil 7").fill(deductible === "200" ? "1" : "0.9");
-    await main.getByLabel("Notas del cambio").fill(notes);
-    await button("Crear borrador").click();
-    const draft = versions.locator("tr", { hasText: "Borrador" }).filter({ hasText: notes }).first();
-    await draft.getByRole("button", { name: "Evaluar" }).click();
-    await draft.getByText("Superada", { exact: true }).waitFor();
-    if (deductible === "200") await shot("10-producto");
-    await as("marta.senior");
-    await draft.getByRole("button", { name: "Promocionar" }).click();
-    await gone(draft);
+await step("Reglas: se cambian con formularios, se prueban y las aprueba otra persona", async () => {
+  const publish = async (change, notes, name) => {
     await as("carlos.qa");
+    await module("Reglas");
+    await main.getByRole("tab", { name: "Reglas", exact: true }).click();
+    await button("Cambiar las reglas").click();
+    const editor = main.getByRole("form", { name: "Editor de reglas" });
+    await change(editor);
+    await editor.getByRole("button", { name: "Probar los casos" }).click();
+    await toast(/^Coinciden/).waitFor();
+    if (name) await shot(name);
+    await editor.getByLabel("Notas del cambio").fill(notes);
+    await editor.getByRole("button", { name: "Guardar borrador" }).click();
+    const version = (await toast(/Borrador v\d+/).innerText()).match(/v\d+/)[0];
+    const shown = async () => {
+      await main.getByRole("tab", { name: "Versiones", exact: true }).click();
+      await main.getByRole("button", { name: `Ver ${version}`, exact: true }).click();
+    };
+    await shown();
+    await button("Evaluar").click();
+    await main.getByRole("heading", { name: new RegExp(`Evaluación de ${version}`) }).waitFor();
+    if (name) await shot(`${name}-evaluacion`);
+    await as("marta.senior");
+    await shown();
+    await button("Aprobar").click();
+    await main.locator("tr", { hasText: version }).first().getByText("En vigor").waitFor();
   };
-  await publish("200", "Subida de oficinas y Franquicia de 200 EUR");
-  await publish("150", "Vuelta a los valores anteriores");
+  const franchise = (value) => (editor) => editor.getByLabel("Franquicia (EUR)").fill(value);
+  await as("carlos.qa");
+  const open = await launch("Property con confianza baja");
+  await publish(franchise("200"), "Franquicia de 200 EUR", "10-reglas-editor");
+  // El expediente que ya estaba abierto conserva las suyas hasta que alguien con permiso lo cambia.
+  await as("carlos.qa");
+  await module("Underwriter Workbench");
+  await main.getByRole("tab", { name: /^Equipo/ }).click();
+  await item(open).click();
+  await main.getByLabel("Motivo para usar las reglas en vigor").fill("El cliente pide la franquicia nueva");
+  await shot("31-expediente-reglas-anteriores");
+  await button("Usar las reglas en vigor").click();
+  await main.getByText("Expediente pasado a otra versión de reglas").first().waitFor();
+  await publish(franchise("150"), "Vuelta a los valores anteriores");
+  await main.getByRole("tab", { name: "Reglas", exact: true }).click();
+  await shot("29-reglas");
+});
+
+await step("Reglas: la IA propone a partir de un manual y una persona elige", async () => {
+  await main.getByRole("tab", { name: "Desde un manual", exact: true }).click();
+  const text = "1. Multirriesgo Property\n\nLa franquicia general es de 180 euros. Los hoteles llevan una tasa del 1,75 por mil.\n";
+  await main.getByLabel("Manual (PDF, TXT o MD)").setInputFiles({ name: "manual.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
+  await button("Leer el manual").click();
+  await main.getByText("«Los hoteles llevan una tasa del 1,75 por mil.»").waitFor();
+  await shot("30-reglas-manual");
+  await button("Crear borrador con lo elegido").click();
+  await toast(/Borrador v\d+/).waitFor();
   await as("admin.arch");
-  await main.getByText("Solo suscripción sénior puede cambiar el producto").waitFor();
   await module("Gobierno IA");
 });
 
@@ -581,7 +613,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 await step("Las pantallas caben en un móvil", async () => {
   await as("super.lectura");
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/underwriting", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/product", "/governance", "/users"]) {
+  for (const path of ["/underwriting", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/rules", "/governance", "/users"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

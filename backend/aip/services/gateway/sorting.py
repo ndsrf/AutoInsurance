@@ -19,6 +19,7 @@ from ...registry import CLASSIFICATION
 from ...rules.sorting import Sorted, fall_back, settle
 from ...security.crypto import key_id_for
 from ...storage import store_trace
+from .deps import forms_now
 
 AT_ONCE = asyncio.Semaphore(8)  # llamadas simultáneas de todos los envíos
 UNAVAILABLE = {
@@ -73,7 +74,9 @@ class Calls:
 
 async def sort(pages: list[Page], sha256: str, calls: Calls) -> Sorted:
     texts = [p.text for p in pages]
-    if kind := known_kind(pages):
+    async with Session() as s:
+        forms = await forms_now(s)
+    if kind := known_kind(pages, forms):
         return DocType.APPLICATION, kind, Sorting(by=SortedBy.CODE, why="Formato conocido")
     words = classify_document(texts, any(p.unread for p in pages))
     if nothing_to_read(texts):

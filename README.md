@@ -15,7 +15,7 @@ Si algo falla, o para copiar y recuperar los datos, mira [docs/runbooks.md](docs
 
 ## Controles de empresa
 
-- **Cuatro ojos** para promocionar un agente o una tarifa (`carlos.qa` y `marta.senior`) y para reactivar un
+- **Cuatro ojos** para promocionar un agente o cambiar las reglas (`carlos.qa` y `marta.senior`) y para reactivar un
   agente (`admin.arch` y `nuria.gov`).
 - **Límites por persona** en cada ramo, en siniestros, en pagos y en primas. Cada una aprueba hasta el suyo; con 0 no puede
   hacer nada en esa área, aunque sea sénior. Ver [Quién decide cada expediente](#quién-decide-cada-expediente).
@@ -157,16 +157,25 @@ Y las primas: una con descuadre, otra en tránsito y otra cobrada.
 ### Aprender de un caso raro
 
 **Carlos guarda un expediente como caso de prueba.** Ve el texto ya anonimizado, oculta lo que falte y sabe si la versión
-activa lo acierta. Desde entonces, las versiones nuevas del agente y las tarifas del ramo se evalúan también con él.
+activa lo acierta. Desde entonces, las versiones nuevas del agente y de las reglas se evalúan también con él.
 
 <img src="docs/capturas/golden-guardar.webp" alt="Formulario para guardar un caso, con el texto anonimizado y el aviso de que la versión activa lo falla" width="400">
 
-### Cambiar un precio sin tocar código
+### Cambiar las reglas sin tocar código
 
-**Una tarifa nueva se compara antes de activarla.** Carlos sube la tasa de oficinas y la Franquicia, y ve cuánto cambia cada
-prima y si cambia alguna decisión.
+**Las reglas se cambian con formularios y se prueban antes de guardar.** Son de la compañía, no del programa: criterios, fórmula de la
+prima, límites y datos que se piden.
 
-![Borrador v2 de Property: cambios sobre la versión activa y primas antes y después](docs/capturas/producto-tarifas.webp)
+![Editor de reglas de Property, con los criterios en forma de frase](docs/capturas/reglas-editor.webp)
+
+**La evaluación compara lo nuevo con lo que rige.** Enseña cada decisión y cada prima antes y después, y cuántos expedientes recientes
+cambiarían. Después lo aprueba otra persona.
+
+![Evaluación de v6 frente a v5](docs/capturas/reglas-evaluacion.webp)
+
+**La IA puede leer un manual y proponer reglas.** Cada propuesta lleva la frase de la que sale, y una persona elige.
+
+![Dos reglas propuestas a partir de un manual, cada una con su cita](docs/capturas/reglas-manual.webp)
 
 ### Pedir lo que falta
 
@@ -507,25 +516,49 @@ se reparten los Expedientes. `make load` comprueba las tres cosas y sale con 1 s
 - **Es manual y en una sola máquina.** En producción lo habitual sería Kubernetes con KEDA, que añade y quita workers según
   la cola de Temporal. La demo no lo incluye.
 
-## Cambiar tarifas, coberturas y franquicia
+## Las reglas de cada compañía
 
-Están en el Registro de producto, no en el código. En el portal, entra como Carlos Ruiz y abre **Producto**. Para
-Life, entra como Lucía Ferrer o Marta Vidal, porque Carlos no tiene límite en ese ramo. Desde la
-terminal:
+Los criterios, la fórmula de la prima, los límites y las preguntas al bróker están en [`companias/`](companias/), no en el código. Hay
+dos compañías ficticias. La misma oficina de 900.000 EUR se aprueba sola en la A y espera a una persona en la B. La B también pregunta a los
+restaurantes si su cocina es de gas, y no se lo pregunta a nadie más.
+
+Cada instalación es de una compañía. Para probar la otra, usa otra base de datos:
 
 ```bash
-./seguros producto ver PROPERTY
-./seguros producto borrador PROPERTY --actividad oficina=1 --franquicia 200 --motivo "Subida de oficinas"
-./seguros producto evaluar PROPERTY v2       # primas y decisiones, antes y después
-./seguros producto promocionar PROPERTY v2
+make down
+COMPOSE_PROJECT_NAME=compania-b COMPANY=compania-b make up
 ```
 
-- Una versión no se edita. Para volver atrás, crea un borrador con los valores anteriores.
-- La evaluación bloquea una tarifa que cambia las decisiones, pero no juzga si el precio es bueno: mira la variación
-  de cada prima antes de promocionar.
-- Cada póliza guarda su versión. Los Expedientes abiertos y los Suplementos de pólizas ya emitidas siguen con la suya.
+`COMPANIES_DIR` permite tener las reglas en otra carpeta, por ejemplo en un repositorio privado de la compañía. `./seguros verificar`,
+`make demo` y `make e2e` esperan los resultados de la A.
 
-Se versionan los valores, no la fórmula. Ver [ADR 006](docs/adr/006-registro-de-producto.md).
+### Cambiarlas
+
+En el portal, entra como Carlos Ruiz y abre **Reglas**. Los ficheros de `companias/` solo sirven para arrancar la primera vez: después mandan las
+versiones del portal, y se pueden descargar. Desde la terminal:
+
+```bash
+./seguros reglas ver                              # versiones
+./seguros reglas exportar mis-reglas               # los ficheros, para editarlos
+./seguros reglas comprobar mis-reglas             # si están bien escritos, sin guardar nada
+./seguros reglas importar mis-reglas --motivo "Sube la franquicia"
+./seguros reglas evaluar v2                       # decisiones y primas, antes y después
+./seguros reglas aprobar v2 --como marta.senior   # con --desde, a partir de una fecha
+./seguros reglas volver v1 --motivo "Vuelta atrás"
+./seguros reglas proponer manual.pdf              # la IA propone, con su cita; con --elegir se crea el borrador
+```
+
+- **Quién las aprueba.** Una persona distinta de quien las escribe. Property, Life y suplementos, suscripción sénior con límite en ese ramo.
+  Siniestros, pagos y primas, Gobierno IA.
+- **Nada se edita.** Cada cambio es otra versión. Volver a la `v1` crea una nueva con su contenido.
+- **Los expedientes abiertos siguen con las suyas.** Un sénior puede pasar uno a las nuevas desde su ficha o con
+  `./seguros reglas expediente`: se recalcula y hay que volver a firmarlo. Las pólizas emitidas no cambian.
+- **La evaluación no juzga si el precio es bueno.** Bloquea lo que cambia una decisión esperada. Mira también las primas y los expedientes que
+  cambiarían.
+- **Hay controles que ninguna compañía puede quitar:** los datos dudosos los ve una persona, un fraude en rojo va a SIU y un pago que no es
+  automático lleva dos firmas.
+
+Ver [ADR 014](docs/adr/014-reglas-por-compania.md).
 
 ## Controles
 
@@ -571,6 +604,7 @@ llamada. Este camino tiene tests con proveedores simulados, pero no se ha probad
 backend/aip/workflows    procesos de Temporal        backend/aip/rules      reglas deterministas
 backend/aip/activities   llamadas a sistemas         backend/aip/llm        agente de extracción
 backend/aip/services     gateway y mocks             backend/aip/prompts    prompts versionados
+companias                reglas de cada compañía
 frontend                 portal Next.js              openspec, docs         especificación y decisiones
 scripts, e2e             CLI, demo y navegador       data                   PDF, SFTP y capturas
 ```

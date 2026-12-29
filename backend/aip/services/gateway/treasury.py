@@ -7,9 +7,9 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
-from ... import config
+from ... import config, rulebook_store
 from ...contracts import Identity
-from ...db import AgentVersion, DailyPayout, KillSwitch
+from ...db import DailyPayout, KillSwitch
 from ...security.access import OPS
 from ...security.identity import require
 from ..common import Db
@@ -29,11 +29,7 @@ async def summary(s: Db, _: Identity = Depends(viewer)) -> dict[str, Any]:
             )
         )
     ).one()
-    limits = await s.scalar(
-        select(AgentVersion.thresholds).where(
-            AgentVersion.agent_id == "finance-payout-agent", AgentVersion.status == "active"
-        )
-    )
+    limits = rulebook_store.package_of(await rulebook_store.active(s)).pagos.controles
     transfers = await http("GET", f"{config.BANK_URL}/transfers")
     return {
         "day": today.isoformat(),

@@ -54,6 +54,14 @@ AUTHORITY_LIMITS = {
 # Responden de las versiones iniciales. Las siguientes, quien las promociona.
 AGENT_RESPONSIBLE = "admin.arch"
 PRODUCT_RESPONSIBLE = {"PROPERTY": "carlos.qa", "LIFE": "lucia.vida"}
+RULES_RESPONSIBLE = {
+    "property": "carlos.qa",
+    "life": "lucia.vida",
+    "suplementos": "carlos.qa",
+    "siniestros": "admin.arch",
+    "pagos": "admin.arch",
+    "primas": "admin.arch",
+}
 
 
 @dataclass(frozen=True)

@@ -9,10 +9,13 @@ from temporalio.client import WorkflowUpdateFailedError
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
-from ... import staffing, workflow_versions
+from ... import rulebook_store, staffing, workflow_versions
 from ...contracts import Identity
-from ...db import Case, dump
+from ...db import Case, LlmCall, dump
+from ...llm.client import Attempt, Tracer
+from ...llm.schemas import SPECS, FieldSpec
 from ...rules import authority
+from ...rules.form import fields
 from ...security.access import kinds_for
 from ...temporal import connect
 
@@ -52,6 +55,47 @@ async def require_case_authority(
     """Primer control, en la API. El workflow lo repite con sus propios datos."""
     amount = ((case.data or {}).get("review") or {}).get("amount", case.amount) or 0
     await require_authority(s, ident, area_of(case), float(amount) if approving else None)
+
+
+async def fields_now(s: AsyncSession, kind: str) -> tuple[FieldSpec, ...]:
+    """Los que pide hoy la Compañía en una solicitud nueva."""
+    return fields(kind, rulebook_store.package_of(await rulebook_store.active(s)))
+
+
+async def forms_now(s: AsyncSession) -> dict[str, tuple[FieldSpec, ...]]:
+    package = rulebook_store.package_of(await rulebook_store.active(s))
+    return {kind: fields(kind, package) for kind in SPECS}
+
+
+async def fields_of(s: AsyncSession, case: Case) -> tuple[FieldSpec, ...]:
+    """Los de las reglas que el Expediente tiene fijadas. Lo que no se aplica a ese riesgo no es obligatorio."""
+    read = ((case.data or {}).get("extraction") or {}).get("fields", {})
+    values = {k: f["value"] for k, f in read.items() if f.get("value") is not None}
+    return fields(case.kind, await rulebook_store.of_case(s, case), values)
+
+
+def counter(s: AsyncSession, source: str, digest: str) -> Tracer:
+    """Anota cada llamada al modelo hecha desde el portal. Sin Expediente, pero el consumo cuenta igual."""
+
+    async def count(a: Attempt) -> None:
+        s.add(
+            LlmCall(
+                workflow_id=source,
+                agent_id=a.agent_id,
+                config_version=a.config_version,
+                prompt_version=a.prompt_version,
+                provider=a.provider,
+                model=a.model,
+                document_sha256=digest,
+                tokens_in=a.tokens_in,
+                tokens_out=a.tokens_out,
+                latency_ms=a.latency_ms,
+                error=a.error,
+            )
+        )
+        await s.commit()
+
+    return count
 
 
 def case_view(case: Case, full: bool = False) -> dict[str, Any]:

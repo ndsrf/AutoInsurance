@@ -26,6 +26,7 @@ MANUAL = frozenset(
     {
         "HUMAN_APPROVE", "HUMAN_REJECT", "HUMAN_SEND_TO_SIU", "INFO_REQUESTED", "FIELDS_CORRECTED",
         "QA_AGREE", "QA_DISAGREE", "READING_REVIEWED", "GOLDEN_CASE_SAVED",
+        "CASE_REASSIGNED",
     }
 )  # fmt: skip
 EXTERNAL = frozenset({"BROKER_REPLIED"})
@@ -56,6 +57,13 @@ def describe(details: dict[str, Any]) -> str:
     d = details
     parts = [*d.get("reasons", []), *d.get("blockers", []), *d.get("warnings", [])]
     parts += [d[k] for k in ("reason", "justification", "text", "comment") if d.get(k)]
+    if "assigned_to" in d:
+        parts.append(
+            f"Asignado a {d['assigned_to']}" if d["assigned_to"] else "Sin asignar: nadie disponible"
+        )
+    for r in d.get("decided_by_rules", []):
+        owner = (r["responsible"] or {}).get("name", "sin responsable")
+        parts.append(f"Lo deciden las reglas {r['rules']} {r['version']}, responsable: {owner}")
     if d.get("agent"):
         parts.append(f"{d['agent']} {d['version']}")
     if d.get("route"):

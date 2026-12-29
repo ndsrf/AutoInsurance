@@ -24,6 +24,8 @@
 | Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). El Golden Dataset prueba el recorrido PDF, extracción y reglas, no la calidad de un modelo. |
 | Aplicar la lista de herramientas de cada agente | `tool_allowlist` se guarda con la versión, pero ningún componente la comprueba. |
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
+| Reparto en siniestros y Finanzas | La cola es de todo el equipo: decide cualquiera cuyo límite cubra el importe. Solo la suscripción tiene Responsable ([ADR 007](adr/007-reparto-y-autorizaciones.md)). |
+| Turnos y vacaciones | Cada persona se marca como disponible o no. Lo que ya tenía lo reasigna un sénior. |
 | Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |

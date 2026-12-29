@@ -101,6 +101,7 @@ export const EVENT: Record<string, string> = {
   BROKER_DEADLINE_PASSED: "El bróker no ha contestado en plazo",
   FIELDS_CORRECTED: "Datos corregidos y recalculados",
   CASE_REFRESHED: "Datos actualizados",
+  CASE_REASSIGNED: "Reasignado a otra persona",
   REVIEW_COMPLETED: "Revisión terminada",
   POLICY_SENT_TO_PAS: "Póliza volcada al PAS",
   ENDORSEMENT_SENT_TO_PAS: "Suplemento volcado al PAS",
@@ -132,6 +133,8 @@ export const EVENT: Record<string, string> = {
   PRODUCT_DRAFT: "Borrador de producto creado",
   PRODUCT_EVALUATED: "Borrador de producto evaluado",
   PRODUCT_ACTIVE: "Versión de producto promocionada",
+  LIMIT_CHANGED: "Límite de autorización cambiado",
+  AVAILABILITY_CHANGED: "Disponibilidad cambiada",
   CRYPTO_SHREDDING: "Borrado RGPD ejecutado",
 };
 

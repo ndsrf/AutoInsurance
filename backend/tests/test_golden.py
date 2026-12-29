@@ -7,7 +7,8 @@ import httpx
 import pytest
 from conftest import ANA, CARLOS
 
-from aip.contracts import Identity
+from aip import staffing
+from aip.contracts import Authority, Identity
 from aip.documents.anonymize import anonymize, printed
 from aip.documents.reader import read_pages
 from aip.documents.variants import render
@@ -232,6 +233,7 @@ class FakeDb:
             id="SOL-1",
             kind="PROPERTY",
             broker_id="BRK-ATLAS",
+            amount=None,
             document={},
             data={"extraction": {"fields": fields}},
         )
@@ -267,6 +269,12 @@ async def api(monkeypatch):
 
     async def config(agent):
         return agent_config(agent, {})
+
+    async def authority(s, sub, area):
+        return Authority(sub=sub, name=sub, limit=api_limits.get(area, 0))
+
+    api_limits = {"PROPERTY": 1e7}
+    monkeypatch.setattr(staffing, "authority_of", authority)
 
     monkeypatch.setattr(golden, "document_of", document)
     monkeypatch.setattr(golden, "http", internal)
@@ -319,6 +327,12 @@ async def test_only_senior_underwriting_saves_and_withdraws(api):
             ("/qa/golden-cases/S7/withdraw", {"reason": "Molesta"}),
         ):
             assert (await api.post(path, json=body)).status_code == 403, (who.sub, path)
+
+
+async def test_a_senior_without_authority_in_the_product_saves_nothing(api):
+    api.db.case.kind = "LIFE"
+    r = await api.post("/qa/cases/SOL-1/golden/preview", json=proposal(api.db))
+    assert r.status_code == 403 and "no tiene autorización en Life" in r.json()["detail"]
 
 
 async def test_an_old_evaluation_does_not_cover_a_new_case(monkeypatch):

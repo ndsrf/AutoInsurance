@@ -8,8 +8,8 @@ from sqlalchemy.dialects.postgresql import insert
 from temporalio import activity
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 
-from .. import config
-from ..contracts import AgentConfig, CasePatch, PayoutInput, ProductConfig
+from .. import config, staffing
+from ..contracts import AgentConfig, AssignRequest, Authority, CasePatch, PayoutInput, ProductConfig
 from ..db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, Notification, ProductVersion, Session
 from ..security.crypto import customer_ref, key_id_for
 from ..security.identity import current_identity
@@ -29,7 +29,8 @@ async def load_agent_config(agent_id: str) -> AgentConfig:
                 )
             )
         )
-    active = next(r for r in rows if r.status == "active")
+        active = next(r for r in rows if r.status == "active")
+        responsible = await staffing.person(s, active.responsible)
     shadow = next((r for r in rows if r.status == "shadow"), None)
     return AgentConfig(
         agent_id=agent_id,
@@ -44,6 +45,7 @@ async def load_agent_config(agent_id: str) -> AgentConfig:
         thresholds=active.thresholds,
         shadow_version=shadow.version if shadow else None,
         shadow_thresholds=shadow.thresholds if shadow else None,
+        responsible=responsible,
     )
 
 
@@ -53,7 +55,8 @@ async def load_product(lob: str, version: str | None = None) -> ProductConfig:
     wanted = ProductVersion.version == version if version else ProductVersion.status == "active"
     async with Session() as s:
         row = (await s.scalars(select(ProductVersion).where(ProductVersion.lob == lob, wanted))).one()
-    return ProductConfig(lob=lob, version=row.version, terms=row.terms)
+        responsible = await staffing.person(s, row.responsible)
+    return ProductConfig(lob=lob, version=row.version, terms=row.terms, responsible=responsible)
 
 
 async def kill_switch_engaged(agent_id: str) -> bool:
@@ -88,6 +91,19 @@ async def bind_customer(case_id: str, name: str, nif: str) -> str:
             case.customer_ref = ref
         await s.commit()
     return ref
+
+
+@activity.defn
+async def load_authority(sub: str, area: str | None) -> Authority:
+    """La que tiene ahora, no la que tenía al entrar en el portal."""
+    async with Session() as s:
+        return await staffing.authority_of(s, sub, area)
+
+
+@activity.defn
+async def assign_case(req: AssignRequest) -> Authority | None:
+    async with Session() as s:
+        return await staffing.assign(s, req)
 
 
 @activity.defn
@@ -199,6 +215,8 @@ ACTIVITIES = [
     load_product,
     is_kill_switch_engaged,
     bind_customer,
+    load_authority,
+    assign_case,
     project_case,
     notify_broker,
 ]

@@ -60,6 +60,18 @@ class Identity(BaseModel):
     roles: list[str] = []
 
 
+class Person(BaseModel):
+    sub: str
+    name: str
+
+
+class Authority(Person):
+    """Lo que una persona puede decidir en un ramo. Con límite 0, nada."""
+
+    limit: float = 0
+    available: bool = True
+
+
 class DocumentRef(BaseModel):
     """Claim Check: por Temporal solo viajan el URI y el hash."""
 
@@ -151,6 +163,7 @@ class AgentConfig(BaseModel):
     thresholds: dict[str, float] = {}
     shadow_version: str | None = None
     shadow_thresholds: dict[str, float] | None = None
+    responsible: Person | None = None  # quien responde de lo que decide sin intervención
 
 
 class ActivityRate(BaseModel):
@@ -178,6 +191,7 @@ class ProductConfig(BaseModel):
     lob: str
     version: str
     terms: ProductTerms
+    responsible: Person | None = None
 
 
 class Decision(BaseModel):
@@ -219,6 +233,26 @@ class Approval(BaseModel):
     action: Action
     justification: str = ""
     at: str
+    limit: float | None = None  # el que tenía al firmar, desde la versión 7
+
+
+class AssignRequest(BaseModel):
+    """A quién le toca un Expediente. `manual`: si nadie puede, se deja como estaba."""
+
+    case_id: str
+    area: str | None  # None: la póliza no se ha localizado
+    amount: float
+    exclude: list[str] = []
+    keep: str | None = None
+    to: str | None = None
+    manual: bool = False
+
+
+class ReassignRequest(BaseModel):
+    """Sin `to`, va a quien tenga menos carga."""
+
+    to: str | None = None
+    reason: str
 
 
 class ReviewAck(BaseModel):

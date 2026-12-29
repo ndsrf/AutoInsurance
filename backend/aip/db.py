@@ -52,6 +52,19 @@ class User(Base):
     name: Mapped[str]
     title: Mapped[str]
     roles: Mapped[list[str]]
+    available: Mapped[bool] = mapped_column(default=True)  # entra en el reparto
+
+
+class AuthorityLimit(Base):
+    """Autorización de una persona en un área: un ramo, siniestros, pagos o primas. Sin fila, o con 0, no puede hacer nada en él."""
+
+    __tablename__ = "authority_limits"
+    __table_args__ = {"schema": "core"}
+    username: Mapped[str] = mapped_column(ForeignKey("core.users.username"), primary_key=True)
+    area: Mapped[str] = mapped_column(primary_key=True)
+    amount: Mapped[Decimal]
+    changed_by: Mapped[str]
+    changed_at: Mapped[datetime] = created()
 
 
 class Customer(Base):
@@ -76,6 +89,7 @@ class Case(Base):
     title: Mapped[str] = mapped_column(default="")
     status: Mapped[str] = mapped_column(default="RECEIVED", index=True)
     queue: Mapped[str | None] = mapped_column(index=True)
+    assigned_to: Mapped[str | None] = mapped_column(index=True)  # Responsable, en suscripción
     route: Mapped[str | None]
     policy_id: Mapped[str | None] = mapped_column(index=True)
     amount: Mapped[Decimal | None]
@@ -148,6 +162,7 @@ class AgentVersion(Base):
     evaluation: Mapped[dict[str, Any] | None]
     approved_by: Mapped[str | None]
     approved_at: Mapped[datetime | None]
+    responsible: Mapped[str | None]  # responde de lo que esta versión decide sin intervención
 
 
 class ProductVersion(Base):
@@ -164,6 +179,7 @@ class ProductVersion(Base):
     evaluation: Mapped[dict[str, Any] | None]
     approved_by: Mapped[str | None]
     approved_at: Mapped[datetime | None]
+    responsible: Mapped[str | None]  # responde de lo que esta versión decide sin intervención
 
 
 class KillSwitch(Base):

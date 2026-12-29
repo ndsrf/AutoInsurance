@@ -13,7 +13,7 @@ from temporalio.exceptions import ApplicationError
 
 from ...activities.budget import reservation
 from ...activities.core import load_agent_config
-from ...contracts import Identity, Kind
+from ...contracts import Identity, Kind, Role
 from ...db import AuditEvent, Case, LlmCall, ReadingReview, dump
 from ...documents.classify import classify
 from ...documents.reader import InvalidDocument, inspect, read_pages
@@ -24,7 +24,7 @@ from ...registry import AGENT_BY_KIND
 from ...rules.reading import confirmation_reason
 from ...security.identity import STAFF, require
 from ..common import Db
-from .deps import check_visible, visible_kinds, workflow_update
+from .deps import check_visible, require_case_authority, visible_kinds, workflow_update
 
 router = APIRouter(prefix="/readings", tags=["Lecturas"])
 staff = require(*STAFF)
@@ -127,6 +127,8 @@ class Review(BaseModel):
 async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(staff)) -> dict[str, Any]:
     """Confirma la lectura o señala qué está mal. Si el Expediente espera a una persona, también lo corrige."""
     case = check_visible(await s.get(Case, case_id, with_for_update=True), ident)
+    if Role.GOVERNANCE not in ident.roles:
+        await require_case_authority(s, ident, case)
     ex = (case.data or {}).get("extraction") or {}
     if not ex.get("reading"):
         raise HTTPException(404, "Este expediente no tiene una lectura de PDF que revisar")

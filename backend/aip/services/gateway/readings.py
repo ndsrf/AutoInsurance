@@ -185,7 +185,9 @@ async def preview(
     digest = hashlib.sha256(data).hexdigest()
     sorting = None
     if kind is None:
-        _, kind, sorting = await sort(pages, digest, Calls(f"preview:{ident.sub}"))
+        calls = Calls(f"preview:{ident.sub}")
+        _, kind, sorting = await sort(pages, digest, calls)
+        await calls.keep()
     if kind is None or not await accepts(s, kind):
         why = f" {sorting.doubt}." if sorting and sorting.doubt else ""
         raise HTTPException(422, f"No se reconoce el tipo de documento.{why} Indícalo")

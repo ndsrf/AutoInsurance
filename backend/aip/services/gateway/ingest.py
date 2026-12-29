@@ -288,9 +288,12 @@ async def submit(
             calls=calls,
         )
 
-    if not key:
-        return await execute()
-    return await _once(broker_id, key, body, execute)
+    try:
+        if not key:
+            return await execute()
+        return await _once(broker_id, key, body, execute)
+    finally:
+        await calls.keep()
 
 
 async def _to_split(

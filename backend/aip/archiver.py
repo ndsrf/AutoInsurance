@@ -6,17 +6,17 @@ Proceso propio: `python -m aip.archiver`. Admite varias copias, que se reparten 
 import asyncio
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from minio.error import S3Error
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from temporalio.client import WorkflowExecutionStatus
 from temporalio.service import RPCError
 
-from . import alerting
-from .db import ArchiveMark, AuditEvent, Case, LlmCall, Session, dump
-from .storage import archive
+from . import alerting, config
+from .db import ArchiveMark, AuditEvent, Case, DataKey, LlmCall, Session, dump
+from .storage import UNFILED, archive
 from .temporal import connect
 
 log = logging.getLogger("aip.archiver")
@@ -87,6 +87,22 @@ async def archive_audit() -> int:
     return len(rows)
 
 
+async def expire_unfiled_traces(now: datetime) -> int:
+    """Destruye las claves de las trazas sin Expediente que han cumplido su plazo."""
+    async with Session() as s:
+        done = await s.execute(
+            update(DataKey)
+            .where(
+                DataKey.key_id.like(f"{UNFILED}%"),
+                DataKey.created_at < now - timedelta(days=config.UNFILED_TRACE_DAYS),
+                DataKey.destroyed_at.is_(None),
+            )
+            .values(wrapped=None, destroyed_at=now)
+        )
+        await s.commit()
+    return done.rowcount
+
+
 async def archive_loop() -> None:
     while True:
         archived = 0
@@ -103,6 +119,7 @@ async def archive_loop() -> None:
                     .limit(BATCH)
                 )
             )
+        await expire_unfiled_traces(datetime.now(UTC))
         try:
             await alerting.evaluate()
         except SQLAlchemyError as e:

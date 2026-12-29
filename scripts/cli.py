@@ -405,6 +405,8 @@ def cmd_traza(args: argparse.Namespace) -> Any:
     if args.llamada is None:
         calls = case(args.expediente)["llm_calls"]
         return [{k: c[k] for k in ("id", "at", "provider", "model", "error", "trace_sha256")} for c in calls]
+    if args.repetir:
+        return ok(api(args.como, "POST", f"/cases/{args.expediente}/llm/{args.llamada}/repeat"))
     return ok(api(args.como, "GET", f"/cases/{args.expediente}/llm/{args.llamada}"))
 
 
@@ -1028,6 +1030,7 @@ def parser() -> argparse.ArgumentParser:
     s = add("traza", cmd_traza, "Lo que se envió al modelo en cada llamada de un expediente")
     s.add_argument("expediente")
     s.add_argument("llamada", nargs="?", type=int)
+    s.add_argument("--repetir", action="store_true", help="reenviarla y comparar la respuesta")
     s.add_argument("--como", metavar="USUARIO", default="admin.arch")
     add("auditoria", cmd_auditoria, "Comprueba que nadie ha cambiado la auditoría")
     s = add("alertas", cmd_alertas, "Lo que necesita atención ahora mismo")

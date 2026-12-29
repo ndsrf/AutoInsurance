@@ -19,6 +19,7 @@ from aip.llm import manual
 from aip.rulebook_files import dump, parse
 from aip.security.identity import authenticated
 from aip.services.common import db as db_session
+from aip.services.gateway import deps
 from aip.services.gateway.app import app
 from aip.services.rules_evaluation import evaluate, impact
 
@@ -93,6 +94,11 @@ async def api(monkeypatch):
             db.seed(AuthorityLimit(username=who.sub, area=area, amount=amount, changed_by="seed"))
     monkeypatch.setattr(core, "Session", db.session)
     monkeypatch.setattr(budget, "Session", db.session)
+
+    async def store_trace(key_id, record):
+        return f"{key_id}/traza", "0"
+
+    monkeypatch.setattr(deps, "store_trace", store_trace)
 
     async def session():
         async with db.session() as s:

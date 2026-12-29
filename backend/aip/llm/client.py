@@ -13,7 +13,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any
 
@@ -22,6 +22,7 @@ from opentelemetry import trace as otel
 from .. import config
 from ..contracts import AgentConfig, Evidence, Extraction, Gap, StepUse
 from ..documents.reader import contains_quote
+from ..version import CODE_VERSION
 from . import mock, traces
 from .redaction import Redactor, injection_flags
 from .schemas import (
@@ -36,6 +37,7 @@ from .schemas import (
 )
 
 MAX_OUTPUT_TOKENS = 8000
+EFFORT = "medium"
 tracer = otel.get_tracer("aip.llm")
 # Lo que queda del presupuesto para la respuesta de la llamada en curso.
 OUTPUT_LIMIT: ContextVar[int] = ContextVar("aip_output_limit", default=MAX_OUTPUT_TOKENS)
@@ -71,6 +73,8 @@ class Attempt:
     agent_id: str
     config_version: str
     prompt_version: str
+    # Lo que hace falta, además del texto, para repetir la llamada.
+    params: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -155,7 +159,7 @@ async def _call_anthropic(
                 system=system,
                 messages=[{"role": "user", "content": user}],
                 output_config={
-                    "effort": "medium",
+                    "effort": EFFORT,
                     "format": {"type": "json_schema", "schema": step.schema},
                 },
             )
@@ -252,6 +256,12 @@ async def ask_model(
     for provider, model in _chain(cfg):
         if reserve:
             await reserve(estimate_tokens(system + user))
+        params = {
+            "schema": step.schema,
+            "max_tokens": OUTPUT_LIMIT.get(),
+            "effort": EFFORT,
+            "code": CODE_VERSION,
+        }
         started = time.monotonic()
         with tracer.start_as_current_span(step.span) as span:
             span.set_attributes(
@@ -270,7 +280,9 @@ async def ask_model(
                 span.set_status(otel.StatusCode.ERROR, str(e))
                 if trace:
                     elapsed = int((time.monotonic() - started) * 1000)
-                    await trace(Attempt(provider, model, system, user, None, str(e), 0, 0, elapsed, *who))
+                    await trace(
+                        Attempt(provider, model, system, user, None, str(e), 0, 0, elapsed, *who, params)
+                    )
                 continue
             span.set_attributes(
                 {"gen_ai.usage.input_tokens": raw.tokens_in, "gen_ai.usage.output_tokens": raw.tokens_out}
@@ -289,6 +301,7 @@ async def ask_model(
                     raw.tokens_out,
                     raw.latency_ms,
                     *who,
+                    params,
                 )
             )
         return raw
@@ -430,3 +443,13 @@ def from_structured(kind: str, data: dict[str, Any], specs: Sequence[FieldSpec] 
         ok = value is not None
         fields[spec.name] = Evidence(value=value, confidence=1.0 if ok else 0.0, verified=ok)
     return Extraction(fields=fields, summary="Entrada estructurada: sin IA", provider="none")
+
+
+async def repeat(recorded: dict[str, Any]) -> RawAnswer:
+    """Vuelve a enviar, tal cual, una llamada guardada al mismo proveedor y modelo."""
+    provider, params = recorded["provider"], recorded["params"]
+    if provider == "mock":
+        raise ProviderError("El lector simulado no se repite: ya responde siempre igual")
+    OUTPUT_LIMIT.set(params["max_tokens"])
+    step = Step(params["schema"], mock.extract)
+    return await PROVIDERS[provider](recorded["model"], "", recorded["system"], recorded["user"], [], step)

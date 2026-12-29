@@ -49,6 +49,8 @@ WORM_RETENTION_DAYS = int(env("WORM_RETENTION_DAYS", "365"))
 
 # Credenciales internas: cada contenedor recibe solo las que necesita.
 KMS_TOKEN = env("KMS_TOKEN")
+# Cuánto se guardan las trazas de llamadas que no acaban en un Expediente.
+UNFILED_TRACE_DAYS = int(env("UNFILED_TRACE_DAYS", "30"))
 # Webhook al que avisar de cada alerta. Vacío: solo se anota en el registro.
 ALERT_WEBHOOK_URL = env("ALERT_WEBHOOK_URL")
 # Colector OTLP/HTTP. Vacío: sin trazas.

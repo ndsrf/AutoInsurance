@@ -12,6 +12,7 @@ from ... import config, rulebook_store, workflow_versions
 from ...contracts import Action, ChangeRules, DocumentRef, Identity, ReassignRequest, ReviewAck, ReviewRequest
 from ...db import AuditEvent, Case, LlmCall, Notification, dump
 from ...documents.reader import InvalidDocument, render_page
+from ...llm.client import ProviderError, repeat
 from ...rulebook import kind_of
 from ...security.access import CASEWORK, STAFF
 from ...security.crypto import KeyDestroyed
@@ -119,6 +120,29 @@ async def llm_trace(
     s.add(AuditEvent(case_id=case_id, actor=ident.sub, event="LLM_TRACE_READ", details={"call": call_id}))
     await s.commit()
     return dump(call) | {"trace": json.loads(data)}
+
+
+@router.post("/cases/{case_id}/llm/{call_id}/repeat")
+async def repeat_call(
+    case_id: str, call_id: int, s: Db, ident: Identity = Depends(require(Role.GOVERNANCE))
+) -> dict[str, Any]:
+    """Reenvía una llamada guardada y compara la respuesta. No cambia el Expediente."""
+    recorded = (await llm_trace(case_id, call_id, s, ident))["trace"]
+    try:
+        answer = await repeat(recorded)
+    except ProviderError as e:
+        raise HTTPException(409, str(e)) from e
+    before, after = recorded["response"], answer.payload
+    s.add(
+        AuditEvent(
+            case_id=case_id,
+            actor=ident.sub,
+            event="LLM_CALL_REPEATED",
+            details={"call": call_id, "same": before == after, "model": answer.model},
+        )
+    )
+    await s.commit()
+    return {"same": before == after, "model": answer.model, "recorded": before, "repeated": after}
 
 
 async def document_of(case: Case, source: int = 0) -> bytes:

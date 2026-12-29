@@ -1,5 +1,6 @@
 """Permisos y utilidades del gateway."""
 
+from dataclasses import asdict
 from typing import Any
 
 import httpx
@@ -20,6 +21,7 @@ from ...rulebook import Package, kind_of, section_of
 from ...rules import authority
 from ...rules.form import fields
 from ...security.access import UW, can_open, can_see, kinds_for
+from ...storage import store_trace, unfiled_key
 from ...temporal import connect
 
 
@@ -100,6 +102,7 @@ def counter(s: AsyncSession, source: str, digest: str) -> Tracer:
     """Anota cada llamada al modelo hecha desde el portal. Sin Expediente, pero el consumo cuenta igual."""
 
     async def count(a: Attempt) -> None:
+        uri, sha = await store_trace(unfiled_key(), asdict(a))
         s.add(
             LlmCall(
                 workflow_id=source,
@@ -113,6 +116,8 @@ def counter(s: AsyncSession, source: str, digest: str) -> Tracer:
                 tokens_out=a.tokens_out,
                 latency_ms=a.latency_ms,
                 error=a.error,
+                trace_uri=uri,
+                trace_sha256=sha,
             )
         )
         await s.commit()

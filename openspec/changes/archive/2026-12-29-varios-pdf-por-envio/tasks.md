@@ -14,8 +14,8 @@
 
 ## 3. Workflow
 
-- [x] 3.1 Versión 8: leer todos los documentos y juntar sus datos
-- [x] 3.2 Historiales de la versión 8
+- [x] 3.1 Versión 9: leer todos los documentos y juntar sus datos
+- [x] 3.2 Historiales de la versión 9
 
 ## 4. Portal y CLI
 

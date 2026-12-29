@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Table, Tabs } from "@/components/ui";
-import { EVENT, ROUTE, STEP, num, pct, show, when } from "@/lib/format";
+import { EVENT, LOOKUP, ROUTE, STEP, num, pct, show, when } from "@/lib/format";
 import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
 
 interface Evaluation {
@@ -45,6 +45,7 @@ interface Version {
   prompt_version: string;
   prompt_template: string;
   thresholds: Record<string, number>;
+  tool_allowlist: string[];
   notes: string;
   created_by: string;
   responsible: string | null;
@@ -55,7 +56,7 @@ interface Version {
 interface Agent {
   shadow: { compared: number; differ: number } | null;
   agent_id: string;
-  step: "ingestion" | "interpretation" | null;
+  step: "ingestion" | "interpretation" | "research" | null;
   label: string;
   kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
   versions: Version[];
@@ -105,6 +106,8 @@ const THRESHOLD: Record<string, string> = {
   sla_seconds: "Plazo de SLA (segundos)",
   broker_wait_seconds: "Espera al bróker (segundos)",
   token_budget: "Presupuesto de tokens",
+  max_lookups: "Máximo de Consultas",
+  max_seconds: "Tiempo máximo de la Investigación (segundos)",
   max_age: "Edad máxima (años)",
   max_increase: "Incremento máximo (proporción)",
   max_auto_amount: "Importe máximo automático de siniestro (EUR)",
@@ -135,6 +138,11 @@ const STEPS = [
     step: "interpretation",
     title: "Paso 2: Interpretación",
     text: "Dice qué vale cada dato a partir de esos fragmentos. Hay una por tipo de solicitud.",
+  },
+  {
+    step: "research",
+    title: "Investigación",
+    text: "Elige qué consultar cuando la tarifa no reconoce una actividad. Solo puede usar su lista; el precio lo ponen las reglas.",
   },
   { step: null, title: "Sin lectura", text: "No leen documentos." },
 ] as const;
@@ -261,6 +269,12 @@ function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; rel
           </div>
         ))}
       </dl>
+      {agent.step === "research" && active && (
+        <p className="border-t border-line px-4 py-2.5 text-sm">
+          <span className="text-muted">Consultas permitidas: </span>
+          {active.tool_allowlist.map((t) => LOOKUP[t] ?? t).join(", ") || "ninguna"}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2 border-t border-line px-4 py-2.5">
         <Button aria-expanded={showVersions} onClick={() => setShowVersions(!showVersions)}>
           {showVersions ? "Ocultar versiones" : `Ver versiones (${agent.versions.length})`}

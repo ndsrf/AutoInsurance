@@ -87,6 +87,22 @@ export const FORMAT: Record<string, [string, Tone]> = {
   EMAIL: ["Correo sin PDF", "info"],
 };
 
+/** Consultas que puede pedir la Investigación, y por qué terminó. */
+export const LOOKUP: Record<string, string> = {
+  "evaluation.company": "Registro mercantil",
+  "evaluation.activities": "Catálogo de actividades",
+  "evaluation.cnae": "Ficha CNAE",
+  "evaluation.inspection": "Última inspección",
+};
+export const RESEARCH_END: Record<string, string> = {
+  DONE: "Terminada",
+  MAX_LOOKUPS: "Agotó el máximo de Consultas",
+  MAX_TOKENS: "Agotó su presupuesto de tokens",
+  MAX_TIME: "Agotó su tiempo",
+  PAUSED: "Agente en pausa",
+  FAILED: "El agente o una Consulta no responden",
+};
+
 /** Los dos pasos de la lectura con IA. */
 export const STEP: Record<string, string> = {
   ingestion: "Ingesta",
@@ -103,6 +119,7 @@ export const EVENT: Record<string, string> = {
   PREMIUM_PAID: "Prima cobrada",
   CONFIG_PINNED: "Versión de configuración fijada",
   DATA_EXTRACTED: "Datos extraídos",
+  ACTIVITY_RESEARCHED: "Actividad investigada por el agente",
   RISK_ASSESSED: "Riesgo evaluado",
   ENDORSEMENT_ASSESSED: "Suplemento evaluado",
   CLAIM_ASSESSED: "Siniestro evaluado",

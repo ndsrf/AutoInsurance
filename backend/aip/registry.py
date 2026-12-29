@@ -3,6 +3,7 @@
 from typing import Any
 
 from . import prompts
+from .lookups import LOOKUPS
 
 # Modelo exacto, nunca un alias `latest`. Opus 5.5 admite Zero Data Retention,
 # requisito de la sección 5.2 del documento de arquitectura.
@@ -26,10 +27,19 @@ def _agent(agent_id: str, label: str, tools: list[str], thresholds: dict[str, fl
 # Primer paso de toda lectura con IA, común a todos los ramos. El segundo, la Interpretación, es del
 # agente de cada ramo.
 INGESTION = "ingestion-agent"
+# Elige Consultas cuando la tarifa no reconoce una actividad. Es el único que elige: las listas de los
+# demás describen lo que su workflow consulta siempre.
+RESEARCH = "research-agent"
 
 AGENTS = [
     # Sin umbrales: no decide. Sus llamadas cuentan en el presupuesto del agente del ramo.
     _agent(INGESTION, "Ingesta", [], {}),
+    _agent(
+        RESEARCH,
+        "Investigación",
+        list(LOOKUPS),
+        {"max_lookups": 8, "max_seconds": 300, "token_budget": 20_000},
+    ),
     _agent(
         "property-uw-agent",
         "Property",

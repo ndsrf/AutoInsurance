@@ -36,7 +36,9 @@ def reservation(cfg: AgentConfig, workflow_id: str | None):
             async with Session() as s:
                 used = await s.scalar(
                     select(func.coalesce(func.sum(LlmCall.tokens_in + LlmCall.tokens_out), 0)).where(
-                        LlmCall.workflow_id == workflow_id
+                        # Cada presupuesto cuenta lo de sus agentes: investigar no deja sin leer al ramo.
+                        LlmCall.workflow_id == workflow_id,
+                        LlmCall.agent_id.in_(agents),
                     )
                 )
         left = budget - used - estimate

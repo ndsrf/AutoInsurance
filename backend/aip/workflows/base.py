@@ -81,6 +81,15 @@ def failure_type(e: ActivityError) -> str:
     return (e.cause.type or "") if isinstance(e.cause, ApplicationError) else ""
 
 
+def agent_responsible(cfg: AgentConfig) -> dict[str, Any]:
+    owner = cfg.responsible
+    return {
+        "rules": cfg.agent_id,
+        "version": cfg.version,
+        "responsible": owner.model_dump() if owner else None,
+    }
+
+
 def pinned_version(carried: int | None) -> int:
     """Versión de este Expediente. Se evalúa una sola vez, antes del primer comando."""
     if carried is not None:
@@ -167,14 +176,7 @@ class CaseWorkflow:
     def responsibles(self) -> list[dict[str, Any]]:
         """Versiones que deciden sin intervención, con la persona que responde de cada una."""
         assert self.cfg
-        owner = self.cfg.responsible
-        return [
-            {
-                "rules": self.cfg.agent_id,
-                "version": self.cfg.version,
-                "responsible": owner.model_dump() if owner else None,
-            }
-        ]
+        return [agent_responsible(self.cfg)]
 
     def blocker(self) -> str | None:
         return requests.conflict_blocker(self.kind, self.ex) or self.approval_blocker()
@@ -235,7 +237,7 @@ class CaseWorkflow:
                 )
                 problem = HUMAN_REASONS.get(failure_type(e), "El agente de extracción no responde")
         data: dict[str, Any] = {}
-        if self.version >= 8 and self.inp.attachments:
+        if self.version >= 9 and self.inp.attachments:
             await self._read_attachments(self.inp.attachments)
             data["replies"] = self.replies
         await self.project("DATA_EXTRACTED", data={"extraction": self.ex.model_dump(mode="json"), **data})
@@ -256,7 +258,7 @@ class CaseWorkflow:
             )
         except ActivityError as e:
             return None, HUMAN_REASONS.get(failure_type(e), "El agente de extracción no responde")
-        return envelope.contribution(doc.type, read) if self.version >= 8 else read, ""
+        return envelope.contribution(doc.type, read) if self.version >= 9 else read, ""
 
     async def _read_attachments(self, docs: list[DocumentRef]) -> None:
         """Junta con la solicitud los demás documentos del envío. Se leen a la vez y se unen en orden."""
@@ -292,7 +294,7 @@ class CaseWorkflow:
         """Lo que la lectura deja por confirmar pasa a una persona, diga lo que diga el Motor de reglas."""
         if problem:
             self.to_human(problem)
-        if self.version >= 8:
+        if self.version >= 9:
             self._explain()
 
     async def killed(self) -> bool:
@@ -579,7 +581,7 @@ class CaseWorkflow:
         for doc in reply.documents:
             number = len(self.replies) + 1
             entry: dict[str, Any] = {"document": doc.model_dump(), "at": workflow.now().isoformat()}
-            if self.version >= 8 and doc.type == DocType.NO_DATA:
+            if self.version >= 9 and doc.type == DocType.NO_DATA:
                 self.replies.append(entry)
                 continue
             read, why = await self._read_document(doc)
@@ -615,7 +617,7 @@ class CaseWorkflow:
             self.adjusted_premium = None
 
     def _enclosed(self) -> int:
-        return len(self.inp.attachments) if self.inp and self.version >= 8 else 0
+        return len(self.inp.attachments) if self.inp and self.version >= 9 else 0
 
     def _explain(self) -> None:
         """Añade a la decisión lo que las reglas no saben: qué ha pasado con el bróker."""

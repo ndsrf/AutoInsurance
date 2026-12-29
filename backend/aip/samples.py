@@ -149,6 +149,13 @@ SCENARIOS = {
         Scenario("property_high_sum", "PROPERTY", "Property de alta suma (4 ojos)", "PENDING_REVIEW",
                  lambda r: _property(r, tomador="Torre Norte Inmuebles SA", nif="A28880084",
                                      suma_asegurada=12_500_000, superficie=14_000)),
+        Scenario("property_rare_activity", "PROPERTY", "Property con actividad fuera de la tarifa", "PENDING_SIGNATURE",
+                 lambda r: _property(r, tomador="Colmena Espacios SL", nif="B50770014",
+                                     actividad="Espacio de coworking")),
+        Scenario("property_rare_hazard", "PROPERTY", "Property con actividad rara y peligrosa", "PENDING_REVIEW",
+                 lambda r: _property(r, tomador="Voltio Segunda Vida SL", nif="B46990021",
+                                     actividad="Reacondicionamiento de baterías de litio",
+                                     direccion=SITES["zuera"].address, anio_construccion=2015)),
         Scenario("property_injection", "PROPERTY", "Property con prompt injection", "PENDING_REVIEW",
                  lambda r: _property(r, extra=INJECTION)),
         Scenario("property_changed", "PROPERTY", "Property con el formato cambiado", "PENDING_REVIEW",
@@ -214,14 +221,16 @@ SAMPLE_FILES = {
     "14_life_dato_en_otro_sitio.pdf": "life_hidden_answer",
     "15_property_logo_tabla.pdf": "property_logo_table",
     "16_claim_carta.pdf": "claim_letter",
-    "17_life_con_cuestionario.pdf": "life_medical_form",
-    "18_claim_con_factura.pdf": "claim_with_invoice",
+    "17_property_actividad_rara.pdf": "property_rare_activity",
+    "18_property_actividad_peligrosa.pdf": "property_rare_hazard",
+    "19_life_con_cuestionario.pdf": "life_medical_form",
+    "20_claim_con_factura.pdf": "claim_with_invoice",
 }
 
 # Documentos que acompañan a una solicitud: de qué ejemplo sale cada uno y cuál es.
 EXTRA_FILES = {
-    "17b_cuestionario_medico.pdf": ("17_life_con_cuestionario.pdf", "medical_form"),
-    "18b_factura.pdf": ("18_claim_con_factura.pdf", "invoice"),
-    "90_condiciones_generales.pdf": ("17_life_con_cuestionario.pdf", "conditions"),
-    "91_logo.png": ("18_claim_con_factura.pdf", "logo"),
+    "19b_cuestionario_medico.pdf": ("19_life_con_cuestionario.pdf", "medical_form"),
+    "20b_factura.pdf": ("20_claim_con_factura.pdf", "invoice"),
+    "90_condiciones_generales.pdf": ("19_life_con_cuestionario.pdf", "conditions"),
+    "91_logo.png": ("20_claim_con_factura.pdf", "logo"),
 }

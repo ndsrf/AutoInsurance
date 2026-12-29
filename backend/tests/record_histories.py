@@ -105,6 +105,22 @@ async def property_corrected(h):
     return handle
 
 
+async def property_researched(h):
+    """La tarifa no reconoce la actividad: el agente consulta y se aprueba con la clase confirmada."""
+    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_rare_activity")
+    await result(handle)
+    return handle
+
+
+async def property_researched_again_open(h):
+    """Peligrosa y a una persona, que corrige la actividad: se vuelve a investigar."""
+    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_rare_hazard")
+    await reviewing(h, handle)
+    await h.update(handle, ANA, "correct_fields", {"actividad": "Obrador de churros"})
+    await event(h, "FIELDS_CORRECTED")
+    return handle
+
+
 async def property_other_format_open(h):
     """Todo en regla, pero leído con IA de un formato que no es el conocido."""
     h.world.read = from_structured("PROPERTY", scenario("property_auto"))
@@ -262,6 +278,8 @@ SITUATIONS = [
     property_corrected,
     property_other_format_open,
     claim_with_enclosures_open,
+    property_researched,
+    property_researched_again_open,
     life_waiting_broker_open,
     life_broker_replied,
     life_broker_silent_open,

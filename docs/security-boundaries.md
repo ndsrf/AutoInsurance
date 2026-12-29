@@ -22,6 +22,15 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 
 `backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. También oculta los nombres y domicilios que el documento identifica con un rótulo («Tomador:», «Dirección del riesgo:»), en todos los sitios donde se repitan. Un nombre sin rótulo, la edad y los antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`.
 
+## Lo que puede consultar un agente
+
+- La Investigación solo hace las Consultas de la lista de su versión. Lo comprueba el workflow, y el worker solo conoce las de
+  `backend/aip/lookups.py`. Todas son de lectura y ninguna llega al PAS ni al banco.
+- El NIF y la dirección los pone el código. El modelo recibe la actividad declarada, con el nombre, el NIF y la dirección del
+  Expediente ocultos, y lo que contestan las fuentes.
+- La actividad la escribe un tercero. Si intenta dar instrucciones, lo peor que consigue es que el agente consulte de menos, y entonces
+  decide una persona. El texto libre del modelo solo llega al catálogo de actividades y a la pantalla.
+
 ## Casos guardados en el Golden Dataset
 
 - `backend/aip/documents/anonymize.py` sustituye nombres, NIF, direcciones, contactos, cuentas y referencias por datos

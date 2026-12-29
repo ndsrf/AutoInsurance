@@ -5,7 +5,7 @@ import os
 import shutil
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -26,11 +26,15 @@ from aip.contracts import (
     DocumentRef,
     Extraction,
     Identity,
+    LookupChoice,
+    LookupStep,
     PayoutInput,
     Person,
     ProductConfig,
 )
+from aip.llm import research
 from aip.llm.client import from_structured
+from aip.lookups import LOOKUPS
 from aip.reference import BENEFICIARIES, SEED_POLICIES
 from aip.rules import authority
 from aip.rules.finance import valid_iban
@@ -93,6 +97,11 @@ class World:
         self.incoming = [{"status": "CONFIRMED", "amount": 3200.0}]
         self.calls: Counter[str] = Counter()
         self.actors: dict[str, str] = {}
+        self.allowlist = list(LOOKUPS)
+        self.chooses: Callable[[list[LookupStep]], LookupChoice] | None = None  # sin él, el lector simulado
+        self.lookups: list[tuple[str, str]] = []
+        self.broken_lookup: str | None = None
+        self.choose_error: str | None = None
         self.llm_error: str | None = None
         # Lo que devuelve la lectura, igual para todo o por nombre de fichero; sin ello, falla.
         self.read: Extraction | dict[str, Extraction] | None = None
@@ -131,6 +140,7 @@ class World:
                 provider="mock",
                 model="mock",
                 prompt_template="",
+                tool_allowlist=w.allowlist if agent_id == registry.RESEARCH else base["tool_allowlist"],
                 responsible=Person(sub="admin.arch", name="Alex"),
                 thresholds={
                     **base["thresholds"],
@@ -199,6 +209,25 @@ class World:
         @activity.defn
         async def fetch_mortality(age: int, smoker: bool) -> dict[str, Any]:
             return evaluation.mortality(age, smoker)
+
+        @activity.defn
+        async def choose_lookup(
+            kind: str, about: dict[str, str], steps: list[LookupStep], cfg: AgentConfig, on_behalf: str
+        ) -> LookupChoice:
+            if w.killed & {cfg.agent_id, on_behalf}:
+                raise ApplicationError("pausa", type="KillSwitchActive", non_retryable=True)
+            if w.choose_error:
+                raise ApplicationError("fallo", type=w.choose_error, non_retryable=True)
+            if w.chooses:
+                return w.chooses(steps)
+            return await research.choose(cfg, kind, about["actividad"], steps, [])
+
+        @activity.defn
+        async def run_lookup(tool: str, value: str) -> dict[str, Any]:
+            if tool == w.broken_lookup:
+                raise RuntimeError("la fuente no responde")
+            w.lookups.append((tool, value))
+            return getattr(evaluation, LOOKUPS[tool].path)(value)
 
         @activity.defn
         async def score_fraud(check: dict[str, Any]) -> dict[str, Any]:

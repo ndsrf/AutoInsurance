@@ -93,7 +93,7 @@ El panel **Simulador Demo**, a la derecha, hace de bróker, de firmante y de ban
 16. **Un correo sin referencia.** Con Ana García, lanza «Life con un dato sin contestar» y copia su NIF. En «Correo de un bróker»,
     elige ese mismo bróker, sin PDF, y escribe `Sobre el cliente con DNI …, ya os llamo`: no trae el dato, así que queda en
     **Correos sin asignar**. Escribe otro con `Fumador: No` y se une solo.
-17. **Varios documentos.** Con Ana García, envía `17_life_con_cuestionario.pdf`: el simulador le añade el cuestionario médico y las
+17. **Varios documentos.** Con Ana García, envía `19_life_con_cuestionario.pdf`: el simulador le añade el cuestionario médico y las
     condiciones generales. En el expediente, bajo el PDF, está lo que aporta cada uno. Después, como **Superusuario**, envíalo otra vez
     añadiendo `06_claim_normal.pdf`: son dos solicitudes, así que Ana y Laura confirman su parte en **Correos sin asignar**.
 
@@ -212,7 +212,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros remitentes
 ./seguros correo data/samples/01_property_auto_aprobable.pdf --de produccion@nortebrokers.example
 ./seguros correo data/samples/07_claim_fraudulento.pdf
-./seguros correo data/samples/18_claim_con_factura.pdf data/samples/18b_factura.pdf   # varios documentos
+./seguros correo data/samples/20_claim_con_factura.pdf data/samples/20b_factura.pdf   # varios documentos
 ./seguros correo --ejemplo LIFE                                            # sin PDF, con un texto ya escrito
 ./seguros correo --asunto "Seguro de vida" --texto "Tomador: Eva Gil. Edad: 41. Fumador: No"
 ./seguros correo data/samples/01_property_auto_aprobable.pdf --suplantado   # se rechaza
@@ -243,7 +243,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent
 
-# Comprobar los 28 casos contra su resultado esperado
+# Comprobar los 30 casos contra su resultado esperado
 ./seguros verificar
 ```
 
@@ -317,6 +317,19 @@ puede promocionar. El informe dice si el dato se perdió en la Ingesta o en la I
 
 Los ficheros y [cómo añadir uno](backend/aip/evals/reading_dataset/README.md) están en `backend/aip/evals/reading_dataset`.
 Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave.
+
+## Qué pasa si la tarifa no conoce la actividad
+
+Con «Espacio de coworking» no hay tasa. En vez de aplicar una genérica, un agente averigua a qué se dedica la empresa:
+
+1. Elige una consulta de una lista cerrada: registro mercantil, catálogo de actividades, ficha CNAE o última inspección.
+2. El workflow comprueba que la tiene permitida, la hace y le devuelve el resultado. El agente pide otra o termina.
+3. Las reglas concluyen. Si el registro y el catálogo coinciden en un código con tasa y sin peligros, la prima se calcula y sigue sola.
+
+En cualquier otro caso decide una persona, que ve qué se consultó, por qué y qué contestó cada fuente. También si se agotan los
+máximos: 8 consultas, 20.000 tokens o 5 minutos. El agente no pone precio, y si deja algo sin mirar el expediente no se aprueba solo.
+
+Pruébalo con «Property con actividad fuera de la tarifa» y «Property con actividad rara y peligrosa». Las fuentes son simuladas.
 
 ## Qué pasa si falta un dato
 

@@ -39,4 +39,4 @@ Javier aceptó los cinco puntos. No se ha hecho la entrevista de `grill-with-doc
 
 ## Impact
 
-Gateway, vigilante SFTP, workflows, portal, CLI, tests y documentación. Migración `0011` y versión 8 de workflow.
+Gateway, vigilante SFTP, workflows, portal, CLI, tests y documentación. Migración `0011` y versión 9 de workflow.

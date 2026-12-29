@@ -106,6 +106,15 @@ async def _enrichment(kind: str, risk: dict[str, Any]) -> dict[str, Any] | None:
     return out
 
 
+def _researched(case: Case) -> dict[str, Any]:
+    """Lo que concluyeron las reglas de la Investigación. No lleva datos del cliente."""
+    was = (case.data or {}).get("enrichment") or {}
+    kept = {"activity": was["activity"]} if "activity" in was else {}
+    if "research" in was:
+        kept["research"] = {"reasons": was["research"]["reasons"]}
+    return kept
+
+
 async def _build(case_id: str, body: Proposal, s: Db, ident: Identity) -> dict[str, Any]:
     """Caso anonimizado y lo que la persona necesita para juzgarlo. No guarda nada."""
     case = check_visible(await s.get(Case, case_id), ident)
@@ -145,7 +154,7 @@ async def _build(case_id: str, body: Proposal, s: Db, ident: Identity) -> dict[s
         "expected": {"route": body.route, "fields": expected},
     }
     if enrichment := await _enrichment(case.kind, read | correct):
-        built["enrichment"] = enrichment
+        built["enrichment"] = enrichment | _researched(case)
     warnings = []
     if unread := [str(i) for i, p in enumerate(read_as, 1) if p.unread]:
         warnings.append(f"Páginas sin leer, que el caso no lleva: {', '.join(unread)}")

@@ -23,7 +23,7 @@ admitía un PDF. Además, un correo puede traer solicitudes de dos clientes, y m
 - Una factura que coincide con el parte en número e importe no frena el pago: solo confirma. Si rellena o contradice algo, espera a una persona.
 - Los documentos Sin datos se guardan cifrados y se ven en el Expediente, pero no se envían al modelo.
 - Límites: 10 documentos, 100 páginas y 40 MB por Envío, además de los de cada fichero.
-- Es la versión 8 de workflow. Los Expedientes abiertos siguen con la suya.
+- Es la versión 9 de workflow. Los Expedientes abiertos siguen con la suya.
 
 ## Alternativas descartadas
 

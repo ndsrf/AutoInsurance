@@ -244,7 +244,7 @@ await step("Un correo sin referencia: se une por el DNI o lo asigna Ana", async 
 
 await step("Varios documentos: el que falta sale del cuestionario, y dos solicitudes las reparte cada área", async () => {
   const add = (name) => simulator.getByLabel("Añadir otro documento").selectOption(name);
-  await mail("17_life_con_cuestionario.pdf"); // el simulador ya le añade su cuestionario y las condiciones
+  await mail("19_life_con_cuestionario.pdf"); // el simulador ya le añade su cuestionario y las condiciones
   const id = await caseId("Correo aceptado");
   await openAsResponsible(id);
   const papers = main.getByRole("list", { name: "Documentos del expediente" });
@@ -258,7 +258,7 @@ await step("Varios documentos: el que falta sale del cuestionario, y dos solicit
   await gone(item(id));
 
   await as("super.lectura"); // el simulador completo, para adjuntar documentos de dos áreas
-  await simulator.getByLabel("PDF adjunto").selectOption("17_life_con_cuestionario.pdf");
+  await simulator.getByLabel("PDF adjunto").selectOption("19_life_con_cuestionario.pdf");
   await add("06_claim_normal.pdf");
   await simulator.getByRole("button", { name: "Enviar correo" }).click();
   await toast("Correos sin asignar").waitFor();
@@ -273,8 +273,8 @@ await step("Varios documentos: el que falta sale del cuestionario, y dos solicit
     await button("Confirmar el reparto").click();
     await toast("Documentos repartidos").waitFor();
   };
-  await confirm("ana.underwriter", "17b_cuestionario_medico.pdf", "06_claim_normal.pdf");
-  await confirm("laura.claims", "06_claim_normal.pdf", "17b_cuestionario_medico.pdf");
+  await confirm("ana.underwriter", "19b_cuestionario_medico.pdf", "06_claim_normal.pdf");
+  await confirm("laura.claims", "06_claim_normal.pdf", "19b_cuestionario_medico.pdf");
   await as("ana.underwriter");
   await module("Underwriter Workbench");
 });

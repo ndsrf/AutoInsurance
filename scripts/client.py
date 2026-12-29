@@ -153,4 +153,10 @@ def assignee(case_id: str, after: str | None = None) -> str:
 
 
 def decide(user: str, case_id: str, action: str = "APPROVE", **kw: Any) -> httpx.Response:
-    return api(user, "POST", f"/cases/{case_id}/decision", json={"action": action, **kw})
+    """Tras una corrección, los datos nuevos se ven un instante antes de que el Expediente admita la decisión: espera."""
+    limit = time.monotonic() + 15
+    while True:
+        r = api(user, "POST", f"/cases/{case_id}/decision", json={"action": action, **kw})
+        if r.status_code != 409 or "inténtalo de nuevo" not in r.text or time.monotonic() > limit:
+            return r
+        time.sleep(0.3)

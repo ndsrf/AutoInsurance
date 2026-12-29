@@ -11,6 +11,7 @@ import { NoAccess } from "./ui";
 const LABEL: Record<string, string> = {
   "/underwriting": "Underwriter Workbench",
   "/operations": "Claims y Finanzas",
+  "/mails": "Correos sin asignar",
   "/policies": "Pólizas",
   "/readings": "Lecturas",
   "/governance": "Gobierno IA",
@@ -42,7 +43,9 @@ function Frame({ children }: { children: ReactNode }) {
     const next = users.find((u) => u.username === username);
     if (next && screen && !next.screens.includes(screen)) router.push(next.screens[0]);
   };
+  const mails = useApi<unknown[]>(user.screens.includes("/mails") ? "/mails" : null, 10000);
   const unseen = alerts.data?.filter((a) => a.status === "OPEN").length ?? 0;
+  const count: Record<string, number> = { "/alerts": unseen, "/mails": mails.data?.length ?? 0 };
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-6 gap-y-2 bg-brand-dark px-5 py-2.5 text-white">
@@ -58,8 +61,8 @@ function Frame({ children }: { children: ReactNode }) {
               }`}
             >
               {LABEL[href] ?? href}
-              {href === "/alerts" && unseen > 0 && (
-                <span className="ml-1.5 rounded-full bg-bad px-1.5 text-xs font-semibold text-white">{unseen}</span>
+              {(count[href] ?? 0) > 0 && (
+                <span className="ml-1.5 rounded-full bg-bad px-1.5 text-xs font-semibold text-white">{count[href]}</span>
               )}
             </Link>
           ))}

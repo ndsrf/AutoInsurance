@@ -12,6 +12,9 @@
 | Juntar el PDF y el texto del correo que lo trae | En una solicitud nueva con PDF se lee el PDF y el texto no se tiene en cuenta. En una respuesta del bróker cuentan los dos. |
 | Leer la imagen o los adjuntos de un correo sin PDF | Solo se lee el texto. Las tablas de un correo HTML llegarían como texto seguido. |
 | Entender cualquier respuesta | Sin claves, el lector simulado entiende renglones como «Fumador: No» y los PDF de la demo. Lo demás lo completa una persona. |
+| Unir por DNI lo que llega por SFTP o por las API | Solo se hace con los correos. En los demás canales hace falta la referencia. |
+| Reconocer cualquier referencia del bróker | Se buscan rótulos como «Nuestra referencia» o «N/Ref.». Otra forma de escribirla no se guarda. |
+| Plazo para los Correos sin asignar | El menú enseña cuántos esperan. No hay alerta ni reparto. |
 | Insistir al bróker | Se le pide una vez de forma automática. Si no contesta en plazo, decide una persona. |
 | Pedir siempre lo justo | Los indicios de que un dato está en el documento se buscan con una lista de palabras por campo (`backend/aip/llm/traces.py`). Una expresión que no esté en la lista puede acabar en una petición innecesaria. |
 | Banco, ERP, PAS o proveedor de firma reales | Son mocks en `backend/aip/services/`. La firma y la confirmación de transferencias se simulan desde el portal. |

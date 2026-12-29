@@ -7,6 +7,7 @@ de `documents/variants.py`; con otros deja datos sin encontrar. Hace los dos pas
 
 import re
 from dataclasses import dataclass
+from itertools import zip_longest
 from typing import Any
 
 from .schemas import HEDGES, SPECS, FieldSpec, normalize
@@ -46,7 +47,7 @@ ALIASES = {
 
 
 # Frases con las que una carta o un correo dan cada dato. `v` es el valor y `q` la cita.
-_NAME = r"(?-i:[A-ZÁÉÍÓÚÑ][\w&-]*(?: (?:(?:de|del|la|las|los|y) )*[A-ZÁÉÍÓÚÑ][\w&-]*)*)"
+_NAME = r"(?-i:(?!(?:DNI|NIF|CIF)\b)[A-ZÁÉÍÓÚÑ][\w&-]*(?: (?:(?:de|del|la|las|los|y) )*[A-ZÁÉÍÓÚÑ][\w&-]*)*)"
 _MONEY = r"\d{1,3}(?:\.\d{3})+(?:,\d{2})? ?(?:€|EUR|euros)|\d+(?:,\d{2})? ?(?:€|EUR|euros)"
 _DATE = r"\d{2}/\d{2}/\d{4}"
 _WHO = (
@@ -124,13 +125,24 @@ def _find(spec: FieldSpec, pages: list[str], others: str) -> dict[str, Any]:
             conf = 0.92 - (0.18 if HEDGES.search(value) else 0)
             return _field(spec, value, number, m.group().strip(), conf)
     for number, page in enumerate(pages, 1):
-        flat = " ".join(page.split())
+        flat = " ".join(page.split()) if spec.name in LONG else _sentences(page)
         for pattern in (*spec.prose, *PROSE.get(spec.name, ())):
             if m := re.search(pattern, flat, re.IGNORECASE):
                 quote = m["q"]
                 conf = 0.94 - (0.16 if HEDGES.search(quote) else 0)
                 return _field(spec, m["v"], number, quote, conf)
     return _field(spec, "", 0, "", 0.0)
+
+
+def _sentences(page: str) -> str:
+    """Une los renglones que se partieron por falta de sitio y separa los que acabaron antes, como un asunto."""
+    lines = [line for raw in page.splitlines() if (line := " ".join(raw.split()))]
+    width = 0.85 * max(map(len, lines), default=0)
+    flat = ""
+    for line, following in zip_longest(lines, lines[1:], fillvalue=""):
+        ended = len(line) + 1 + len(following.split(" ")[0]) < width
+        flat += line + ("; " if ended else " ")
+    return flat.strip()
 
 
 def _field(spec: FieldSpec, value: str, page: int, quote: str, conf: float) -> dict[str, Any]:

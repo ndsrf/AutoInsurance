@@ -20,7 +20,7 @@ from aip.llm import client
 from aip.llm.reading import read_document
 from aip.llm.schemas import SPECS
 from aip.samples import SCENARIOS
-from aip.services.gateway import governance, ingest, simulator
+from aip.services.gateway import governance, ingest, placement, simulator
 
 BY_KIND = {"PROPERTY": "property_auto", "LIFE": "life_auto", "ENDORSEMENT": "endorsement_auto",
            "CLAIM": "claim_normal", "PREMIUM": "premium_confirmed"}  # fmt: skip
@@ -315,6 +315,7 @@ def mailbox(monkeypatch):
         return await execute(), False
 
     monkeypatch.setattr(ingest, "Session", found.session)
+    monkeypatch.setattr(placement, "Session", found.session)
     monkeypatch.setattr(ingest, "_start", start)
     monkeypatch.setattr(ingest, "idempotent", once)
     return started
@@ -376,9 +377,6 @@ async def test_forwarded_text_counts_in_a_new_request(mailbox):
     ("body", "reason"),
     [
         ("", "Escribe la solicitud"),
-        ("Hola, ¿cómo va lo mío?", "No se reconoce"),
-        ("Seguro de vida. Fumador: No. Es para SOL-2026-1.", "no es un Expediente abierto tuyo"),
-        ("Seguro de vida. Fumador: No. Es para SOL-2026-404.", "no es un Expediente abierto tuyo"),
         ("Seguro de vida. " + "x" * 20_000, "demasiado largo"),
     ],
 )

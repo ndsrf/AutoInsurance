@@ -28,6 +28,7 @@ VIEW: dict[str, frozenset[Role]] = {
 SCREENS: dict[str, frozenset[Role]] = {
     "/underwriting": UW,
     "/operations": OPS,
+    "/mails": CASEWORK,
     "/policies": CASEWORK,
     "/readings": CASEWORK,
     "/governance": frozenset({Role.GOVERNANCE}),

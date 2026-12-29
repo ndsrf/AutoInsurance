@@ -92,6 +92,7 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "motivos": decision.get("reasons", []),
         "canal": c["channel"],
         "broker": c["broker_id"],
+        "referencia_del_broker": c["broker_reference"],
         "importe": c["amount"],
         "prima": c["premium"],
         "poliza": c["policy_id"],
@@ -245,7 +246,42 @@ def cmd_correo(args: argparse.Namespace) -> Any:
         subject,
         body,
     )
-    return settle(ok(r)["case_id"], args)
+    sent = ok(r)
+    if sent["case_id"]:
+        return settle(sent["case_id"], args)
+    return {"correo": sent["mail_id"], "estado": "SIN_ASIGNAR", "motivo": sent["reason"]}
+
+
+def cmd_correos(args: argparse.Namespace) -> Any:
+    """Los que no se sabe a qué expediente pertenecen."""
+    path = "/mails?status=resolved" if args.resueltos else "/mails"
+    return [
+        {
+            "correo": m["id"],
+            "broker": m["broker_id"],
+            "motivo": m["reason"],
+            "posibles": {c["id"]: c["awaiting"] for c in m["candidates"]},
+            "expediente": m["case_id"],
+        }
+        for m in ok(api(args.como, "GET", path))
+    ]
+
+
+def cmd_asignar_correo(args: argparse.Namespace) -> Any:
+    path = f"/mails/{args.correo}"
+    if args.descartar:
+        r = ok(api(args.como, "POST", f"{path}/discard", json={"reason": args.descartar}))
+        return {"correo": r["id"], "estado": "DESCARTADO"}
+    if args.nuevo:
+        return settle(ok(api(args.como, "POST", f"{path}/open", json={"kind": args.nuevo}))["case_id"], args)
+    seen = len(case(args.a)["audit"])
+    ok(api(args.como, "POST", f"{path}/assign", json={"case_id": args.a}))
+
+    def joined() -> bool:
+        return any(e["event"] == "BROKER_REPLIED" for e in case(args.a)["audit"][seen:])
+
+    poll(joined, "lectura del correo", 60)
+    return evidence(case(args.a))
 
 
 def cmd_responder(args: argparse.Namespace) -> Any:
@@ -738,6 +774,19 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--de", default="produccion@atlas-correduria.example", metavar="REMITENTE")
     s.add_argument("--suplantado", action="store_true", help="el correo no supera DMARC")
     s.add_argument("--message-id", help="repetirlo simula una entrega duplicada")
+    waits(s)
+    s = add("correos", cmd_correos, "Correos que no se sabe a qué expediente pertenecen")
+    s.add_argument("--resueltos", action="store_true")
+    s.add_argument("--como", metavar="USUARIO", default=READER)
+    s = add(
+        "asignar-correo", cmd_asignar_correo, "Une un correo a un expediente, abre otro con él o lo descarta"
+    )
+    s.add_argument("correo", metavar="MAIL-n")
+    what = s.add_mutually_exclusive_group(required=True)
+    what.add_argument("--a", metavar="EXPEDIENTE")
+    what.add_argument("--nuevo", choices=["PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM"])
+    what.add_argument("--descartar", metavar="MOTIVO")
+    s.add_argument("--como", metavar="USUARIO", default="ana.underwriter")
     waits(s)
     s = add(
         "responder",

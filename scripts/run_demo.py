@@ -28,6 +28,7 @@ from client import (
     http,
     launch,
     ok,
+    opened,
     poll,
     reply,
     send_email,
@@ -221,7 +222,7 @@ def emails() -> None:
     sender = "produccion@nortebrokers.example"
     for mail in ok(api(READER, "GET", "/sim/mailbox"))["emails"]:
         sent = send_email(sender, uuid.uuid4().hex, subject=mail["subject"], body=mail["body"])
-        c = wait(ok(sent)["case_id"], "PENDING_REVIEW")
+        c = wait(opened(ok(sent)), "PENDING_REVIEW")
         check(
             f"Solo con el texto del correo: {mail['kind']} a una persona",
             c["kind"] == mail["kind"] and "sin PDF" in reasons(c),
@@ -233,7 +234,62 @@ def emails() -> None:
         who = "laura.claims" if c["kind"] == "CLAIM" else assignee(c["id"])
         ok(decide(who, c["id"], "REJECT", justification="Prueba de correo sin PDF"))
     r = send_email(sender, uuid.uuid4().hex, subject="Hola", body="¿Comemos el jueves?")
-    check("Un correo que no pide nada se rechaza con el motivo", r.status_code == 422, r.text)
+    check("Un correo que no pide nada espera a una persona", ok(r)["status"] == "UNASSIGNED", r.text)
+    mail = ok(r)["mail_id"]
+    ok(api("ana.underwriter", "POST", f"/mails/{mail}/discard", json={"reason": "No es de un seguro"}))
+
+
+def unreferenced() -> None:
+    section("3c. Correos sin nuestra referencia")
+    sender, nif = "produccion@nortebrokers.example", f"{random.randrange(10**8):08d}K"
+    reference = f"NB-{random.randrange(10**6)}"
+    text = (
+        f"Seguro de vida\nNuestra referencia: {reference}\nTomador: Persona De Prueba\nNIF/CIF: {nif}\nEdad: 40\n"
+        "Profesión: Docente\nÍndice de masa corporal: 22\nAntecedentes médicos: Ninguno\nCapital asegurado: 100.000 EUR"
+    )
+
+    def mail(body: str) -> dict[str, Any]:
+        return ok(send_email(sender, uuid.uuid4().hex, subject="Datos de mi cliente", body=body))
+
+    first = mail(text)["case_id"]
+    c = wait(first, "PENDING_REVIEW", "WAITING_BROKER")
+    check("Se guarda la referencia del bróker", c["broker_reference"] == reference, c["broker_reference"])
+    r = mail(f"DNI {nif}, no fuma")
+    check("Solo con el DNI, si no se había pedido el dato, elige una persona", r["status"] == "UNASSIGNED", r)
+    seen = [m["id"] for m in ok(api("ana.underwriter", "GET", "/mails"))]
+    others = [m["id"] for m in ok(api("laura.claims", "GET", "/mails"))]
+    check("...en la bandeja de suscripción y no en la de siniestros", r["mail_id"] in seen, seen)
+    check("...que no lo ve", r["mail_id"] not in others, others)
+    hidden = api("admin.arch", "GET", f"/mails/{r['mail_id']}")
+    check("...ni Gobierno IA", hidden.status_code == 403, hidden.text)
+    if c["status"] == "PENDING_REVIEW":
+        ok(decide(assignee(first), first, "REQUEST_INFO", justification="Falta un dato", fields=["fumador"]))
+        wait(first, "WAITING_BROKER")
+    joined = mail(f"Hola, sobre el cliente con DNI {nif}, fumador: No")
+    check("Con el DNI y el dato pedido, se une solo", joined["case_id"] == first, joined)
+    c = poll(
+        lambda: (x := case(first))["status"] == "PENDING_REVIEW" and x["data"].get("replies") and x,
+        "respuesta",
+    )
+    check("...y lo confirma una persona", "Respuesta del bróker" in reasons(c), reasons(c))
+    why = next((e["details"]["reason"] for e in c["audit"] if e["event"] == "MAIL_MATCHED"), "")
+    check("...con el motivo anotado", "mismo DNI o NIF" in why, why)
+    ok(api("ana.underwriter", "POST", f"/mails/{r['mail_id']}/assign", json={"case_id": first}))
+    c = poll(
+        lambda: (x := case(first))["status"] == "PENDING_REVIEW" and len(x["data"]["replies"]) == 2 and x,
+        "asignación",
+    )
+    check("El que esperaba se une a mano", any(e["event"] == "MAIL_ASSIGNED" for e in c["audit"]))
+    again = mail(text + "\nFumador: No")
+    check("La solicitud repetida no abre otro Expediente", again["status"] == "UNASSIGNED", again)
+    ok(api("ana.underwriter", "POST", f"/mails/{again['mail_id']}/discard", json={"reason": "Repetida"}))
+    ok(decide(assignee(first), first))
+    c = wait(first, "PENDING_SIGNATURE")
+    policy = next(p for p in ok(api("ana.underwriter", "GET", "/pas/policies")) if p["id"] == c["policy_id"])
+    internal = policy["internal_ref"]
+    check("La póliza lleva también su referencia interna", internal.startswith("PAS-"), policy)
+    sent = " ".join(n["subject"] + n["body"] for n in c["notifications"])
+    check("...que no sale en los avisos al bróker", policy["id"] in sent and internal not in sent, sent)
 
 
 def endorsements() -> None:
@@ -695,6 +751,7 @@ def main() -> int:
         policy = underwriting()
         readings()
         emails()
+        unreferenced()
         endorsements()
         claims()
         premiums(policy)

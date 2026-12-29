@@ -26,7 +26,8 @@ const button = (name) => main.getByRole("button", { name }).first();
 const row = (id) => main.locator("tr", { hasText: id }).first();
 // Solo las filas de la lista: el historial de al lado también nombra el expediente.
 const item = (id) => main.locator("li:has(> button)", { hasText: id });
-const module = (name) => page.getByRole("navigation", { name: "Módulos" }).getByText(name, { exact: true }).click();
+const module = (name) =>
+  page.getByRole("navigation", { name: "Módulos" }).getByRole("link", { name: new RegExp(`^${name}`) }).click(); // puede llevar contador
 const as = async (username) => {
   await page.locator("header select").selectOption(username);
   await page.waitForLoadState("networkidle").catch(() => {});
@@ -125,7 +126,9 @@ await step("Confianza baja: la suscriptora corrige y aprueba", async () => {
 await step("Solicitud escrita en el correo, sin PDF: se lee en dos pasos y la confirma su responsable", async () => {
   await simulator.getByLabel("Rellenar con un ejemplo").selectOption("PROPERTY");
   const body = simulator.getByLabel("Texto del correo");
-  await body.fill(`${await body.inputValue()}\n\nGracias por la rapidez.`);
+  // Un cliente nuevo: si ya tuviera otra solicitud abierta, el correo iría a «Correos sin asignar».
+  const nif = `B${Date.now().toString().slice(-8)}`;
+  await body.fill(`${(await body.inputValue()).replace(/[A-Z]\d{8}/, nif)}\n\nGracias por la rapidez.`);
   await simulator.scrollIntoViewIfNeeded();
   await shot("18-correo-sin-pdf");
   await simulator.getByRole("button", { name: "Enviar correo" }).click();
@@ -207,6 +210,36 @@ await step("Falta un dato: se pide solo, el bróker contesta y Ana confirma", as
   await shot("14-respuesta-del-broker");
   await button("Aprobar").click();
   await gone(item(id));
+});
+
+await step("Un correo sin referencia: se une por el DNI o lo asigna Ana", async () => {
+  const dni = `${Date.now().toString().slice(-8)}K`;
+  const write = async (text) => {
+    await simulator.getByLabel("Asunto").fill("Datos de mi cliente");
+    await simulator.getByLabel("Texto del correo").fill(text);
+    await simulator.getByRole("button", { name: "Enviar correo" }).click();
+  };
+  await write(
+    `Seguro de vida\nNuestra referencia: AT-${dni.slice(2, 7)}\nTomador: Marina Soler\nNIF/CIF: ${dni}\nEdad: 40\nProfesión: Docente\n` +
+      "Índice de masa corporal: 22\nAntecedentes médicos: Ninguno\nCapital asegurado: 100.000 EUR",
+  );
+  const id = await caseId("Correo aceptado");
+  await main.getByText("Todos", { exact: true }).first().click();
+  await item(id).getByText("Marina Soler").waitFor(); // hasta que se lee, nadie sabe de qué cliente es
+  await write(`Sobre mi cliente con DNI ${dni}: ya os llamo mañana.`);
+  await toast("Correos sin asignar").waitFor();
+  await module("Correos sin asignar");
+  const mail = main.locator("section[aria-label^='Correo MAIL-']");
+  await main.locator("button[aria-pressed]").last().click();
+  await mail.getByText(`DNI ${dni}`).waitFor();
+  await mail.getByText(id).waitFor();
+  await shot("23-correos-sin-asignar");
+  await mail.getByRole("button", { name: "Unir a este" }).click();
+  await toast(`Correo unido a ${id}`).waitFor();
+  await module("Pólizas");
+  await main.getByText("Referencia interna del PAS").waitFor();
+  await shot("24-referencias-de-la-poliza");
+  await module("Underwriter Workbench");
 });
 
 await step("El dato está con otras palabras: Ana lo ve en el documento", async () => {
@@ -433,7 +466,7 @@ await step("Cada persona ve solo lo suyo y el superusuario lo ve todo", async ()
   await shot("21-sin-acceso");
   await as("super.lectura");
   await main.getByRole("heading", { name: "Pólizas" }).waitFor();
-  if ((await menu()).length !== 9) throw new Error("Al superusuario le faltan pantallas");
+  if ((await menu()).length !== 10) throw new Error("Al superusuario le faltan pantallas");
   await module("Underwriter Workbench");
   await main.getByText(/^Todos/).first().click();
   await item(issued).click();

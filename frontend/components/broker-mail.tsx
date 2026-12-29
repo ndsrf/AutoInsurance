@@ -75,8 +75,9 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
       if (file) form.set("file", file);
       form.set("subject", request ? `RE: ${request.case_id}: necesitamos información` : subject);
       form.set("body", text);
-      const r = await call<{ case_id: string }>("/ingest/email", "POST", form);
+      const r = await call<{ case_id: string | null; reason?: string }>("/ingest/email", "POST", form);
       answer("");
+      if (!r.case_id) return `Está en «Correos sin asignar». ${r.reason}.`;
       onSent(r.case_id);
     });
 
@@ -162,7 +163,8 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
         </select>
       </label>
       {!request && chosen === NONE && (
-        <p className="text-xs text-muted">Los datos se leen del texto y una persona los confirma antes de decidir.</p>
+        <p className="text-xs text-muted">Una persona confirma los datos antes de decidir. Si contestas a algo sin su referencia, se busca por DNI o NIF y, si hay
+          dudas, va a «Correos sin asignar».</p>
       )}
       {!request && chosen !== NONE && text.trim() && (
         <p className="text-xs text-warn">Con un PDF, la solicitud se lee del PDF. El texto del correo no se tiene en cuenta.</p>

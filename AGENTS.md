@@ -42,6 +42,8 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros reasignar SOL-2026-8800 --motivo "Vacaciones"   # a quien tenga menos carga
 ./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter   # sin --como, su Responsable
 ./seguros responder SOL-2026-8800 --texto "Fumador: No"   # contesta como bróker a una petición
+./seguros correos                        # correos sin asignar, con el motivo y los expedientes posibles
+./seguros asignar-correo MAIL-101 --a SOL-2026-8800   # o --nuevo LIFE, o --descartar "Motivo"
 ./seguros ver SOL-2026-8800
 ./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
 ./seguros producto ver PROPERTY         # versiones de tarifas, coberturas y Franquicia

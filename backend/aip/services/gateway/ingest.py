@@ -4,11 +4,12 @@ import asyncio
 import hashlib
 import hmac
 import re
+from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
-from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 from sqlalchemy import select
 
 from ... import config
@@ -22,17 +23,21 @@ from ...contracts import (
     PremiumInput,
     Role,
 )
-from ...db import Broker, Case, CaseSequence, IngestKey, Policy, Session, idempotent
+from ...db import AuditEvent, Broker, Case, CaseSequence, IngestKey, Policy, Session, idempotent
 from ...documents.classify import classify
 from ...documents.formats import MAIL_TITLE
 from ...documents.generator import letter
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.schemas import SPECS
+from ...llm.traces import mentioned
+from ...rules.matching import Candidate, Place, Verdict, place
+from ...rules.requests import critical
 from ...security.access import CASEWORK
 from ...security.identity import require
 from ...storage import store_document
 from ...temporal import connect
 from .deps import workflow_update
+from .placement import Attachment, broker_reference, candidates, keep, nifs
 
 router = APIRouter(prefix="/ingest", tags=["Ingesta"])
 
@@ -99,6 +104,7 @@ async def _start(
     structured: dict[str, Any] | None,
     force_qa: bool,
     sla_seconds: int | None,
+    own_reference: str | None = None,
 ) -> dict[str, Any]:
     namespace = await _namespace(kind, text)
     async with Session() as s:
@@ -117,6 +123,7 @@ async def _start(
                 namespace=namespace,
                 channel=channel,
                 broker_id=broker_id,
+                broker_reference=own_reference or broker_reference(text),
                 title=ref.filename if ref else "Entrada estructurada",
                 document=ref.model_dump() if ref else None,
                 data={},
@@ -143,6 +150,12 @@ def written(text: str) -> str:
     """Lo que ha escrito el bróker, sin el correo anterior."""
     m = QUOTED.search(text)
     return (text[: m.start()] if m else text).strip()
+
+
+def said(text: str) -> str:
+    """Lo que dice el correo. Lo arrastrado cuenta si es de un tercero, pero no si es nuestra petición."""
+    m = QUOTED.search(text)
+    return written(text) if m and REFERENCE.search(text[m.start() :]) else text.strip()
 
 
 async def _open_case(reference: str, broker_id: str) -> Case | None:
@@ -176,6 +189,7 @@ async def submit(
     key: str | None = None,
     reference: str | None = None,
     message: str = "",
+    own_reference: str | None = None,
 ) -> dict[str, Any]:
     """Abre un Expediente o, con `reference`, une el envío al que ya está abierto."""
     await _broker(broker_id)
@@ -186,12 +200,7 @@ async def submit(
             raise HTTPException(404, f"No tienes ningún Expediente {reference.upper()}")
     document, text = None, str(structured or "")
     if data is not None:
-        try:
-            count = inspect(data)
-        except InvalidDocument as e:
-            raise HTTPException(422, str(e)) from e
-        # Basta con las primeras páginas escaneadas: la lectura completa la hace el worker.
-        pages = [p.text for p in await asyncio.to_thread(read_pages, data, CLASSIFY_OCR_PAGES)]
+        count, pages = await _skim(data)
         found, text = classify(pages), " ".join(pages)
         if case and found and found != case.kind:
             raise HTTPException(
@@ -201,22 +210,11 @@ async def submit(
         if kind not in SPECS:
             raise HTTPException(422, "No se reconoce el tipo de documento. Indícalo al enviarlo por la API")
         document = (filename, data, count)
-    elif not case and structured is None:
-        kind = classify([message])
-        if kind not in SPECS:
-            raise HTTPException(
-                422,
-                "No se reconoce qué pide el correo. Nómbralo («seguro multirriesgo», «seguro de vida», "
-                "«suplemento», «parte de siniestro» o «justificante de transferencia») o adjunta un PDF",
-            )
-        mail = letter(MAIL_TITLE, message)
-        document, text = ("correo.pdf", mail, inspect(mail)), message
     files = [document] if document else []
     if case:
         kind = Kind(case.kind)
         if message:
-            mail = letter(f"{MAIL_TITLE} sobre {case.id}", message)
-            files.insert(0, ("correo.pdf", mail, inspect(mail)))
+            files.insert(0, _letter(f"{MAIL_TITLE} sobre {case.id}", message))
             text = f"{message}\n{text}"
         if not files:
             raise HTTPException(422, "La respuesta está vacía: escribe los datos o adjunta un PDF")
@@ -234,16 +232,146 @@ async def submit(
             structured=structured,
             force_qa=force_qa,
             sla_seconds=sla_seconds,
+            own_reference=own_reference,
         )
 
     if not key:
         return await execute()
+    body = {"broker": broker_id, "kind": kind, "text": text}
+    if case:
+        body["case"] = case.id
+    return await _once(broker_id, key, body, execute)
+
+
+async def _once(
+    broker_id: str, key: str, body: dict[str, Any], execute: Callable[[], Awaitable[dict[str, Any]]]
+) -> dict[str, Any]:
     async with KEYED, Session() as s:
-        body = {"broker": broker_id, "kind": kind, "text": text}
-        if case:
-            body["case"] = case.id
         result, replay = await idempotent(s, IngestKey, f"{broker_id}:{key}", body, execute)
     return result | {"replayed": replay}
+
+
+async def _skim(data: bytes) -> tuple[int, list[str]]:
+    """Cuántas páginas tiene y qué dicen. Basta con las primeras escaneadas: el worker lo lee entero."""
+    try:
+        count = inspect(data)
+    except InvalidDocument as e:
+        raise HTTPException(422, str(e)) from e
+    return count, [p.text for p in await asyncio.to_thread(read_pages, data, CLASSIFY_OCR_PAGES)]
+
+
+def _letter(title: str, text: str) -> Attachment:
+    pdf = letter(title, text)
+    return "correo.pdf", pdf, inspect(pdf)
+
+
+async def join_mail(
+    case: Case, text: str, files: list[Attachment], *, key: str, event: str, actor: str, reason: str
+) -> dict[str, Any]:
+    """Une un correo sin referencia y deja anotado por qué."""
+    first = [_letter(f"{MAIL_TITLE} sobre {case.id}", text)] if text else []
+    result = await _join(case, first + files, key)
+    async with Session() as s:
+        s.add(AuditEvent(case_id=case.id, actor=actor, event=event, details={"reason": reason}))
+        await s.commit()
+    return result
+
+
+async def open_mail(
+    kind: Kind, broker_id: str, text: str, files: list[Attachment], force_qa: bool = False
+) -> dict[str, Any]:
+    """Abre un Expediente con un correo. Si trae un PDF, se lee el PDF y no el texto."""
+    document = files[0] if files else _letter(MAIL_TITLE, text)
+    pages = (await _skim(document[1]))[1] if files else []
+    return await _start(
+        kind=kind,
+        channel=Channel.EMAIL,
+        broker_id=broker_id,
+        text=" ".join(pages) or text,
+        document=document,
+        structured=None,
+        force_qa=force_qa,
+        sla_seconds=None,
+        own_reference=broker_reference(text),
+    )
+
+
+async def _unreferenced(
+    *,
+    broker_id: str,
+    text: str,
+    data: bytes | None,
+    filename: str,
+    force_qa: bool,
+    key: str,
+    new: bool,
+) -> dict[str, Any]:
+    """Un correo sin nuestra referencia: se une a su Expediente, abre otro o espera a una persona."""
+    await _broker(broker_id)
+    files: list[Attachment] = []
+    pages: list[str] = []
+    if data is not None:
+        count, pages = await _skim(data)
+        files = [(filename, data, count)]
+    recognised = classify(pages) if pages else None
+    kind = recognised or classify([text])
+    needed = critical(kind) if kind else []
+    complete = bool(recognised) or len(mentioned(kind, needed, [text])) > len(needed) / 2 if kind else False
+    unknown = REFERENCE.search(text) if data is None else None
+    everything = [text, *pages]
+
+    async def decide() -> tuple[Verdict, list[Candidate]]:
+        if new and kind:
+            return Verdict(Place.NEW, "Solicitud nueva"), []
+        found = await candidates(broker_id, everything)
+        if unknown:
+            # Parece una respuesta: abrir otro Expediente con ella lo duplicaría.
+            why = f"Nombra {unknown.group().upper()}, que no es un Expediente abierto de ese bróker"
+            return Verdict(Place.INBOX, why), found
+        verdict = place(
+            found,
+            kind=kind,
+            complete=complete,
+            pdf=bool(recognised),
+            identified=bool(nifs("\n".join(everything)) or broker_reference("\n".join(everything))),
+        )
+        if verdict.place == Place.NEW and files and not recognised:
+            return Verdict(Place.INBOX, "No se reconoce qué es el PDF adjunto"), found
+        return verdict, found
+
+    async def execute() -> dict[str, Any]:
+        verdict, found = await decide()
+        if verdict.place == Place.NEW:
+            assert kind
+            return await open_mail(kind, broker_id, text, files, force_qa)
+        reason = verdict.reason
+        if verdict.case_id and (case := await _open_case(verdict.case_id, broker_id)):
+            try:
+                return await join_mail(
+                    case, text, files, key=key, event="MAIL_MATCHED", actor="system", reason=reason
+                )
+            except HTTPException as e:
+                if e.status_code != 409:
+                    raise
+                # Ha cambiado mientras tanto: el correo no se pierde.
+                reason = f"No se ha podido unir a su Expediente: {e.detail}"
+        return await keep(
+            broker_id=broker_id,
+            kind=kind,
+            reason=reason,
+            found=found,
+            text=text,
+            files=files,
+            pages=everything,
+        )
+
+    # Lo que decide `execute` depende del momento: no entra en la huella del envío.
+    body = {
+        "broker": broker_id,
+        "kind": kind,
+        "text": " ".join(pages) if recognised else " ".join(everything),
+    }
+    return await _once(broker_id, key, body, execute)
 
 
 def _acting_broker(ident: Identity, broker_id: str | None) -> str:
@@ -258,6 +386,11 @@ def _acting_broker(ident: Identity, broker_id: str | None) -> str:
 
 
 Key = Annotated[str | None, Header(alias="Idempotency-Key", max_length=200)]
+BrokerReference = Annotated[str | None, Form(max_length=40)]
+
+
+def clean_reference(text: str | None) -> str | None:
+    return (text or "").strip().upper() or None
 
 
 @router.post("/documents", status_code=202)
@@ -267,12 +400,14 @@ async def documents(
     kind: Annotated[Kind | None, Form()] = None,
     force_qa: Annotated[bool, Form()] = False,
     reference: Annotated[str | None, Form()] = None,
+    broker_reference: BrokerReference = None,
     key: Key = None,
     ident: Identity = Depends(broker_or_staff),
 ) -> dict[str, Any]:
     """API de documentos no estructurados. `kind` solo hace falta si el tipo no se reconoce.
 
-    Con `reference`, el documento es la respuesta a una petición sobre ese Expediente.
+    Con `reference`, el documento es la respuesta a una petición sobre ese Expediente. `broker_reference` es
+    cómo lo llama el bróker.
     """
     return await submit(
         kind=kind,
@@ -283,6 +418,7 @@ async def documents(
         force_qa=force_qa,
         key=key,
         reference=reference,
+        own_reference=clean_reference(broker_reference),
     )
 
 
@@ -296,8 +432,12 @@ async def receive_email(
     force_qa: bool = False,
     subject: str = "",
     body: str = "",
+    new: bool = False,
 ) -> dict[str, Any]:
-    """Primera barrera del canal de correo: autenticación del envío y remitente registrado."""
+    """Primera barrera del canal de correo: autenticación del envío y remitente registrado.
+
+    `new` es del simulador, que lanza casos sueltos: abre un Expediente sin buscar si ya hay otro.
+    """
     failed = [name for name, result in checks.items() if result != "pass"]
     if failed:
         raise HTTPException(403, f"Correo rechazado: falla {', '.join(failed)}")
@@ -312,21 +452,22 @@ async def receive_email(
         # En el texto puede ser una simple mención: solo cuenta si ese Expediente sigue abierto.
         case = await _open_case(m.group(), broker)
         reference = case.id if case and not case.closed_at else None
-    if data is None and not reference:
-        if not body.strip():
+    if not reference:
+        if data is None and not body.strip():
             raise HTTPException(
                 422, "Escribe la solicitud en el correo, adjunta un PDF o pon en el asunto la referencia"
             )
-        if m := REFERENCE.search(message):
-            # Parece una respuesta: abrir otro Expediente con ella lo duplicaría.
-            raise HTTPException(
-                422,
-                f"{m.group().upper()} no es un Expediente abierto tuyo. Quita la referencia o adjunta un PDF",
-            )
-        if len(body) > MAX_TEXT:
+        if data is None and len(body) > MAX_TEXT:
             raise HTTPException(422, "El correo es demasiado largo: envía la solicitud en un PDF")
-        # Entero, también lo reenviado: en una solicitud nueva los datos pueden venir del cliente.
-        message = f"{subject.strip()}\n{body.strip()}".strip()
+        return await _unreferenced(
+            broker_id=broker,
+            text=f"{subject.strip()}\n{said(body[:MAX_TEXT])}".strip(),
+            data=data,
+            filename=filename,
+            force_qa=force_qa,
+            key=f"email:{message_id}",
+            new=new,
+        )
     return await submit(
         channel=Channel.EMAIL,
         broker_id=broker,
@@ -353,8 +494,8 @@ async def email(
 ) -> dict[str, Any]:
     """Correo ya recibido por el MTA (simulado), con los resultados de autenticación.
 
-    Si el asunto lleva la referencia de un Expediente del bróker, es una respuesta y se une a él. Sin
-    referencia ni PDF, el texto es una solicitud nueva.
+    Con la referencia de un Expediente del bróker, es una respuesta y se une a él. Sin ella, se busca por DNI
+    o NIF y por la referencia del bróker. Si no está claro, queda en «Correos sin asignar», sin `case_id`.
     """
     return await receive_email(
         sender=sender,
@@ -411,6 +552,7 @@ class Submission(BaseModel):
     data: dict[str, Any]
     force_qa: bool = False
     sla_seconds: int | None = None
+    broker_reference: str | None = Field(None, max_length=40)
 
 
 def validate_structured(kind: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -444,4 +586,5 @@ async def submissions(
         force_qa=body.force_qa,
         sla_seconds=body.sla_seconds,
         key=key,
+        own_reference=clean_reference(body.broker_reference),
     )

@@ -21,12 +21,39 @@ USERS = [
     ("laura.claims", "Laura Medina", "Tramitadora de siniestros", ["claims_handler"]),
     ("david.finance1", "David Soler", "Finanzas (firmante 1)", ["finance"]),
     ("elena.finance2", "Elena Prat", "Finanzas (firmante 2)", ["finance"]),
+    # Con límite alto: Laura y David no pueden aprobar cualquier importe.
+    ("hugo.claims", "Hugo Rivas", "Responsable de siniestros", ["claims_handler"]),
+    ("sergio.finance3", "Sergio Lago", "Tesorero", ["finance"]),
     ("admin.arch", "Alex Molina", "Gobierno IA / Arquitectura", ["ai_governance"]),
     # Segundas firmas: quien propone un cambio o pausa un agente no lo aprueba ni lo reactiva.
     ("marta.senior", "Marta Vidal", "Suscriptora sénior", ["underwriter", "senior_underwriter"]),
+    (
+        "lucia.vida",
+        "Lucía Ferrer",
+        "Suscriptora sénior de Life",
+        ["underwriter", "senior_underwriter"],
+    ),
     ("nuria.gov", "Nuria Sanz", "Gobierno IA (segunda firma)", ["ai_governance"]),
     ("super.lectura", "Superusuario", "Lo ve todo, solo lectura", ["superuser"]),
 ]
+
+# Hasta qué importe puede aprobar cada persona en cada área: suma asegurada en suscripción, importe a pagar
+# en siniestros, transferencia en pagos y prima en cobros. Con 0 no puede hacer nada en ella.
+AUTHORITY_LIMITS = {
+    "ana.underwriter": {"PROPERTY": 5_000_000, "LIFE": 500_000},
+    "carlos.qa": {"PROPERTY": 25_000_000, "LIFE": 0},
+    "marta.senior": {"PROPERTY": 25_000_000, "LIFE": 5_000_000},
+    "lucia.vida": {"PROPERTY": 0, "LIFE": 5_000_000},
+    "laura.claims": {"CLAIM": 5_000},
+    "hugo.claims": {"CLAIM": 250_000},
+    "david.finance1": {"PAYOUT": 10_000, "PREMIUM": 5_000},
+    "elena.finance2": {"PAYOUT": 250_000, "PREMIUM": 100_000},
+    # Hacen falta dos con límite alto: cada firma de un pago cubre el importe entero.
+    "sergio.finance3": {"PAYOUT": 250_000, "PREMIUM": 0},
+}
+# Responden de las versiones iniciales. Las siguientes, quien las promociona.
+AGENT_RESPONSIBLE = "admin.arch"
+PRODUCT_RESPONSIBLE = {"PROPERTY": "carlos.qa", "LIFE": "lucia.vida"}
 
 
 @dataclass(frozen=True)

@@ -136,5 +136,15 @@ def wait(case_id: str, *statuses: str, timeout: float = TIMEOUT) -> dict[str, An
         raise TimeoutError(f"{e}; quedó en {last.get('status')}") from None
 
 
+def assignee(case_id: str, after: str | None = None) -> str:
+    """Quién tiene que decidir. `after` es quien acaba de firmar: se espera a que pase a otra persona."""
+
+    def found() -> str | None:
+        who = case(case_id)["assigned_to"]
+        return who if who != after else None
+
+    return poll(found, f"responsable de {case_id}", 30)
+
+
 def decide(user: str, case_id: str, action: str = "APPROVE", **kw: Any) -> httpx.Response:
     return api(user, "POST", f"/cases/{case_id}/decision", json={"action": action, **kw})

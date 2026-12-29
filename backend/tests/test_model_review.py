@@ -37,6 +37,9 @@ justifications = st.sampled_from(["", "  ", "Revisado"])
 class Case:
     """Un Expediente en marcha. Las activities se quedan paradas hasta que se deja avanzar (`drain`)."""
 
+    # El entrelazado del reparto y los límites se prueba en test_authority.py.
+    ungated = ("load_authority", "assign_case")
+
     def __init__(self, scenario: str, drop: str | None = None) -> None:
         self.kind = SCENARIOS[scenario].kind
         data = SCENARIOS[scenario].build(random.Random(1))
@@ -50,7 +53,7 @@ class Case:
         activities = {a.__name__: a for a in self.world.activities()}
 
         async def activity(name: str, args: list[Any]) -> Any:
-            if self.gated:
+            if self.gated and name not in self.ungated:
                 gate = self.temporal.loop.create_future()
                 self.gates.append(gate)
                 await gate
@@ -103,6 +106,7 @@ class ReviewMachine(RuleBasedStateMachine):
         self.sum = float(self.case.data[SUM[kind]])
         self.required = 2 if self.sum > self.case.wf.t["four_eyes_sum"] else 1
         self.signers: list[str] = []
+        self.turn = ANA.sub
         self.adjusted: float | None = None
         self.correcting = False
         self.asking = False
@@ -127,6 +131,8 @@ class ReviewMachine(RuleBasedStateMachine):
             return "rol"
         if action == Action.APPROVE and who.sub in self.signers:
             return "misma persona"
+        if who.sub != self.turn:
+            return "asignado a otra persona"
         if action == Action.SEND_TO_SIU:
             return "sin SIU"
         if action != Action.APPROVE and not justification.strip():
@@ -155,6 +161,8 @@ class ReviewMachine(RuleBasedStateMachine):
             self.adjusted = premium
         if action == Action.APPROVE:
             self.signers.append(who.sub)
+            if len(self.signers) < self.required:
+                self.turn = CARLOS.sub if who.sub == ANA.sub else ANA.sub
         if action != Action.APPROVE or len(self.signers) >= self.required:
             self.outcome = action
 
@@ -171,9 +179,7 @@ class ReviewMachine(RuleBasedStateMachine):
         kind = self.case.kind
         field, text = (SUM[kind], str(value)) if name == 0 else ("proteccion", "Rociadores")
         allowed = (
-            self.outcome is None
-            and "underwriter" in who.roles
-            and not (field == "proteccion" and kind == "LIFE")
+            self.outcome is None and who.sub == self.turn and not (field == "proteccion" and kind == "LIFE")
         )
         accepted = self.case.update(who, "correct_fields", {field: text}) is not None
         assert accepted == allowed
@@ -251,7 +257,7 @@ def test_correction_discards_the_signed_premium_adjustment() -> None:
     case = Case("property_high_sum")
     try:
         approve(case, ANA, adjusted_premium=ADJUSTED, justification="Descuento")
-        assert case.update(ANA, "correct_fields", {"suma_asegurada": "20000000"})
+        assert case.update(CARLOS, "correct_fields", {"suma_asegurada": "20000000"})
         case.drain()
         approve(case, CARLOS)
         approve(case, ANA)

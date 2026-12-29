@@ -17,6 +17,8 @@ Si algo falla, o para copiar y recuperar los datos, mira [docs/runbooks.md](docs
 
 - **Cuatro ojos** para promocionar un agente o una tarifa (`carlos.qa` y `marta.senior`) y para reactivar un
   agente (`admin.arch` y `nuria.gov`).
+- **Límites por persona** en cada ramo, en siniestros, en pagos y en primas. Cada una aprueba hasta el suyo; con 0 no puede
+  hacer nada en esa área, aunque sea sénior. Ver [Quién decide cada expediente](#quién-decide-cada-expediente).
 - **Auditoría** que no se puede cambiar: `./seguros auditoria`.
 - **Llamadas al modelo**: `./seguros traza <expediente>`. Las trazas de servicios, en Jaeger (`http://localhost:16686`).
 - **Alertas** sin avisos repetidos: `/alerts` o `./seguros alertas`.
@@ -56,8 +58,8 @@ El panel **Simulador Demo**, a la derecha, hace de bróker, de firmante y de ban
    **Enviar correo**. En la pestaña **Todos** aparece el expediente aprobado sin intervención, con la página y la cita de cada
    dato. En «Firma externa (PAS)», pulsa **Firmar**.
 2. **Un correo falso.** Marca **Suplantado** y envíalo otra vez: se rechaza y no se crea ningún expediente. Desmárcalo.
-3. **La IA duda.** Envía `02_property_baja_confianza.pdf`. En **Mi cola** verás la frase ambigua resaltada en el PDF y
-   los motivos. Pulsa **Corregir datos**, cambia la cubierta a «Hormigón», guarda y **Aprobar**.
+3. **La IA duda.** Envía `02_property_baja_confianza.pdf`. Se asigna a quien tenga menos carga: si no está en
+   **Mi cola**, ábrelo en **Equipo** y entra como su responsable. Verás la frase ambigua resaltada en el PDF y los motivos. Pulsa **Corregir datos**, cambia la cubierta a «Hormigón», guarda y **Aprobar**.
 4. **Control de calidad.** Marca **Forzar muestra QA** y lanza «Property auto-aprobable». Cambia a Carlos Ruiz, abre
    **Inspección aleatoria**, inspecciona el caso y registra una discrepancia: pasa a candidata del Golden Dataset.
 5. **Siniestros.** Con Laura Medina, en **Claims y Finanzas**, lanza los cuatro: «pago automático» acaba pagado,
@@ -76,12 +78,16 @@ El panel **Simulador Demo**, a la derecha, hace de bróker, de firmante y de ban
    marca lo que esté mal y guarda. En «Probar un PDF» puedes subir uno tuyo sin crear ningún expediente.
 11. **Qué ha pasado.** En **Pólizas**, elige una póliza: verás en orden todos sus pasos y si cada uno fue automático, de una
     persona o de un tercero. La misma lista aparece al abrir un siniestro, un pago o cualquier expediente.
-12. **Un caso raro.** Con Carlos Ruiz, abre un expediente de Property o Life y pulsa **Guardar en el Golden Dataset**. Di qué
+12. **Un caso raro.** Con Carlos Ruiz, abre un expediente de Property y pulsa **Guardar en el Golden Dataset**. Di qué
     decisión debería salir, lee cómo queda sin datos personales y guárdalo. Está en **Inspección aleatoria**, y desde ahí se retira.
 
-12. **Falta un dato.** Con Ana García, lanza «Life con un dato sin contestar» y abre la pestaña **Esperando**: la petición ya ha
-    salido. En «Correo de un bróker», elige el expediente en **Contesta a**, escribe `Fumador: No` y envía: vuelve a **Mi cola**
-    con la prima calculada, para que Ana lo confirme.
+13. **Falta un dato.** Con Ana García, lanza «Life con un dato sin contestar» y abre la pestaña **Esperando**: la petición ya ha
+    salido. En «Correo de un bróker», elige el expediente en **Contesta a**, escribe `Fumador: No` y envía: vuelve a la cola
+    con la prima calculada, para que su responsable lo confirme.
+14. **Cada uno con su límite.** Con Carlos Ruiz, lanza «Life fuera de la edad de contratación» y ábrelo en **Equipo**. Carlos es
+    sénior, pero su límite en Life es 0: no puede decidir ni reasignar. Las reglas solo proponen rechazarlo. Entra como Marta Vidal
+    y pásaselo a otra persona. Los límites están en la pantalla **Equipo**.
+    Después, con Laura Medina, lanza «Siniestro a tramitador» y ábrelo: supera sus 5.000 €, así que lo aprueba Hugo Rivas.
 
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
 
@@ -222,7 +228,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent
 
-# Comprobar los 22 casos contra su resultado esperado
+# Comprobar los 23 casos contra su resultado esperado
 ./seguros verificar
 ```
 
@@ -269,6 +275,50 @@ llama por teléfono, una persona escribe el dato en «Datos que faltan».
 - La petición automática es solo para solicitudes de Property y Life. En los demás casos la envía una persona.
 
 Los correos no salen de la demo: se leen y se contestan desde el simulador o con `./seguros responder`.
+
+## Quién decide cada expediente
+
+Los expedientes de Property, Life y Suplementos que necesitan a una persona se reparten solos. Van a quien esté disponible, tenga
+límite suficiente en el ramo y lleve menos carga. La carga cuenta la dificultad y lo cerca que está el plazo.
+
+| Persona de la demo | Property | Life |
+| --- | --- | --- |
+| Ana García | 5.000.000 € | 500.000 € |
+| Carlos Ruiz, sénior | 25.000.000 € | 0 |
+| Marta Vidal, sénior | 25.000.000 € | 5.000.000 € |
+| Lucía Ferrer, sénior de Life | 0 | 5.000.000 € |
+
+![Pantalla Equipo: límites de suscripción, siniestros y Finanzas, con la carga y la disponibilidad de cada suscriptor](docs/capturas/equipo.webp)
+
+En siniestros y Finanzas no hay reparto: la cola es de todo el equipo, y aprueba quien tenga límite para el importe.
+
+| Persona de la demo | Siniestros | Pagos | Primas |
+| --- | --- | --- | --- |
+| Laura Medina | 5.000 € | | |
+| Hugo Rivas | 250.000 € | | |
+| David Soler | | 10.000 € | 5.000 € |
+| Elena Prat | | 250.000 € | 100.000 € |
+| Sergio Lago | | 250.000 € | 0 |
+
+- En siniestros cuenta lo que se va a pagar. En un pago, cada una de las dos firmas tiene que cubrir el importe entero. En una prima,
+  la mayor cantidad entre la esperada y la recibida.
+- En suscripción solo decide su responsable, y su límite tiene que cubrir la suma entera. Si hacen falta dos firmas, la segunda va a otra persona
+  cuyo límite también la cubra.
+- El límite se comprueba al decidir. Si se cambia, vale al momento, también para lo que ya estaba asignado.
+- Un sénior reasigna solo en los ramos en los que tiene límite. Si nadie puede llevar un expediente, queda sin asignar.
+- Los límites los cambia Gobierno IA (`admin.arch`) con un motivo. Nadie cambia el suyo.
+- Lo que se aprueba solo consta como Sistema, con la versión de las reglas y la persona que responde de ellas. En Life nada se
+  rechaza sin una persona.
+
+```bash
+./seguros equipo
+./seguros equipo limite ana.underwriter LIFE 0 --motivo "Cambia de equipo"
+./seguros equipo limite laura.claims CLAIM 10000 --motivo "Ascenso"
+./seguros equipo disponible ana.underwriter no
+./seguros reasignar SOL-2026-8800 --a marta.senior --motivo "Vacaciones"
+```
+
+Ver [ADR 007](docs/adr/007-reparto-y-autorizaciones.md).
 
 ## Ampliar cuando hay más trabajo
 
@@ -323,7 +373,8 @@ se reparten los Expedientes. `make load` comprueba las tres cosas y sale con 1 s
 
 ## Cambiar tarifas, coberturas y franquicia
 
-Están en el Registro de producto, no en el código. En el portal, entra como Carlos Ruiz y abre **Producto**. Desde la
+Están en el Registro de producto, no en el código. En el portal, entra como Carlos Ruiz y abre **Producto**. Para
+Life, entra como Lucía Ferrer o Marta Vidal, porque Carlos no tiene límite en ese ramo. Desde la
 terminal:
 
 ```bash

@@ -92,7 +92,7 @@ export function Tabs<T extends string>({
   options: { id: T; label: string; count?: number }[];
 }) {
   return (
-    <div role="tablist" className="flex flex-wrap gap-1 border-b border-line">
+    <div role="tablist" className="flex flex-wrap border-b border-line">
       {options.map((o) => (
         <button
           key={o.id}
@@ -100,7 +100,7 @@ export function Tabs<T extends string>({
           type="button"
           aria-selected={o.id === value}
           onClick={() => onChange(o.id)}
-          className={`-mb-px border-b-2 px-2.5 py-2 text-sm font-semibold ${
+          className={`-mb-px border-b-2 px-2 py-2 text-sm font-semibold ${
             o.id === value ? "border-brand text-brand" : "border-transparent text-muted hover:text-ink"
           }`}
         >

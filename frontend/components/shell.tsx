@@ -14,6 +14,7 @@ const LABEL: Record<string, string> = {
   "/policies": "Pólizas",
   "/readings": "Lecturas",
   "/governance": "Gobierno IA",
+  "/team": "Equipo",
   "/qa": "Inspección aleatoria",
   "/product": "Producto",
   "/alerts": "Alertas",

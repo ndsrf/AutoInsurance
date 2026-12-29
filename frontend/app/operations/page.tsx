@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { CaseHeader, DecisionForm, DocumentViewer, Fields, Reasons, Row, useFocus } from "@/components/case";
 import { MissingData } from "@/components/broker-request";
+import { useMyLimit } from "@/components/team";
 import { CaseHistory } from "@/components/history";
 import {
   Badge,
@@ -290,7 +291,8 @@ function PayoutSwitch() {
   const { busy, run } = useAction();
   const { data, error, reload } = useApi<Switch[]>("/governance/kill-switches");
   const sw = data?.find((s) => s.agent_id === "finance-payout-agent");
-  const able = sw && (user.roles.includes("ai_governance") || (user.roles.includes("finance") && !sw.engaged));
+  const limit = useMyLimit("PAYOUT");
+  const able = sw && (user.roles.includes("ai_governance") || (limit > 0 && !sw.engaged));
 
   return (
     <Stat

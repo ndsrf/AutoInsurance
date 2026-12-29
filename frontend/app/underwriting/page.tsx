@@ -13,10 +13,11 @@ import {
 import { MissingData } from "@/components/broker-request";
 import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
+import { Assignment } from "@/components/team";
 import { Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
 import { KIND, eur, eur0, show, timeLeft, when } from "@/lib/format";
-import { useApi } from "@/lib/session";
-import type { CaseDetail, CaseRow } from "@/lib/types";
+import { useApi, useSession } from "@/lib/session";
+import type { CaseDetail, CaseRow, User } from "@/lib/types";
 
 const UW = "PROPERTY,LIFE,ENDORSEMENT";
 const TERMS: Record<string, string> = {
@@ -26,21 +27,40 @@ const TERMS: Record<string, string> = {
   direccion: "Dirección",
 };
 
-export default function Workbench() {
-  const [view, setView] = useState<"queue" | "waiting" | "all">("queue");
+/** Los expedientes anteriores al reparto no tienen Responsable: los ve toda la cola. */
+const isMine = (c: CaseRow, user: User) =>
+  c.review?.assignee === undefined ? user.roles.includes("underwriter") : c.assigned_to === user.username;
+
+export default function Page() {
+  const { user } = useSession();
+  // Quien no suscribe no tiene cola propia: al cambiar a esa persona, empieza en «Equipo».
+  return <Workbench key={String(user.roles.includes("underwriter"))} />;
+}
+
+function Workbench() {
+  const { user, users } = useSession();
+  const [view, setView] = useState<"mine" | "team" | "waiting" | "all">(
+    user.roles.includes("underwriter") ? "mine" : "team",
+  );
   const [kind, setKind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const queue = useApi<CaseRow[]>("/cases?queue=UNDERWRITING");
   const waiting = useApi<CaseRow[]>(`/cases?kind=${UW}&status=WAITING_BROKER`);
   const all = useApi<CaseRow[]>(view === "all" ? `/cases?kind=${UW}` : null);
-  const source = { queue, waiting, all }[view];
-  const rows = source.data?.filter((c) => !kind || c.kind === kind);
+  const source = { mine: queue, team: queue, waiting, all }[view];
+  const own = queue.data?.filter((c) => isMine(c, user));
+  const rows = (view === "mine" ? own : source.data)?.filter((c) => !kind || c.kind === kind);
+  const pending = view === "mine" || view === "team";
+  const responsible = (c: CaseRow) =>
+    c.review?.assignee === undefined
+      ? "De toda la cola"
+      : (users.find((u) => u.username === c.assigned_to)?.name ?? c.assigned_to ?? "Sin asignar");
   const selected = picked ?? rows?.[0]?.id ?? null;
 
   return (
     <>
       <PageTitle title="Underwriter Workbench" />
-      <div className="grid gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
+      <div className="grid gap-4 xl:grid-cols-[20rem_minmax(0,1fr)]">
         <Panel className="self-start">
           <Tabs
             value={view}
@@ -49,7 +69,8 @@ export default function Workbench() {
               setPicked(null);
             }}
             options={[
-              { id: "queue", label: "Mi cola", count: queue.data?.length },
+              { id: "mine", label: "Mi cola", count: own?.length },
+              { id: "team", label: "Equipo", count: queue.data?.length },
               { id: "waiting", label: "Esperando", count: waiting.data?.length },
               { id: "all", label: "Todos" },
             ]}
@@ -72,7 +93,9 @@ export default function Workbench() {
           {source.error && <ErrorNote>{source.error}</ErrorNote>}
           {rows?.length === 0 && (
             <Empty>
-              {view === "queue"
+              {view === "mine" && queue.data?.length
+                ? "No tienes nada asignado. En «Equipo» está lo que llevan los demás."
+                : pending
                 ? "No hay nada pendiente. Lanza «Property con confianza baja» desde el simulador."
                 : view === "waiting"
                   ? "Ningún expediente espera al bróker. Lanza «Life con un dato sin contestar» desde el simulador."
@@ -98,8 +121,13 @@ export default function Workbench() {
                     <span>{c.id}</span>
                     <span>{eur0(c.amount)}</span>
                   </span>
-                  {view === "queue" ? (
+                  {pending ? (
                     <span className="mt-1 block text-xs">
+                      {view === "team" && (
+                        <span className={`block ${c.review?.assignee === null ? "font-semibold text-bad" : "text-muted"}`}>
+                          {responsible(c)}
+                        </span>
+                      )}
                       <span className="line-clamp-2">{c.reasons[0]}</span>
                       <span className={c.sla_breached ? "font-semibold text-bad" : "font-semibold text-warn"}>
                         {c.sla_breached ? "SLA vencido" : `Quedan ${timeLeft(c.sla_due_at)}`}
@@ -164,6 +192,7 @@ function Detail({ id }: { id: string }) {
         )}
         <MissingData key={c.id} c={c} onFocus={setFocus} reload={reload} />
         <DecisionForm c={c} reload={reload} />
+        <Assignment key={`${c.id}-${c.assigned_to}`} c={c} reload={reload} />
         <Fields c={c} focus={focus} onFocus={setFocus} reload={reload} />
         {en && Object.keys(en).length > 0 && (
           <Panel title="Comprobaciones internas">

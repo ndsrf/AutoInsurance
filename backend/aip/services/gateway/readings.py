@@ -25,7 +25,7 @@ from ...rules.reading import confirmation_reason
 from ...security.access import CASEWORK
 from ...security.identity import require
 from ..common import Db
-from .deps import check_visible, visible_kinds, workflow_update
+from .deps import check_visible, require_case_authority, visible_kinds, workflow_update
 
 router = APIRouter(prefix="/readings", tags=["Lecturas"])
 caseworker = require(*CASEWORK)
@@ -130,6 +130,7 @@ class Review(BaseModel):
 async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
     """Confirma la lectura o señala qué está mal. Si el Expediente espera a una persona, también lo corrige."""
     case = check_visible(await s.get(Case, case_id, with_for_update=True), ident)
+    await require_case_authority(s, ident, case)
     ex = (case.data or {}).get("extraction") or {}
     if not ex.get("reading"):
         raise HTTPException(404, "Este expediente no tiene una lectura de PDF que revisar")

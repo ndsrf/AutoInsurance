@@ -41,10 +41,19 @@ ACTIONS = {
     "pedir-informacion": "REQUEST_INFO",
     "derivar-siu": "SEND_TO_SIU",
 }
-REVIEWER = {"UNDERWRITING": "ana.underwriter", "CLAIMS": "laura.claims", "FINANCE": "david.finance1"}
-OWNER = "carlos.qa"  # el producto lo cambia suscripción sénior
+REVIEWER = {
+    "UNDERWRITING": "ana.underwriter",
+    "CLAIMS": "laura.claims",
+    "FINANCE": "david.finance1",
+}
+# El producto lo cambia suscripción sénior con autorización en el ramo.
+OWNER = {"PROPERTY": "carlos.qa", "LIFE": "lucia.vida"}
 APPROVER = "marta.senior"  # 4 ojos: promociona otra persona
-SCREEN = {"CLAIM": "/operations", "PAYOUT": "/operations?tab=payouts", "PREMIUM": "/operations?tab=premiums"}
+SCREEN = {
+    "CLAIM": "/operations",
+    "PAYOUT": "/operations?tab=payouts",
+    "PREMIUM": "/operations?tab=premiums",
+}
 
 
 class Mismatch(Exception):
@@ -58,7 +67,11 @@ class Mismatch(Exception):
 def evidence(c: dict[str, Any]) -> dict[str, Any]:
     """Lo que una persona vería en el portal, en una estructura estable."""
     d = c["data"]
-    decision, review, extraction = (d.get("decision") or {}, d.get("review"), d.get("extraction") or {})
+    decision, review, extraction = (
+        d.get("decision") or {},
+        d.get("review"),
+        d.get("extraction") or {},
+    )
     payout = payout_of(c["id"]) if c["kind"] == "CLAIM" else None
     return {
         "id": c["id"],
@@ -67,6 +80,15 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "estado": c["status"],
         "ruta": c["route"],
         "version_workflow": c["workflow_version"],
+        "responsable": c["assigned_to"],
+        "decidido_por_reglas": [
+            {
+                "reglas": r["rules"],
+                "version": r["version"],
+                "responsable": (r["responsible"] or {}).get("sub"),
+            }
+            for r in (d.get("automatic") or {}).get("rules", [])
+        ],
         "motivos": decision.get("reasons", []),
         "canal": c["channel"],
         "broker": c["broker_id"],
@@ -76,7 +98,10 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "version_producto": (d.get("product") or {}).get("version"),
         "fraude": (d.get("fraud") or {}).get("level"),
         "pago": {"id": payout["id"], "estado": payout["status"]} if payout else None,
-        "firmas": {"requeridas": review["required"], "de": [a["sub"] for a in review["approvals"]]}
+        "firmas": {
+            "requeridas": review["required"],
+            "de": [a["sub"] for a in review["approvals"]],
+        }
         if review
         else None,
         "faltan": missing(c),
@@ -90,7 +115,10 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         else None,
         "respuestas": [r["document"]["filename"] for r in d.get("replies", [])],
         "sin_coincidir": {
-            k: {"teniamos": extraction["fields"][k]["value"], "dice_el_broker": f["value"]}
+            k: {
+                "teniamos": extraction["fields"][k]["value"],
+                "dice_el_broker": f["value"],
+            }
             for k, f in (extraction.get("conflicts") or {}).items()
         },
         "campos": {
@@ -119,9 +147,27 @@ def missing(c: dict[str, Any]) -> dict[str, dict[str, str]] | None:
 
 
 def reviewer(c: dict[str, Any]) -> str:
+    """Su Responsable, porque nadie más puede. En las colas sin reparto, quien llegue al importe con menos límite."""
+    if c["assigned_to"]:
+        return c["assigned_to"]
     queue = c["queue"] or (c["data"].get("review") or {}).get("queue") or ""
     by_kind = {"CLAIM": "CLAIMS", "PAYOUT": "FINANCE", "PREMIUM": "FINANCE"}.get(c["kind"], "UNDERWRITING")
-    return REVIEWER[queue or by_kind]
+    queue = queue or by_kind
+    default = REVIEWER[queue]
+    if queue not in ("CLAIMS", "FINANCE"):
+        return default
+    review = c["data"].get("review") or {}
+    needed, signed = (
+        review.get("amount") or 0,
+        {a["sub"] for a in review.get("approvals", [])},
+    )
+    limits = {
+        m["username"]: m["limits"].get(c["kind"], 0)
+        for m in ok(api("admin.arch", "GET", "/team"))["members"]
+        if m["username"] not in signed
+    }
+    able = [u for u, limit in limits.items() if 0 < limit >= needed]
+    return min(able, key=lambda u: limits[u], default=default)
 
 
 def payout_of(claim_id: str) -> dict[str, Any] | None:
@@ -258,7 +304,12 @@ def cmd_leer(args: argparse.Namespace) -> Any:
         "leido_con": "código" if ex["provider"] == "none" else ex["model"],
         "necesita_persona": r["needs_person"],
         "campos": {
-            k: {"valor": f["value"], "confianza": f["confidence"], "pagina": f["page"], "cita": f["quote"]}
+            k: {
+                "valor": f["value"],
+                "confianza": f["confidence"],
+                "pagina": f["page"],
+                "cita": f["quote"],
+            }
             for k, f in ex["fields"].items()
         },
     }
@@ -302,7 +353,13 @@ def cmd_versiones(args: argparse.Namespace) -> Any:
 def cmd_cola(args: argparse.Namespace) -> Any:
     rows = ok(api(READER, "GET", "/cases?status=PENDING_REVIEW&limit=500"))
     return [
-        {"id": c["id"], "cola": c["queue"], "titulo": c["title"], "motivo": (c["reasons"] or [""])[0]}
+        {
+            "id": c["id"],
+            "cola": c["queue"],
+            "responsable": c["assigned_to"],
+            "titulo": c["title"],
+            "motivo": (c["reasons"] or [""])[0],
+        }
         for c in rows
     ]
 
@@ -310,7 +367,11 @@ def cmd_cola(args: argparse.Namespace) -> Any:
 def cmd_decidir(args: argparse.Namespace) -> Any:
     before = case(args.expediente)
     who = args.como or reviewer(before)
-    body = {"justification": args.motivo, "adjusted_premium": args.prima, "fields": args.datos}
+    body = {
+        "justification": args.motivo,
+        "adjusted_premium": args.prima,
+        "fields": args.datos,
+    }
     seen = len(before["audit"])
     ack = ok(decide(who, args.expediente, ACTIONS[args.accion], **body))
     complete = (
@@ -328,12 +389,65 @@ def cmd_decidir(args: argparse.Namespace) -> Any:
     return evidence(case(args.expediente))
 
 
+def cmd_reasignar(args: argparse.Namespace) -> Any:
+    body = {"to": args.a, "reason": args.motivo}
+    ok(api(args.como, "POST", f"/cases/{args.expediente}/assignee", json=body))
+    return evidence(case(args.expediente))
+
+
+def cmd_equipo(args: argparse.Namespace) -> Any:
+    """Quién puede decidir qué, hasta qué suma y cuánto lleva encima."""
+    path = f"/team/{args.persona}"
+    if args.operacion == "limite":
+        body = {"limit": args.importe, "reason": args.motivo}
+        ok(
+            api(
+                args.como or "admin.arch",
+                "PUT",
+                f"{path}/limits/{args.area}",
+                json=body,
+            )
+        )
+    elif args.operacion == "disponible":
+        body = {"available": args.valor == "si"}
+        ok(api(args.como or args.persona, "PUT", f"{path}/availability", json=body))
+    team = ok(api("admin.arch", "GET", "/team"))
+    return {
+        "sin_asignar": team["unassigned"],
+        "personas": [
+            {
+                "usuario": m["username"],
+                "nombre": m["name"],
+                "limites": m["limits"],
+            }
+            | (
+                {
+                    "senior": m["senior"],
+                    "disponible": m["available"],
+                    "carga": m["load"],
+                    "expedientes": m["open_cases"],
+                }
+                if "PROPERTY" in m["limits"]  # el reparto es solo de suscripción
+                else {}
+            )
+            for m in team["members"]
+        ],
+    }
+
+
 def cmd_corregir(args: argparse.Namespace) -> Any:
     before = case(args.expediente)
     who = args.como or reviewer(before)
     fields = dict(f.split("=", 1) for f in args.campo)
     seen = len(before["audit"])
-    ok(api(who, "POST", f"/cases/{args.expediente}/corrections", json={"fields": fields}))
+    ok(
+        api(
+            who,
+            "POST",
+            f"/cases/{args.expediente}/corrections",
+            json={"fields": fields},
+        )
+    )
 
     def recalculated() -> bool:
         return any(e["event"] == "FIELDS_CORRECTED" for e in case(args.expediente)["audit"][seen:])
@@ -370,7 +484,7 @@ def cmd_producto(args: argparse.Namespace) -> Any:
     path = f"/product/{args.ramo}"
     if args.operacion in ("evaluar", "promocionar"):
         action = {"evaluar": "evaluate", "promocionar": "promote"}[args.operacion]
-        who = APPROVER if args.operacion == "promocionar" else OWNER
+        who = APPROVER if args.operacion == "promocionar" else OWNER[args.ramo]
         row = ok(api(who, "POST", f"{path}/versions/{args.version}/{action}"))
         if args.operacion == "evaluar" and not row["evaluation"]["passed"]:
             raise Mismatch(product_view(row))
@@ -387,7 +501,16 @@ def cmd_producto(args: argparse.Namespace) -> Any:
         terms["coverages"] = args.coberturas.split(",")
     if args.franquicia is not None:
         terms["deductible"] = args.franquicia
-    return product_view(ok(api(OWNER, "POST", f"{path}/drafts", json={"terms": terms, "notes": args.motivo})))
+    return product_view(
+        ok(
+            api(
+                OWNER[args.ramo],
+                "POST",
+                f"{path}/drafts",
+                json={"terms": terms, "notes": args.motivo},
+            )
+        )
+    )
 
 
 def product_view(v: dict[str, Any]) -> dict[str, Any]:
@@ -397,6 +520,7 @@ def product_view(v: dict[str, Any]) -> dict[str, Any]:
         "version": v["version"],
         "estado": v["status"],
         "autor": v["created_by"],
+        "responsable": v["responsible"],
         "notas": v["notes"],
         "tasas_por_mil": {r["activity"]: r["rate"] for r in terms["activity_rates"]},
         "factores": terms["factors"],
@@ -489,12 +613,17 @@ def cmd_guardar_caso(args: argparse.Namespace) -> Any:
     known = {s["name"]: read.get(s["name"], {}).get("value") for s in c["field_specs"] if s["critical"]}
     values = {k: _typed(v) for k, v in known.items() if v is not None}
     values |= dict(f.split("=", 1) for f in args.campo)
-    body = {"title": args.titulo, "route": args.decision, "fields": values, "hide": args.ocultar}
+    body = {
+        "title": args.titulo,
+        "route": args.decision,
+        "fields": values,
+        "hide": args.ocultar,
+    }
     path = f"/qa/cases/{args.expediente}/golden"
     if args.visto:
-        row = ok(api(OWNER, "POST", path, json=body | {"seen": args.visto}))
+        row = ok(api(OWNER[c["kind"]], "POST", path, json=body | {"seen": args.visto}))
         return {"id": row["id"], "titulo": row["title"], "esperado": row["expected"]}
-    shown = ok(api(OWNER, "POST", f"{path}/preview", json=body))
+    shown = ok(api(OWNER[c["kind"]], "POST", f"{path}/preview", json=body))
     return {
         "titulo": shown["case"]["title"],
         "paginas": shown["case"]["pages"],
@@ -519,12 +648,21 @@ def cmd_casos_guardados(args: argparse.Namespace) -> Any:
 
 
 def cmd_retirar_caso(args: argparse.Namespace) -> Any:
-    return ok(api(OWNER, "POST", f"/qa/golden-cases/{args.caso}/withdraw", json={"reason": args.motivo}))
+    saved = next(
+        (g for g in ok(api("admin.arch", "GET", "/qa/golden-cases")) if g["id"] == args.caso),
+        None,
+    )
+    if saved is None:
+        raise ApiError(404, "No hay ningún caso guardado con ese número")
+    path = f"/qa/golden-cases/{args.caso}/withdraw"
+    return ok(api(OWNER[saved["kind"]], "POST", path, json={"reason": args.motivo}))
 
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="./seguros", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+        prog="./seguros",
+        description=__doc__,
+        formatter_class=argparse.RawTextHelpFormatter,
     )
     sub = p.add_subparsers(dest="comando", required=True, metavar="comando")
 
@@ -534,10 +672,18 @@ def parser() -> argparse.ArgumentParser:
         return s
 
     def waits(s: argparse.ArgumentParser) -> None:
-        s.add_argument("--no-esperar", action="store_true", help="no esperar a que el expediente se pare")
+        s.add_argument(
+            "--no-esperar",
+            action="store_true",
+            help="no esperar a que el expediente se pare",
+        )
         s.add_argument("--espera", type=float, default=60, metavar="SEGUNDOS")
 
-    add("escenarios", cmd_escenarios, "Casos preparados y el estado en el que deben acabar")
+    add(
+        "escenarios",
+        cmd_escenarios,
+        "Casos preparados y el estado en el que deben acabar",
+    )
     s = add("lanzar", cmd_lanzar, "Envía un caso preparado por cualquier canal")
     s.add_argument("escenario")
     s.add_argument("--canal", default="EMAIL", choices=["EMAIL", "SFTP", "API_DOC", "API_JSON"])
@@ -550,7 +696,11 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--suplantado", action="store_true", help="el correo no supera DMARC")
     s.add_argument("--message-id", help="repetirlo simula una entrega duplicada")
     waits(s)
-    s = add("responder", cmd_responder, "Contesta como bróker a la petición de un expediente")
+    s = add(
+        "responder",
+        cmd_responder,
+        "Contesta como bróker a la petición de un expediente",
+    )
     s.add_argument("expediente")
     what = s.add_mutually_exclusive_group()
     what.add_argument("--pdf", help="un documento con los datos, o la solicitud entera")
@@ -565,7 +715,11 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--como", metavar="USUARIO", default="admin.arch")
     add("auditoria", cmd_auditoria, "Comprueba que nadie ha cambiado la auditoría")
     s = add("alertas", cmd_alertas, "Lo que necesita atención ahora mismo")
-    s.add_argument("--evaluar", action="store_true", help="medir ahora, sin esperar a la siguiente ronda")
+    s.add_argument(
+        "--evaluar",
+        action="store_true",
+        help="medir ahora, sin esperar a la siguiente ronda",
+    )
     s.add_argument("--visto", metavar="CLAVE", help="marcarla como vista: deja de recordarse")
     s.add_argument("--como", metavar="USUARIO", default="admin.arch")
     s = add(
@@ -574,26 +728,78 @@ def parser() -> argparse.ArgumentParser:
         "Pasos de una póliza o un expediente: automáticos, de personas o de terceros",
     )
     s.add_argument("referencia", metavar="poliza|expediente")
-    s.add_argument("--como", metavar="USUARIO", default=READER, help="cada rol ve solo sus expedientes")
+    s.add_argument(
+        "--como",
+        metavar="USUARIO",
+        default=READER,
+        help="cada rol ve solo sus expedientes",
+    )
     s = add("leer", cmd_leer, "Qué se entiende de un PDF, sin abrir ningún expediente")
     s.add_argument("pdf")
     s.add_argument("--tipo", choices=["PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM"])
-    add("lecturas", cmd_lecturas, "Aciertos por bróker y formato, y lecturas por revisar")
-    s = add("revisar-lectura", cmd_revisar_lectura, "Da por buena una lectura o señala lo mal leído")
+    add(
+        "lecturas",
+        cmd_lecturas,
+        "Aciertos por bróker y formato, y lecturas por revisar",
+    )
+    s = add(
+        "revisar-lectura",
+        cmd_revisar_lectura,
+        "Da por buena una lectura o señala lo mal leído",
+    )
     s.add_argument("expediente")
-    s.add_argument("--mal", nargs="+", default=[], metavar="campo[=valor]", help="sin nada, todo está bien")
+    s.add_argument(
+        "--mal",
+        nargs="+",
+        default=[],
+        metavar="campo[=valor]",
+        help="sin nada, todo está bien",
+    )
     s.add_argument("--como", metavar="USUARIO")
     add("cola", cmd_cola, "Expedientes que esperan a una persona")
-    add("versiones", cmd_versiones, "Versiones de workflow y Expedientes abiertos en cada una")
+    add(
+        "versiones",
+        cmd_versiones,
+        "Versiones de workflow y Expedientes abiertos en cada una",
+    )
     s = add("decidir", cmd_decidir, "Toma la decisión de una persona")
     s.add_argument("expediente")
     s.add_argument("accion", choices=ACTIONS)
-    s.add_argument("--como", metavar="USUARIO", help="por defecto, quien atiende esa cola")
+    s.add_argument("--como", metavar="USUARIO", help="por defecto, su Responsable")
     s.add_argument("--motivo", default="")
     s.add_argument("--prima", type=float, help="ajuste de prima en EUR")
     s.add_argument(
-        "--datos", nargs="+", default=[], metavar="CAMPO", help="qué se pide al bróker, con pedir-informacion"
+        "--datos",
+        nargs="+",
+        default=[],
+        metavar="CAMPO",
+        help="qué se pide al bróker, con pedir-informacion",
     )
+    s = add("reasignar", cmd_reasignar, "Un sénior pasa un expediente a otra persona")
+    s.add_argument("expediente")
+    s.add_argument("--a", metavar="USUARIO", help="por defecto, quien tenga menos carga")
+    s.add_argument("--motivo", required=True)
+    s.add_argument("--como", metavar="USUARIO", default="marta.senior")
+    s = add(
+        "equipo",
+        cmd_equipo,
+        "Límite de cada persona por área y, en suscripción, carga y disponibilidad",
+    )
+    teamwork = s.add_subparsers(dest="operacion", metavar="limite|disponible")
+    s.set_defaults(persona=None)
+    t = teamwork.add_parser(
+        "limite",
+        help="fija hasta qué importe decide en un área; 0 le quita la autorización",
+    )
+    t.add_argument("persona")
+    t.add_argument("area", choices=["PROPERTY", "LIFE", "CLAIM", "PAYOUT", "PREMIUM"])
+    t.add_argument("importe", type=float, metavar="EUR")
+    t.add_argument("--motivo", required=True)
+    t.add_argument("--como", metavar="USUARIO", help="por defecto, admin.arch")
+    t = teamwork.add_parser("disponible", help="entra o sale del reparto")
+    t.add_argument("persona")
+    t.add_argument("valor", choices=["si", "no"])
+    t.add_argument("--como", metavar="USUARIO", help="por defecto, la propia persona")
     s = add("corregir", cmd_corregir, "Corrige datos extraídos y espera al recálculo")
     s.add_argument("expediente")
     s.add_argument("campo", nargs="+", metavar="campo=valor")
@@ -608,12 +814,19 @@ def parser() -> argparse.ArgumentParser:
     s = add("agente", cmd_agente, "Consulta, pausa o reactiva un agente (Kill Switch)")
     s.add_argument("operacion", choices=["estado", "pausar", "reactivar"])
     s.add_argument("agente", nargs="?")
-    s = add("producto", cmd_producto, "Consulta o cambia tarifas, coberturas y Franquicia de un ramo")
+    s = add(
+        "producto",
+        cmd_producto,
+        "Consulta o cambia tarifas, coberturas y Franquicia de un ramo",
+    )
     s.add_argument("operacion", choices=["ver", "borrador", "evaluar", "promocionar"])
     s.add_argument("ramo", choices=["PROPERTY", "LIFE"])
     s.add_argument("version", nargs="?", help="la que se evalúa o promociona, por ejemplo v2")
     s.add_argument(
-        "--actividad", action=Numbers, metavar="NOMBRE=TASA", help="tasa por mil; se puede repetir"
+        "--actividad",
+        action=Numbers,
+        metavar="NOMBRE=TASA",
+        help="tasa por mil; se puede repetir",
     )
     s.add_argument("--factor", action=Numbers, metavar="NOMBRE=VALOR", help="se puede repetir")
     s.add_argument("--coberturas", metavar="A,B", help="sustituye la lista entera")
@@ -622,22 +835,48 @@ def parser() -> argparse.ArgumentParser:
     s = add("verificar", cmd_verificar, "Lanza escenarios y comprueba en qué estado acaban")
     s.add_argument("escenario", nargs="*")
     s.add_argument("--espera", type=float, default=30, metavar="SEGUNDOS")
-    s = add("cosechar", cmd_cosechar, "Borrador de caso de regresión a partir de una discrepancia de QA")
+    s = add(
+        "cosechar",
+        cmd_cosechar,
+        "Borrador de caso de regresión a partir de una discrepancia de QA",
+    )
     s.add_argument("expediente")
-    s = add("guardar-caso", cmd_guardar_caso, "Guarda un expediente, anonimizado, en el Golden Dataset")
+    s = add(
+        "guardar-caso",
+        cmd_guardar_caso,
+        "Guarda un expediente, anonimizado, en el Golden Dataset",
+    )
     s.add_argument("expediente")
     s.add_argument("--titulo", required=True, help="qué tiene de raro")
-    s.add_argument("--decision", required=True, choices=["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"])
     s.add_argument(
-        "--campo", nargs="+", default=[], metavar="campo=valor", help="valor correcto; vacío, no se comprueba"
+        "--decision",
+        required=True,
+        choices=["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"],
     )
     s.add_argument(
-        "--ocultar", nargs="+", default=[], metavar="TEXTO", help="lo que todavía identifica a alguien"
+        "--campo",
+        nargs="+",
+        default=[],
+        metavar="campo=valor",
+        help="valor correcto; vacío, no se comprueba",
     )
     s.add_argument(
-        "--visto", metavar="HUELLA", help="la que devuelve la vista previa; sin ella no se guarda nada"
+        "--ocultar",
+        nargs="+",
+        default=[],
+        metavar="TEXTO",
+        help="lo que todavía identifica a alguien",
     )
-    add("casos-guardados", cmd_casos_guardados, "Casos guardados desde expedientes en el Golden Dataset")
+    s.add_argument(
+        "--visto",
+        metavar="HUELLA",
+        help="la que devuelve la vista previa; sin ella no se guarda nada",
+    )
+    add(
+        "casos-guardados",
+        cmd_casos_guardados,
+        "Casos guardados desde expedientes en el Golden Dataset",
+    )
     s = add("retirar-caso", cmd_retirar_caso, "Borra un caso guardado")
     s.add_argument("caso", metavar="S1")
     s.add_argument("--motivo", required=True)
@@ -667,7 +906,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except httpx.HTTPError as e:
         hint = "¿Está arrancada la plataforma? Ejecuta make up"
-        print(json.dumps({"error": f"{type(e).__name__}. {hint}"}, ensure_ascii=False), file=sys.stderr)
+        print(
+            json.dumps({"error": f"{type(e).__name__}. {hint}"}, ensure_ascii=False),
+            file=sys.stderr,
+        )
         return 1
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return code

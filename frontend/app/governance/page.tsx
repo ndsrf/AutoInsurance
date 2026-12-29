@@ -31,6 +31,7 @@ interface Version {
   thresholds: Record<string, number>;
   notes: string;
   created_by: string;
+  responsible: string | null;
   evaluation: Evaluation | null;
   provider: string;
 }
@@ -206,6 +207,7 @@ function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; rel
           ["Versión activa", active?.version ?? "–"],
           ["Modelo", active?.model ?? "–"],
           ["Versión del prompt", active?.prompt_version ?? "–"],
+          ["Responsable", active?.responsible ? name(active.responsible) : "Sin nombrar"],
           ["Llamadas", num(u.calls)],
           ["Tokens", num(u.tokens)],
           ["Latencia media", `${num(u.latency_ms)} ms`],

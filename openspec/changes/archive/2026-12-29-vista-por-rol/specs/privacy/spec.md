@@ -9,7 +9,7 @@ tabla. Gobierno IA supervisa a los agentes y NO DEBE (SHALL NOT) ver Expedientes
 
 - **GIVEN** las sesiones de Alex, Ana y Laura
 - **WHEN** se arma su menú
-- **THEN** Alex ve Gobierno IA y no Pólizas, Ana lo de suscripción y Laura lo de siniestros
+- **THEN** Alex ve Gobierno IA y no Pólizas, Ana lo de suscripción y Laura lo de siniestros; Equipo lo ven las tres
 
 Prueba: `backend/tests/test_access.py::test_the_menu_only_offers_what_the_role_can_see`
 

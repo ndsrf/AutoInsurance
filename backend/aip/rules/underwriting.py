@@ -176,17 +176,29 @@ def decide_property(
     return Decision(route=Route.AUTO_APPROVE, reasons=["Riesgo dentro de apetito y datos verificados"])
 
 
-def decide_life(ex: Extraction, enrichment: dict[str, Any], rating: Rating, t: dict[str, float]) -> Decision:
+def decide_life(
+    ex: Extraction,
+    enrichment: dict[str, Any],
+    rating: Rating,
+    t: dict[str, float],
+    life_rejects: bool = False,
+) -> Decision:
+    """Una exclusión solo propone el rechazo: lo decide una persona. `life_rejects` es lo anterior a la v7."""
     risk = risk_values(ex)
     minimum = t["min_confidence"]
+    excluded: list[str] = []
     if _sure(ex, "edad", minimum) and risk["edad"] > t["max_age"]:
-        return Decision(route=Route.AUTO_REJECT, reasons=[f"Edad por encima del máximo ({t['max_age']:.0f})"])
+        excluded.append(f"Edad por encima del máximo ({t['max_age']:.0f})")
     if _sure(ex, "profesion", minimum):
         for word in EXCLUDED_PROFESSIONS:
             if word in str(risk["profesion"]).lower():
-                return Decision(route=Route.AUTO_REJECT, reasons=[f"Profesión excluida: {word}"])
+                excluded.append(f"Profesión excluida: {word}")
+                break
+    if excluded and life_rejects:
+        return Decision(route=Route.AUTO_REJECT, reasons=excluded[:1])
 
-    reasons = [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]
+    reasons = [f"Propuesta de rechazo. {e}" for e in excluded]
+    reasons += [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]
     reasons += critical_doubts("LIFE", ex, minimum)
     if float(risk.get("capital") or 0) > t["max_sum_auto"]:
         reasons.append(f"Capital por encima del límite automático ({euros(t['max_sum_auto'], 0)})")
@@ -204,9 +216,16 @@ def decide_life(ex: Extraction, enrichment: dict[str, Any], rating: Rating, t: d
 
 
 def decide(
-    kind: str, ex: Extraction, enrichment: dict[str, Any], rating: Rating, t: dict[str, float]
+    kind: str,
+    ex: Extraction,
+    enrichment: dict[str, Any],
+    rating: Rating,
+    t: dict[str, float],
+    life_rejects: bool = False,
 ) -> Decision:
-    return (decide_life if kind == "LIFE" else decide_property)(ex, enrichment, rating, t)
+    if kind == "LIFE":
+        return decide_life(ex, enrichment, rating, t, life_rejects)
+    return decide_property(ex, enrichment, rating, t)
 
 
 # --- Suplementos -------------------------------------------------------------
@@ -269,12 +288,16 @@ def decide_endorsement(
     changes: dict[str, Any],
     enrichment: dict[str, Any],
     t: dict[str, float],
+    life_rejects: bool = False,
 ) -> Decision:
     if not _sure(ex, "poliza", t["min_confidence"]):
         return Decision(route=Route.HUMAN_REVIEW, reasons=critical_doubts("ENDORSEMENT", ex, 1.01)[:1])
     if policy is None:
         return Decision(route=Route.AUTO_REJECT, reasons=["La póliza no existe en el PAS"])
     if not policy["in_force"]:
+        if policy.get("lob") == "LIFE" and not life_rejects:
+            why = "Propuesta de rechazo. La póliza no está firmada y vigente"
+            return Decision(route=Route.HUMAN_REVIEW, reasons=[why])
         return Decision(route=Route.AUTO_REJECT, reasons=["La póliza no está firmada y vigente"])
 
     reasons = [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]

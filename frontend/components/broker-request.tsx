@@ -4,7 +4,7 @@ import { useState } from "react";
 import { num, when } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
 import type { CaseDetail, Evidence, FieldSpec } from "@/lib/types";
-import { canReview, display, type Focus } from "./case";
+import { display, useCanReview, type Focus } from "./case";
 import { Button, Panel } from "./ui";
 
 const EXPECTED: Record<string, string> = {
@@ -25,8 +25,9 @@ export function MissingData({
   onFocus: (f: Focus) => void;
   reload: () => void;
 }) {
-  const { user, call } = useSession();
+  const { call } = useSession();
   const { busy, run } = useAction();
+  const able = useCanReview(c);
   const [values, setValues] = useState<Record<string, string>>({});
   // Marcado por la persona; lo que no está en el documento viene marcado de entrada.
   const [picked, setPicked] = useState<Record<string, boolean>>({});
@@ -40,7 +41,6 @@ export function MissingData({
   const conflicts = c.field_specs.filter((s) => ex.conflicts?.[s.name]);
   if (!waiting && specs.length === 0 && conflicts.length === 0) return null;
 
-  const able = canReview(c, user.roles);
   const asked = specs.filter((s) => picked[s.name] ?? ask.includes(s.name)).map((s) => s.name);
   const typed = Object.entries(values).filter(([name, v]) => v.trim() && specs.some((s) => s.name === name));
 

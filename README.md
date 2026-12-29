@@ -52,7 +52,7 @@ imágenes y tarda unos minutos. Después abre <http://localhost:3000>.
 
 Todo se hace en el portal. Al elegir usuario en la cabecera, el menú y el simulador se quedan con lo que esa persona puede ver.
 El panel **Simulador Demo**, a la derecha, hace de bróker, de firmante y de banco. Para verlo todo sin cambiar de usuario, elige
-**Superusuario**: consulta todas las pantallas, pero no aprueba ni cambia nada.
+**Superusuario**: consulta todas las pantallas y gestiona los usuarios, pero no aprueba ni cambia nada más.
 
 1. **Llega un correo.** Con Ana García, en «Correo de un bróker», deja `01_property_auto_aprobable.pdf` y pulsa
    **Enviar correo**. En la pestaña **Todos** aparece el expediente aprobado sin intervención, con la página y la cita de cada
@@ -130,9 +130,9 @@ Y las primas: una con descuadre, otra en tránsito y otra cobrada.
 
 ![Paneles de los agentes, con el de Property en pausa](docs/capturas/gobierno-kill-switch.webp)
 
-**Superusuario.** Ve todas las pantallas y maneja el simulador, pero no aprueba ni cambia nada.
+**Superusuario.** Ve todas las pantallas, maneja el simulador y gestiona los usuarios, pero no aprueba ni cambia nada más.
 
-![Menú completo del superusuario, con la marca de solo lectura y un expediente abierto](docs/capturas/superusuario.webp)
+![Menú completo del superusuario, con la marca «No decide» y un expediente abierto](docs/capturas/superusuario.webp)
 
 ### Lo que se rechaza o se desvía
 
@@ -297,7 +297,7 @@ guarda sin datos personales: las versiones siguientes tendrán que acertarlo.
 ![Un borrador de la Clasificación evaluado tipo a tipo frente a la versión activa](docs/capturas/clasificacion-por-tipo.webp)
 
 Se examina con 39 documentos ficticios. Una versión que acierte menos que la activa en un solo tipo, o que falle un documento médico, no se puede promocionar.
-Con la IA simulada eso prueba el recorrido, no un modelo. Ver [ADR 012](docs/adr/012-clasificacion-con-ia.md).
+Con la IA simulada eso prueba el recorrido, no un modelo. Ver [ADR 013](docs/adr/013-clasificacion-con-ia.md).
 
 ### Varios documentos en un envío
 
@@ -432,6 +432,29 @@ En siniestros y Finanzas no hay reparto: la cola es de todo el equipo, y aprueba
 ```
 
 Ver [ADR 007](docs/adr/007-reparto-y-autorizaciones.md).
+
+## Añadir, editar y borrar usuarios
+
+Entra como **Superusuario** y abre **Usuarios**. Cada persona tiene un perfil: suscripción, suscripción sénior, siniestros, Finanzas,
+Gobierno IA o superusuario.
+
+![Pantalla Usuarios: quién tiene acceso, con su perfil, y las personas borradas](docs/capturas/usuarios.webp)
+
+- Una persona nueva puede entrar enseguida, pero no aprueba nada hasta que Gobierno IA le fija un límite en **Equipo**.
+- Un cambio de perfil o un borrado vale al momento, también si la persona tiene la sesión abierta.
+- Borrar quita el acceso, no el rastro: lo que hizo sigue a su nombre, y **Recuperar** la devuelve con sus límites.
+- No se borra a quien tiene expedientes pendientes: antes, un sénior los reasigna. Nadie se borra a sí mismo.
+- Todo queda en la auditoría.
+
+```bash
+./seguros usuarios
+./seguros usuarios crear irene.gil --nombre "Irene Gil" --puesto "Suscriptora" --perfil underwriter
+./seguros usuarios editar irene.gil --perfil claims_handler
+./seguros usuarios borrar irene.gil
+./seguros usuarios recuperar irene.gil
+```
+
+Ver [ADR 012](docs/adr/012-gestion-de-usuarios.md).
 
 ## Ampliar cuando hay más trabajo
 

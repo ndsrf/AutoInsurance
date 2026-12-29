@@ -37,6 +37,14 @@ SETTLED = (
     "BLOCKED", "PAYMENT_BLOCKED", "WAITING_BROKER",
 )  # fmt: skip
 KINDS = ("PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM")
+PROFILES = [
+    "underwriter",
+    "senior_underwriter",
+    "claims_handler",
+    "finance",
+    "ai_governance",
+    "superuser",
+]
 ACTIONS = {
     "aprobar": "APPROVE",
     "rechazar": "REJECT",
@@ -592,6 +600,40 @@ def cmd_equipo(args: argparse.Namespace) -> Any:
     }
 
 
+def cmd_usuarios(args: argparse.Namespace) -> Any:
+    """Quién puede entrar y con qué perfil. Los límites se fijan con `equipo limite`."""
+    if args.operacion == "crear":
+        body = {"username": args.usuario, "name": args.nombre, "title": args.puesto, "profile": args.perfil}
+        return ok(api(args.como, "POST", "/users", json=body))
+    if args.operacion == "borrar":
+        return ok(api(args.como, "DELETE", f"/users/{args.usuario}"))
+    if args.operacion == "recuperar":
+        return ok(api(args.como, "POST", f"/users/{args.usuario}/restore"))
+    users = ok(api(args.como, "GET", "/users"))
+    if args.operacion == "editar":
+        now = next((u for u in users if u["username"] == args.usuario), None)
+        if now is None:
+            raise ApiError(404, "Usuario desconocido")
+        body = {
+            "name": args.nombre or now["name"],
+            "title": args.puesto or now["title"],
+            "profile": args.perfil or now["profile"],
+        }
+        return ok(api(args.como, "PUT", f"/users/{args.usuario}", json=body))
+    return [
+        {
+            "usuario": u["username"],
+            "nombre": u["name"],
+            "puesto": u["title"],
+            "perfil": u["profile"],
+            "expedientes": u["open_cases"],
+            "sin_limites": u["without_limits"],
+            "borrado": u["deleted_at"],
+        }
+        for u in users
+    ]
+
+
 def cmd_corregir(args: argparse.Namespace) -> Any:
     before = case(args.expediente)
     who = args.como or reviewer(before)
@@ -1013,6 +1055,22 @@ def parser() -> argparse.ArgumentParser:
     t.add_argument("persona")
     t.add_argument("valor", choices=["si", "no"])
     t.add_argument("--como", metavar="USUARIO", help="por defecto, la propia persona")
+    s = add("usuarios", cmd_usuarios, "Quién puede entrar: consulta, alta, edición y baja")
+    s.add_argument("--como", metavar="USUARIO", default=READER)
+    s.set_defaults(usuario=None)
+    accounts = s.add_subparsers(dest="operacion", metavar="crear|editar|borrar|recuperar")
+    for name, text in {
+        "crear": "da de alta a una persona, todavía sin límites",
+        "editar": "cambia el nombre, el puesto o el perfil",
+        "borrar": "le quita el acceso; lo que hizo sigue a su nombre",
+        "recuperar": "devuelve el acceso a una persona borrada",
+    }.items():
+        t = accounts.add_parser(name, help=text)
+        t.add_argument("usuario")
+        if name in ("crear", "editar"):
+            t.add_argument("--nombre", required=name == "crear")
+            t.add_argument("--puesto", required=name == "crear")
+            t.add_argument("--perfil", required=name == "crear", choices=PROFILES)
     s = add("corregir", cmd_corregir, "Corrige datos extraídos y espera al recálculo")
     s.add_argument("expediente")
     s.add_argument("campo", nargs="+", metavar="campo=valor")

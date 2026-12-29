@@ -18,7 +18,7 @@ cosas: un «Health questionnaire» quedaba sin reconocer.
 
 ## Decisiones de diseño
 
-En el [ADR 012](../../../../docs/adr/012-clasificacion-con-ia.md).
+En el [ADR 013](../../../../docs/adr/013-clasificacion-con-ia.md).
 
 ## Fuera de alcance
 

@@ -1,4 +1,4 @@
-"""Qué se hace con lo que propone la Clasificación (ADR 012).
+"""Qué se hace con lo que propone la Clasificación (ADR 013).
 
 La IA puede dejar un documento en manos de una persona, pero no quitárselo por su cuenta: una factura y lo que
 no lleva datos son los únicos tipos que pueden seguir sin que nadie los mire, y piden más.

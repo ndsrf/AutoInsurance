@@ -1,7 +1,7 @@
 """Qué ve cada rol. Es la única tabla: de ella salen el menú del portal y los permisos de lectura de la API.
 
 El superusuario lo ve todo y no figura en ninguna fila. Tampoco tiene ningún rol que decida, así que no puede
-aprobar ni cambiar nada: eso lo exige cada operación con `require`.
+aprobar ni configurar nada: eso lo exige cada operación con `require`. Lo único que cambia son los usuarios.
 """
 
 from collections.abc import Collection
@@ -13,6 +13,17 @@ OPS = frozenset({Role.CLAIMS, Role.FINANCE})
 # Quien trabaja con Expedientes y pólizas. Gobierno IA no: supervisa los agentes, no a los clientes.
 CASEWORK = UW | OPS
 STAFF = CASEWORK | {Role.GOVERNANCE}
+
+# Los perfiles que se pueden dar a una persona. Uno cada vez: mezclarlos dejaría firmar dos veces, o decidir y
+# fijarse el límite.
+PROFILES: dict[str, list[Role]] = {
+    "underwriter": [Role.UNDERWRITER],
+    "senior_underwriter": [Role.UNDERWRITER, Role.SENIOR_UNDERWRITER],
+    "claims_handler": [Role.CLAIMS],
+    "finance": [Role.FINANCE],
+    "ai_governance": [Role.GOVERNANCE],
+    "superuser": [Role.SUPERUSER],
+}
 
 # Tipos de Expediente que puede abrir cada rol.
 VIEW: dict[str, frozenset[Role]] = {
@@ -36,11 +47,16 @@ SCREENS: dict[str, frozenset[Role]] = {
     "/qa": UW | {Role.GOVERNANCE},
     "/product": frozenset({Role.SENIOR_UNDERWRITER, Role.GOVERNANCE}),
     "/alerts": STAFF,
+    "/users": frozenset(),  # solo el superusuario
 }
 
 
 def can_see(roles: Collection[str], allowed: Collection[Role]) -> bool:
     return Role.SUPERUSER in roles or bool(set(allowed) & set(roles))
+
+
+def profile_of(roles: Collection[str]) -> str | None:
+    return next((name for name, given in PROFILES.items() if set(given) == set(roles)), None)
 
 
 def kinds_for(roles: Collection[str]) -> list[str]:

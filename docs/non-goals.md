@@ -11,7 +11,7 @@
 | Enviar correos de verdad | La Petición al bróker se guarda en el registro de avisos y se ve en el simulador. |
 | Juntar el PDF y el texto del correo que lo trae | En una solicitud nueva con PDF se lee el PDF y el texto no se tiene en cuenta. En una respuesta del bróker cuentan los dos. |
 | Separar dos solicitudes que vienen en el mismo PDF | Se separan documentos, no páginas. |
-| Corregir el tipo de un documento en un Expediente abierto | Quien lo atiende lo ve y decide. Suscripción sénior puede guardar el tipo correcto, que sirve para examinar las versiones siguientes ([ADR 012](adr/012-clasificacion-con-ia.md)). |
+| Corregir el tipo de un documento en un Expediente abierto | Quien lo atiende lo ve y decide. Suscripción sénior puede guardar el tipo correcto, que sirve para examinar las versiones siguientes ([ADR 013](adr/013-clasificacion-con-ia.md)). |
 | Leer Word, Excel o un ZIP | Se admiten PDF, PNG y JPEG. Otro fichero rechaza el Envío entero, y el aviso lo nombra. |
 | Entender cualquier informe o cuestionario | La Clasificación solo distingue los tipos de una lista cerrada. Lo que no reconoce, o reconoce con dudas, lo mira una persona. |
 | Llevar el texto del correo a los Expedientes que salen de un reparto | Podría hablar de otro cliente. Se lee en «Correos sin asignar» antes de confirmar. |
@@ -39,6 +39,8 @@
 | Cambiar la lista de Consultas desde el portal | Se ve en Gobierno IA. Un borrador conserva la lista de la versión activa. |
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
 | Reparto en siniestros y Finanzas | La cola es de todo el equipo: decide cualquiera cuyo límite cubra el importe. Solo la suscripción tiene Responsable ([ADR 007](adr/007-reparto-y-autorizaciones.md)). |
+| Contraseñas, invitaciones y directorio de empresa | El superusuario crea usuarios que entran sin contraseña, como los demás de la demo. No se sincronizan con ningún directorio ni se avisa por correo a la persona. |
+| Eliminar del todo a un usuario | Borrarlo le quita el acceso, pero la fila se conserva para que lo que hizo tenga nombre ([ADR 012](adr/012-gestion-de-usuarios.md)). |
 | Turnos y vacaciones | Cada persona se marca como disponible o no. Lo que ya tenía lo reasigna un sénior. |
 | Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |

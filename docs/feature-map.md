@@ -123,8 +123,8 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 ## `privacy` · Privacidad
 
 **Especificación:** [openspec/specs/privacy/spec.md](../openspec/specs/privacy/spec.md)  
-**Pantalla:** `/governance`, y el menú de todas  
-**Código:** `backend/aip/security/access.py`, `backend/tests/test_access.py`, `frontend/components/shell.tsx`, `backend/aip/llm/redaction.py`, `backend/aip/documents/anonymize.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`
+**Pantalla:** `/governance`, `/users` para gestionar usuarios, y el menú de todas  
+**Código:** `backend/aip/security/access.py`, `backend/tests/test_access.py`, `backend/aip/services/gateway/users.py`, `backend/aip/security/identity.py`, `backend/tests/test_users.py`, `frontend/app/users/page.tsx`, `scripts/cli.py`, `frontend/components/shell.tsx`, `backend/aip/llm/redaction.py`, `backend/aip/documents/anonymize.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`
 
 ## `workflow-versions` · Versiones de workflow
 

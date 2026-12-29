@@ -1,4 +1,4 @@
-"""La Clasificación: el modelo dice qué es un documento, de una lista cerrada. No lo reparte ni decide (ADR 012)."""
+"""La Clasificación: el modelo dice qué es un documento, de una lista cerrada. No lo reparte ni decide (ADR 013)."""
 
 from collections.abc import Awaitable, Callable
 

@@ -22,4 +22,4 @@
 
 - [x] 4.1 Quién clasificó cada documento, y con qué duda
 - [x] 4.2 Informe por tipo en Gobierno IA
-- [x] 4.3 ADR 012, glosario, README, no objetivos, fronteras y mapa
+- [x] 4.3 ADR 013, glosario, README, no objetivos, fronteras y mapa

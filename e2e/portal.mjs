@@ -446,15 +446,16 @@ await step("La Ingesta se evalúa por separado, formato a formato", async () => 
   await shot("20-ingesta-por-formato");
 });
 
-await step("La Clasificación reconoce un cuestionario en inglés y se evalúa tipo a tipo", async () => {
+await step("La Clasificación se evalúa tipo a tipo", async () => {
   const panel = main.locator("section", { hasText: "classification-agent" }).last();
   await panel.getByRole("button", { name: "Nuevo borrador" }).click();
   await panel.getByLabel("Notas del cambio").fill("Prueba del recorrido");
   await panel.getByRole("button", { name: "Crear borrador" }).click();
-  const draft = panel.locator("tr", { hasText: "Borrador" }).first();
+  const version = (await toast(/Borrador v\d+ creado/).innerText()).match(/v\d+/)[0];
+  const draft = panel.locator("tr", { hasText: version }).first();
   await draft.getByRole("button", { name: "Evaluar" }).click();
   await draft.getByText(/Documento médico: \d+ de \d+/).waitFor();
-  await shot("26-clasificacion-por-tipo");
+  await shot("27-clasificacion-por-tipo");
 });
 
 await step("Producto: una tarifa nueva se evalúa y se promociona", async () => {
@@ -514,7 +515,7 @@ await step("Cada persona ve solo lo suyo y el superusuario lo ve todo", async ()
   await shot("21-sin-acceso");
   await as("super.lectura");
   await main.getByRole("heading", { name: "Pólizas" }).waitFor();
-  if ((await menu()).length !== 10) throw new Error("Al superusuario le faltan pantallas");
+  if ((await menu()).length !== 11) throw new Error("Al superusuario le faltan pantallas");
   await module("Underwriter Workbench");
   await main.getByText(/^Todos/).first().click();
   await item(issued).click();
@@ -523,6 +524,41 @@ await step("Cada persona ve solo lo suyo y el superusuario lo ve todo", async ()
   await module("Gobierno IA");
   await main.getByText("property-uw-agent").first().waitFor();
   if (await main.getByRole("button", { name: /Pausar|Nuevo borrador/ }).count()) throw new Error("Puede cambiar agentes");
+});
+
+await step("Usuarios: el superusuario da de alta, edita, borra y recupera a una persona", async () => {
+  await as("super.lectura");
+  await module("Usuarios");
+  const username = `irene.gil${Date.now().toString().slice(-6)}`; // un usuario borrado no libera su nombre
+  const person = main.locator("tr", { hasText: username });
+  const listed = page.getByRole("combobox", { name: /^Usuario/ }).first().locator(`option[value="${username}"]`);
+  await button("Añadir usuario").click();
+  const form = main.getByRole("form");
+  await form.getByLabel("Nombre").fill("Irene Gil");
+  if ((await form.getByRole("textbox", { name: "Usuario" }).inputValue()) !== "irene.gil") throw new Error("No propone el usuario");
+  await form.getByRole("textbox", { name: "Usuario" }).fill(username);
+  await form.getByLabel("Puesto").fill("Suscriptora de Life");
+  await shot("27-usuario-nuevo");
+  await form.getByRole("button", { name: "Crear usuario" }).click();
+  await person.getByText("Sin límites").waitFor();
+  await person.getByRole("button", { name: "Editar" }).click();
+  await form.getByLabel("Puesto").fill("Tramitadora");
+  await form.getByLabel("Perfil").selectOption("claims_handler");
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await person.getByText("Siniestros").waitFor();
+  await as(username); // entra con el perfil nuevo, en su primera pantalla
+  await page.waitForURL("**/operations");
+  await as("super.lectura");
+  await module("Usuarios");
+  await person.getByRole("button", { name: "Borrar" }).click();
+  await person.getByRole("button", { name: "Confirmar borrado" }).click();
+  await person.getByRole("button", { name: "Recuperar" }).waitFor();
+  await listed.waitFor({ state: "detached" });
+  await shot("28-usuarios");
+  await person.getByRole("button", { name: "Recuperar" }).click();
+  await person.getByRole("button", { name: "Borrar" }).click();
+  await person.getByRole("button", { name: "Confirmar borrado" }).click();
+  await person.getByRole("button", { name: "Recuperar" }).waitFor();
 });
 
 await step("Temporal UI descifra el historial con la sesión del portal", async () => {
@@ -545,7 +581,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 await step("Las pantallas caben en un móvil", async () => {
   await as("super.lectura");
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/underwriting", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/product", "/governance"]) {
+  for (const path of ["/underwriting", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/product", "/governance", "/users"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

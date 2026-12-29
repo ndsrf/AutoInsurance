@@ -65,6 +65,7 @@ class User(Base):
     title: Mapped[str]
     roles: Mapped[list[str]]
     available: Mapped[bool] = mapped_column(default=True)  # entra en el reparto
+    deleted_at: Mapped[datetime | None]  # la fila se queda: la auditoría y los Expedientes la nombran
 
 
 class AuthorityLimit(Base):

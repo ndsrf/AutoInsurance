@@ -42,7 +42,7 @@ def _view(m: staffing.Member) -> dict[str, Any]:
 async def _member(s: AsyncSession, username: str, role: Role) -> User:
     """Bloqueada: dos cambios a la vez se ordenan."""
     user = await s.get(User, username, with_for_update=True)
-    if user is None or role not in user.roles:
+    if user is None or user.deleted_at or role not in user.roles:
         raise HTTPException(404, "Esa persona no trabaja en esa área")
     return user
 

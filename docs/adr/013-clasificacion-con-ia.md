@@ -1,4 +1,4 @@
-# ADR 012: La IA propone qué es cada documento
+# ADR 013: La IA propone qué es cada documento
 
 ## Estado
 

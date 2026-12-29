@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Table, Tabs } from "@/components/ui";
-import { EVENT, LOOKUP, ROUTE, STEP, num, pct, show, when } from "@/lib/format";
+import { EVENT, LOOKUP, RESEARCH_END, ROUTE, STEP, num, pct, show, when } from "@/lib/format";
 import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
 
 interface Evaluation {
+  /** En la Investigación, `field_accuracy` son las Consultas necesarias que se hicieron. */
+  kind?: "research";
   cases: number;
   field_accuracy: number;
   route_accuracy: number;
@@ -35,6 +37,8 @@ interface Evaluation {
     got: string;
     ok: boolean;
     wrong_fields: Record<string, { expected: unknown; got: unknown }>;
+    missing_lookups?: string[];
+    end?: string;
   }[];
 }
 
@@ -124,6 +128,11 @@ const VERSION_STATUS = {
   retired: ["Retirada", "idle"],
 } as const;
 const usd = new Intl.NumberFormat("es-ES", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
+/** «evaluation.cnae 1071» -> «Ficha CNAE 1071». */
+const lookupName = (text: string) => {
+  const [tool, argument] = text.split(" ");
+  return [LOOKUP[tool] ?? tool, argument].filter(Boolean).join(" ");
+};
 const longDate = (iso: string | null) =>
   iso ? new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "–";
 const field = "mt-1 w-full rounded-md border border-line bg-surface px-2 py-1.5";
@@ -346,8 +355,8 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
                   <>
                     <Badge tone={e.passed ? "ok" : "bad"}>{e.passed ? "Superada" : "No superada"}</Badge>
                     <span className="mt-1 block text-xs text-muted">
-                      Campos {pct(e.field_accuracy, 1)}, decisiones {pct(e.route_accuracy, 1)}, aprobaciones indebidas{" "}
-                      {e.unsafe_approvals.length}
+                      {e.kind === "research" ? "Consultas necesarias" : "Campos"} {pct(e.field_accuracy, 1)}, decisiones{" "}
+                      {pct(e.route_accuracy, 1)}, aprobaciones indebidas {e.unsafe_approvals.length}
                     </span>
                     {e.reading && <ReadingReport r={e.reading} />}
                     {e.note && <span className="mt-1 block text-xs text-bad">{e.note}. No se puede promocionar.</span>}
@@ -358,12 +367,18 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
                           .map((r) => (
                             <li key={r.id} className="rounded bg-bad-soft px-2 py-1 text-bad">
                               <span className="font-semibold">{r.title}</span>
-                              <span className="block">
+                              {r.expected !== r.got && (
+                                <span className="block">
                                 Se esperaba {ROUTE[r.expected] ?? r.expected}, se obtuvo {ROUTE[r.got] ?? r.got}
                               </span>
+                              )}
                               {Object.keys(r.wrong_fields).length > 0 && (
                                 <span className="block">Campos mal leídos: {Object.keys(r.wrong_fields).join(", ")}</span>
                               )}
+                              {r.missing_lookups && r.missing_lookups.length > 0 && (
+                                <span className="block">Sin consultar: {r.missing_lookups.map(lookupName).join(", ")}</span>
+                              )}
+                              {r.end && r.end !== "DONE" && <span className="block">{RESEARCH_END[r.end] ?? r.end}</span>}
                             </li>
                           ))}
                       </ul>

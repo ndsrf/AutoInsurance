@@ -118,7 +118,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/agent-governance/spec.md](../openspec/specs/agent-governance/spec.md)  
 **Pantalla:** `/governance`  
-**Código:** `backend/aip/registry.py`, `backend/aip/services/gateway/governance.py`, `backend/aip/evals/runner.py`, `backend/aip/evals/reading.py`, `backend/aip/activities/llm.py`, `backend/aip/llm/research.py`, `backend/aip/lookups.py`, `backend/tests/test_steps.py`, `backend/tests/test_research.py`, `frontend/app/governance/page.tsx`
+**Código:** `backend/aip/registry.py`, `backend/aip/services/gateway/governance.py`, `backend/aip/evals/runner.py`, `backend/aip/evals/reading.py`, `backend/aip/evals/research.py`, `backend/aip/activities/llm.py`, `backend/aip/llm/research.py`, `backend/aip/lookups.py`, `backend/tests/test_steps.py`, `backend/tests/test_research.py`, `frontend/app/governance/page.tsx`
 
 ## `privacy` · Privacidad
 

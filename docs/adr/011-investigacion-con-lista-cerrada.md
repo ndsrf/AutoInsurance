@@ -39,4 +39,5 @@ esos casos depende de lo que se va encontrando. `tool_allowlist` se guardaba con
 - Cambia el comportamiento: es la Versión de workflow 8. Los Expedientes ya abiertos conservan el anterior.
 - Una actividad sin clasificar ya no se aprueba sola.
 - Una fuente nueva se añade a `backend/aip/lookups.py` y a la lista de una versión nueva del agente.
-- El Golden Dataset no tiene casos de este agente, así que una versión nueva no se puede promocionar hasta añadirlos.
+- Una versión nueva se examina con el Golden Dataset de Investigación, que recorre el mismo bucle y las mismas reglas. Se bloquea si
+  deja sin hacer Consultas necesarias, aunque el Expediente acabe igualmente en una persona.

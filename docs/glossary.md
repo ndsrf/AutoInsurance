@@ -42,6 +42,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Clave de idempotencia | Cabecera `Idempotency-Key` | Identificador que hace que repetir una petición no repita su efecto. |
 | Golden Dataset | `backend/aip/evals/golden_dataset.json` | Quince casos con resultado esperado que una versión de agente debe superar, más los Casos guardados. |
 | Golden Dataset de lectura | `backend/aip/evals/reading_dataset/` | Documentos y correos con los datos que hay que sacar de cada uno. Una versión que los lea peor que la activa no se promociona. |
+| Golden Dataset de Investigación | `backend/aip/evals/research_dataset.json` | Once actividades raras, con lo que contesta cada fuente y las Consultas que hay que hacer. Una versión de la Investigación debe superarlo para promocionarse. |
 | Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto. Se suma al Golden Dataset. |
 | Superusuario | `super.lectura`, rol `superuser` | Usuario que consulta todo y no puede aprobar ni cambiar nada. Maneja el simulador. |
 | QA Sampling | `backend/aip/services/gateway/quality.py` | Revisión a posteriori de una muestra de decisiones automáticas. |

@@ -24,9 +24,9 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 ## `underwriting` · Suscripción
 
 **Especificación:** [openspec/specs/underwriting/spec.md](../openspec/specs/underwriting/spec.md)  
-**Pantalla:** `/underwriting`  
+**Pantalla:** `/underwriting`, y `/team` para las autorizaciones y el reparto  
 **Workflow:** `PropertyUnderwritingWorkflow`, `LifeUnderwritingWorkflow`  
-**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `backend/aip/rules/requests.py`, `backend/aip/llm/traces.py`, `backend/tests/test_requests.py`, `frontend/app/underwriting/page.tsx`, `frontend/components/broker-request.tsx`
+**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/authority.py`, `backend/aip/staffing.py`, `backend/aip/services/gateway/team.py`, `backend/tests/test_authority.py`, `frontend/app/team/page.tsx`, `frontend/components/team.tsx`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `backend/aip/rules/requests.py`, `backend/aip/llm/traces.py`, `backend/tests/test_requests.py`, `frontend/app/underwriting/page.tsx`, `frontend/components/broker-request.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
@@ -37,6 +37,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `property_injection` | Property con prompt injection | `PENDING_REVIEW` |
 | `life_auto` | Life auto-aprobable | `PENDING_SIGNATURE` |
 | `life_review` | Life con antecedentes médicos | `PENDING_REVIEW` |
+| `life_excluded` | Life fuera de la edad de contratación | `PENDING_REVIEW` |
 | `life_unanswered` | Life con un dato sin contestar | `WAITING_BROKER` |
 | `life_hidden_answer` | Life con un dato escrito en otro sitio | `PENDING_REVIEW` |
 
@@ -64,7 +65,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/claims/spec.md](../openspec/specs/claims/spec.md)  
 **Pantalla:** `/operations`  
 **Workflow:** `ClaimsProcessingWorkflow`  
-**Código:** `backend/aip/workflows/claims.py`, `backend/aip/rules/claims.py`, `backend/aip/services/fraud.py`, `frontend/app/operations/page.tsx`
+**Código:** `backend/aip/rules/authority.py`, `backend/aip/workflows/claims.py`, `backend/aip/rules/claims.py`, `backend/aip/services/fraud.py`, `frontend/app/operations/page.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
@@ -79,14 +80,14 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/payouts/spec.md](../openspec/specs/payouts/spec.md)  
 **Pantalla:** `/operations`  
 **Workflow:** `LowValuePayoutWorkflow`  
-**Código:** `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/activities/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/gateway/treasury.py`
+**Código:** `backend/aip/rules/authority.py`, `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/activities/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/gateway/treasury.py`
 
 ## `premiums` · Conciliación de primas
 
 **Especificación:** [openspec/specs/premiums/spec.md](../openspec/specs/premiums/spec.md)  
 **Pantalla:** `/operations`  
 **Workflow:** `PremiumReconciliationWorkflow`  
-**Código:** `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/pas.py`
+**Código:** `backend/aip/rules/authority.py`, `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/pas.py`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
@@ -115,8 +116,8 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 ## `privacy` · Privacidad
 
 **Especificación:** [openspec/specs/privacy/spec.md](../openspec/specs/privacy/spec.md)  
-**Pantalla:** `/governance`  
-**Código:** `backend/aip/llm/redaction.py`, `backend/aip/documents/anonymize.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`
+**Pantalla:** `/governance`, y el menú de todas  
+**Código:** `backend/aip/security/access.py`, `backend/tests/test_access.py`, `frontend/components/shell.tsx`, `backend/aip/llm/redaction.py`, `backend/aip/documents/anonymize.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`
 
 ## `workflow-versions` · Versiones de workflow
 
@@ -124,3 +125,20 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Pantalla:** `/qa`, junto a la versión del agente  
 **Workflow:** todos  
 **Código:** `backend/aip/workflow_versions.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/cases.py`, `backend/tests/test_versions.py`, `backend/tests/record_histories.py`, `scripts/cli.py`, `frontend/app/qa/page.tsx`
+
+## `alerting` · Alertas
+
+**Especificación:** [openspec/specs/alerting/spec.md](../openspec/specs/alerting/spec.md)  
+**Pantalla:** `/alerts`  
+**Código:** `backend/aip/rules/alerts.py`, `backend/aip/alerting.py`, `backend/aip/services/gateway/alerts.py`, `backend/aip/archiver.py`, `backend/tests/test_alerts.py`, `scripts/cli.py`, `frontend/app/alerts/page.tsx`
+
+## `observability` · Observabilidad
+
+**Especificación:** [openspec/specs/observability/spec.md](../openspec/specs/observability/spec.md)  
+**Código:** `backend/aip/telemetry.py`, `backend/aip/activities/llm.py`, `backend/aip/llm/client.py`, `backend/aip/storage.py`, `backend/aip/services/gateway/cases.py`, `backend/tests/test_controls.py`, `scripts/cli.py`
+
+## `recovery` · Recuperación
+
+**Especificación:** [openspec/specs/recovery/spec.md](../openspec/specs/recovery/spec.md)  
+**Código:** `scripts/backup.sh`, `backend/tests/test_controls.py`
+

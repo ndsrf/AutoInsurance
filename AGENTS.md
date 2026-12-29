@@ -22,6 +22,8 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 | Medir con 100 Expedientes a la vez | `make load` |
 | Recorrer el guion en un navegador, con capturas | `make e2e` |
 | Grabar historiales tras añadir una versión de workflow | `make histories` |
+| Buscar vulnerabilidades en dependencias | `make audit` |
+| Copiar los datos y las claves, y recuperarlos | `make backup`, `make restore DIR=<copia>` |
 | Empezar de cero | `make reset` y `make up` |
 
 ## 3. Mira lo que has construido
@@ -30,12 +32,14 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el comando está mal escrito.
 
 ```bash
-./seguros verificar                      # los 22 escenarios contra su estado esperado
+./seguros verificar                      # los 23 escenarios contra su estado esperado
 ./seguros lanzar property_low_confidence # un caso, con motivos, citas y eventos
 ./seguros correo data/samples/06_claim_normal.pdf --de produccion@nortebrokers.example
 ./seguros leer data/samples/12_claim_otro_formato.pdf   # qué se entiende de un PDF, sin abrir nada
-./seguros cola                           # lo que espera a una persona
-./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter
+./seguros cola                           # lo que espera a una persona, y a quién
+./seguros equipo                         # límites por área, carga y disponibilidad
+./seguros reasignar SOL-2026-8800 --motivo "Vacaciones"   # a quien tenga menos carga
+./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter   # sin --como, su Responsable
 ./seguros responder SOL-2026-8800 --texto "Fumador: No"   # contesta como bróker a una petición
 ./seguros ver SOL-2026-8800
 ./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
@@ -69,6 +73,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
 
 - **El modelo propone; el código determinista decide.** Ninguna decisión, importe o pago sale de un modelo.
   Todo dato extraído lleva página y cita, y el código comprueba que la cita existe y contiene el valor.
+- **Quien decide necesita rol y Autorización en el área.** La comprueban la API y el workflow, y se vuelve a leer en cada acción
+  ([ADR 007](docs/adr/007-reparto-y-autorizaciones.md)). `./seguros decidir` actúa por defecto como el Responsable.
 - **Las reglas son funciones puras** en `backend/aip/rules/`. Los workflows no hacen E/S: eso va en activities.
 - **Los controles de dinero viven en el workflow y en el banco,** no en la pantalla: 4 ojos, tope diario,
   Kill Switch y Clave de idempotencia.
@@ -78,6 +84,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   `./seguros producto`. La `v1` de `backend/aip/products.py` no se edita ([ADR 006](docs/adr/006-registro-de-producto.md)).
 - **Un dato que falta se pide al bróker o lo escribe una persona.** Ninguna regla lo sustituye por un valor supuesto.
   No se pide lo que el documento ya dice: las pistas de cada campo están en `backend/aip/llm/traces.py`.
+- **Una pantalla o una consulta nueva** necesita su fila en `backend/aip/security/access.py`: ahí se decide qué ve cada rol. Las operaciones que
+  cambian algo exigen su rol con `require`, y el superusuario queda fuera.
 - **Un formato de PDF nuevo** se añade a `backend/aip/documents/formats.py` junto a los que hay, con un caso en
   `backend/tests/test_reading.py`. Ante cualquier duda devuelve diferencias, nunca un dato probable.
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en

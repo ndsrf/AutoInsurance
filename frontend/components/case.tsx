@@ -3,7 +3,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CHANNEL, FORMAT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
-import type { CaseDetail, Evidence, FieldSpec } from "@/lib/types";
+import type { CaseDetail, Evidence, FieldSpec, User } from "@/lib/types";
+import { useSharedQueue } from "./team";
 import { Badge, Button, Panel, StatusBadge } from "./ui";
 
 export interface Focus {
@@ -21,10 +22,19 @@ const REVIEWERS: Record<string, string> = {
 
 /** Cola a la que pertenece, también mientras espera al bróker y ha salido de ella. */
 const queueOf = (c: CaseDetail) => c.queue ?? (c.status === "WAITING_BROKER" ? (c.data.review?.queue ?? null) : null);
-export const canReview = (c: CaseDetail, roles: string[]) => {
+/** El turno es de su Responsable. Los expedientes que no se reparten los atiende cualquiera del rol. */
+const canReview = (c: CaseDetail, user: User) => {
   const queue = queueOf(c);
-  return queue != null && roles.includes(REVIEWERS[queue]);
+  if (queue == null || !user.roles.includes(REVIEWERS[queue])) return false;
+  const assignee = c.data.review?.assignee;
+  return assignee === undefined || assignee?.sub === user.username;
 };
+
+/** Además del turno, un límite 0 en siniestros, pagos o primas no deja tocar nada. */
+export function useCanReview(c: CaseDetail) {
+  const { user } = useSession();
+  return useSharedQueue(c)?.limit !== 0 && canReview(c, user);
+}
 
 export function CaseHeader({ c }: { c: CaseDetail }) {
   return (
@@ -151,12 +161,12 @@ export function Fields({
   onFocus: (f: Focus) => void;
   reload: () => void;
 }) {
-  const { user, call } = useSession();
+  const { call } = useSession();
   const { busy, run } = useAction();
+  const canEdit = useCanReview(c);
   const [edits, setEdits] = useState<Record<string, string> | null>(null);
   const ex = c.data.extraction;
   if (!ex || c.field_specs.length === 0) return null;
-  const canEdit = canReview(c, user.roles);
   const hidden = Object.values(ex.redacted).reduce((a, b) => a + b, 0);
 
   const save = () =>
@@ -266,6 +276,18 @@ export function Reasons({ c }: { c: CaseDetail }) {
           </li>
         ))}
       </ul>
+      {c.data.automatic && (
+        <div className="border-t border-line px-4 py-2 text-xs text-muted">
+          <p>Lo han decidido las reglas, sin intervención de nadie:</p>
+          <ul>
+            {c.data.automatic.rules.map((r) => (
+              <li key={r.rules}>
+                {r.rules} {r.version}, responsable: {r.responsible?.name ?? "sin nombrar"}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {c.data.shadow && (
         <p className="border-t border-line px-4 py-2 text-xs text-muted">
           Shadow {c.data.shadow.version}: {ROUTE[c.data.shadow.route]} (
@@ -293,6 +315,8 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
     setPremium("");
     setText("");
   }, [c.id]);
+  const able = useCanReview(c);
+  const shared = useSharedQueue(c);
   const queue = queueOf(c);
   if (!queue || (c.status !== "PENDING_REVIEW" && c.status !== "WAITING_BROKER")) return null;
 
@@ -301,7 +325,15 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
   const approvals = review?.approvals ?? [];
   const required = review?.required ?? 1;
   const signed = approvals.some((a) => a.sub === user.username);
-  const able = user.roles.includes(role);
+  const short = shared?.limit !== undefined && shared.limit < shared.amount;
+  const assignee = review?.assignee;
+  const next = users.filter((u) =>
+    assignee === undefined
+      ? shared
+        ? shared.able.some((m) => m.username === u.username)
+        : u.roles.includes(role) && !approvals.some((a) => a.sub === u.username)
+      : u.username === assignee?.sub,
+  );
   const underwriting = c.kind === "PROPERTY" || c.kind === "LIFE";
   // Con datos que faltan, la petición se prepara en su propio panel.
   const gaps = review?.gaps && review.gaps.ask.length + review.gaps.look.length > 0;
@@ -333,21 +365,42 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
         {review?.blocker && (
           <p className="rounded-md bg-bad-soft px-3 py-1.5 text-bad">No se puede aprobar: {review.blocker}</p>
         )}
+        {shared && shared.able.length + approvals.length < required && (
+          <p className="rounded-md bg-warn-soft px-3 py-1.5 text-warn">
+            No hay bastantes personas con límite para {eur(shared.amount)}. Gobierno IA tiene que ampliar alguno.
+          </p>
+        )}
         {!able || signed ? (
           <div>
-            <p>{signed ? "Ya has firmado. Falta otra persona:" : `${user.name} no puede decidir aquí. Entra como:`}</p>
+            <p>
+              {signed ? "Ya has firmado. Falta otra persona" : `${user.name} no puede decidir aquí`}
+              {assignee === null ? ". Un sénior tiene que asignarlo." : signed ? ":" : ". Entra como:"}
+            </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {users
-                .filter((u) => u.roles.includes(role) && !approvals.some((a) => a.sub === u.username))
-                .map((u) => (
-                  <Button key={u.username} onClick={() => switchTo(u.username)}>
-                    {u.name}
-                  </Button>
-                ))}
+              {next.map((u) => (
+                <Button key={u.username} onClick={() => switchTo(u.username)}>
+                  {u.name}
+                </Button>
+              ))}
             </div>
           </div>
         ) : (
           <>
+            {short && (
+              <div className="rounded-md bg-warn-soft px-3 py-1.5 text-warn">
+                <p>
+                  Puedes aprobar hasta {eur(shared.limit)} y hace falta cubrir {eur(shared.amount)}.
+                  {next.length > 0 && " Puede aprobarlo:"}
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {next.map((u) => (
+                    <Button key={u.username} onClick={() => switchTo(u.username)}>
+                      {u.name}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
             {underwriting && approvals.length === 0 && (
               <label className="block">
                 <span className="text-muted">Ajuste de prima (opcional, EUR al año)</span>
@@ -372,7 +425,7 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
               />
             </label>
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" disabled={busy || !!review?.blocker} onClick={() => send("APPROVE")}>
+              <Button variant="primary" disabled={busy || short || !!review?.blocker} onClick={() => send("APPROVE")}>
                 {c.kind === "PAYOUT" ? "Firmar pago" : c.kind === "PREMIUM" ? "Aceptar y actualizar PAS" : "Aprobar"}
               </Button>
               <Button variant="danger" disabled={busy} onClick={() => send("REJECT")}>

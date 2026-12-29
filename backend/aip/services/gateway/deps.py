@@ -4,29 +4,21 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import WorkflowUpdateFailedError
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
-from ... import workflow_versions
-from ...contracts import Identity, Role
+from ... import staffing, workflow_versions
+from ...contracts import Identity
 from ...db import Case, dump
+from ...rules import authority
+from ...security.access import kinds_for
 from ...temporal import connect
-
-UW = {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE}
-OPS = {Role.CLAIMS, Role.FINANCE, Role.GOVERNANCE}
-VIEW: dict[str, set[Role]] = {
-    "PROPERTY": UW,
-    "LIFE": UW,
-    "ENDORSEMENT": UW,
-    "CLAIM": OPS,
-    "PAYOUT": OPS,
-    "PREMIUM": OPS,
-}
 
 
 def visible_kinds(ident: Identity) -> list[str]:
-    return [k for k, roles in VIEW.items() if roles & set(ident.roles)]
+    return kinds_for(ident.roles)
 
 
 def check_visible(case: Case | None, ident: Identity) -> Case:
@@ -35,6 +27,31 @@ def check_visible(case: Case | None, ident: Identity) -> Case:
     if case.kind not in visible_kinds(ident):
         raise HTTPException(403, "Tu rol no da acceso a este expediente")
     return case
+
+
+async def require_authority(
+    s: AsyncSession, ident: Identity, area: str | None, amount: float | None = None
+) -> None:
+    """El rol no basta: hace falta autorización en esa área y, si se aprueba, para ese importe."""
+    who = await staffing.authority_of(s, ident.sub, area)
+    if why := authority.denial(who, area, amount):
+        raise HTTPException(403, why)
+
+
+def area_of(case: Case) -> str | None:
+    """Área que autoriza el Expediente. El de un Suplemento es el de su póliza, si se ha localizado."""
+    if case.kind in authority.AREAS:
+        return case.kind
+    data = case.data or {}
+    return (data.get("review") or {}).get("area") or (data.get("product") or {}).get("lob")
+
+
+async def require_case_authority(
+    s: AsyncSession, ident: Identity, case: Case, approving: bool = False
+) -> None:
+    """Primer control, en la API. El workflow lo repite con sus propios datos."""
+    amount = ((case.data or {}).get("review") or {}).get("amount", case.amount) or 0
+    await require_authority(s, ident, area_of(case), float(amount) if approving else None)
 
 
 def case_view(case: Case, full: bool = False) -> dict[str, Any]:

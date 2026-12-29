@@ -1,4 +1,4 @@
-.PHONY: up down reset logs ps check lint test eval spec portal gates demo load e2e tools histories
+.PHONY: audit backup restore up down reset logs ps check lint test eval spec portal gates demo load e2e tools histories
 
 TESTS = docker compose run --rm --no-deps tests
 
@@ -16,19 +16,25 @@ down: ## Para los servicios y conserva los datos
 reset: ## Para los servicios y borra todos los datos de la demo
 	docker compose down -v
 
+backup: ## Para todo, copia los datos y las claves a data/backups y vuelve a arrancar
+	./scripts/backup.sh copiar "data/backups/$$(date +%Y%m%d-%H%M%S)"
+
+restore: ## Recupera una copia en una plataforma vacía: make restore DIR=data/backups/<copia>
+	./scripts/backup.sh restaurar "$(DIR)"
+
 logs:
 	docker compose logs -f --tail=100
 
 ps:
 	docker compose ps
 
-check: lint test eval spec portal ## Todos los controles, los mismos que CI
+check: lint test eval spec portal audit ## Todos los controles, los mismos que CI
 
 tools:
 	docker compose build tests
 
 lint: tools ## Estilo, eval prohibido y formato
-	$(TESTS) sh -c "ruff check --no-cache . ../scripts && ruff format --no-cache --check . ../scripts"
+	$(TESTS) sh -c "ruff check --no-cache . ../scripts && ruff format --no-cache --check . ../scripts && vulture aip --min-confidence 80 --ignore-names cls"
 
 test: tools ## Reglas, seguridad, workflows, arquitectura y documentación
 	$(TESTS)
@@ -41,6 +47,11 @@ spec: ## Valida las especificaciones y los cambios de OpenSpec
 
 portal: ## Tipos y compilación del portal
 	docker compose build portal
+
+# CVE-2026-137940 (pillow 13.0.0): sin versión corregida a 2026-12-28. Quita la excepción cuando la haya.
+audit: tools ## Vulnerabilidades conocidas en las dependencias
+	$(TESTS) pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
+	docker run --rm -v "$(CURDIR)/frontend:/app:ro" -w /app node:22-alpine npm audit --package-lock-only
 
 gates: tools ## Rompe cada regla a propósito y exige que su control falle
 	$(TESTS) python ../scripts/test_gates.py

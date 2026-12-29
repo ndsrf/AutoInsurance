@@ -19,9 +19,10 @@ from temporalio.api.common.v1 import Payload, Payloads
 
 from .. import config
 from ..contracts import Identity, Role
-from ..db import DataKey, Session, dump
+from ..db import Case, DataKey, Session, dump
+from ..security.access import can_see
 from ..security.codec import EncryptionCodec
-from ..security.crypto import KeyDestroyed, seal, unseal
+from ..security.crypto import KeyDestroyed, key_id_for, seal, unseal
 from ..security.identity import SESSION_COOKIE, require, verify_token
 from .common import Db, make_app
 
@@ -35,11 +36,11 @@ app.add_middleware(
 )
 
 # Quién puede ver en claro cada namespace.
-NAMESPACE_ROLES = {
-    config.NS_PROPERTY: {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE},
-    config.NS_LIFE: {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE},
-    config.NS_CLAIMS: {Role.CLAIMS, Role.GOVERNANCE},
-    config.NS_FINANCE: {Role.FINANCE, Role.GOVERNANCE},
+NAMESPACE_ROLES: dict[str, set[Role]] = {
+    config.NS_PROPERTY: {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER},
+    config.NS_LIFE: {Role.UNDERWRITER, Role.SENIOR_UNDERWRITER},
+    config.NS_CLAIMS: {Role.CLAIMS},
+    config.NS_FINANCE: {Role.FINANCE},
 }
 SHREDDED = '"[Dato personal borrado: clave destruida por solicitud RGPD]"'
 
@@ -85,17 +86,31 @@ async def _authorize(request: Request) -> Identity:
     if not token:
         raise HTTPException(401, "Abre primero el portal en http://localhost:3000")
     ident = await verify_token(token)
-    allowed = NAMESPACE_ROLES.get(request.headers.get("x-namespace", ""), set())
-    if not allowed & set(ident.roles):
+    allowed = NAMESPACE_ROLES.get(request.headers.get("x-namespace", ""))
+    if allowed is None or not can_see(ident.roles, allowed):
         raise HTTPException(403, f"{ident.sub} no puede ver datos de este namespace")
     return ident
+
+
+async def _belongs(key_id: str, namespace: str) -> bool:
+    """La clave es de un Expediente de ese namespace. El pago comparte la clave del siniestro."""
+    async with Session() as s:
+        ids = [key_id, f"payout-{key_id}"]
+        found = await s.scalar(select(Case.id).where(Case.id.in_(ids), Case.namespace == namespace).limit(1))
+    return found is not None
 
 
 @app.post("/decode", tags=["Codec"])
 async def decode(request: Request) -> dict[str, Any]:
     """Protocolo de Remote Codec de Temporal."""
     await _authorize(request)
+    namespace = request.headers.get("x-namespace", "")
     body = json_format.ParseDict(await request.json(), Payloads(), ignore_unknown_fields=True)
+    for key_id in {
+        p.metadata["encryption-key-id"].decode() for p in body.payloads if "encryption-key-id" in p.metadata
+    }:
+        if not await _belongs(key_id_for(key_id), namespace):
+            raise HTTPException(403, f"El dato no pertenece al namespace {namespace}")
     codec = EncryptionCodec(_DbKeys())
     out = []
     for p in body.payloads:

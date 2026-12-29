@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CaseHeader, Confidence, display, DocumentViewer, useFocus, type Focus } from "@/components/case";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Table, Tabs } from "@/components/ui";
 import { FORMAT, KIND, num, pct, show, when } from "@/lib/format";
-import { useAction, useApi, useSession } from "@/lib/session";
+import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
 import type { CaseDetail, Evidence, Kind, Reading } from "@/lib/types";
 
 interface Row {
@@ -201,10 +201,11 @@ function ReviewFields({
   onFocus: (f: Focus) => void;
   onDone: () => void;
 }) {
-  const { users, call } = useSession();
+  const { user, users, call } = useSession();
   const { busy, run } = useAction();
   const [wrong, setWrong] = useState<Record<string, string>>({});
   const waiting = c.status === "PENDING_REVIEW";
+  const canReview = !row.review && !isReadOnly(user);
   const count = new Set([...Object.keys(wrong), ...row.corrected]).size;
   const fields = c.data.extraction?.fields ?? {};
 
@@ -242,7 +243,7 @@ function ReviewFields({
                 </button>
                 <span className="flex items-center gap-3">
                   {e && (e.value != null || spec.critical) && <Confidence e={e} />}
-                  {!row.review && (
+                  {canReview && (
                     <label className="flex items-center gap-1.5">
                       <input
                         type="checkbox"
@@ -277,6 +278,8 @@ function ReviewFields({
             Revisada por {users.find((u) => u.username === row.review?.reviewer)?.name ?? row.review.reviewer},{" "}
             {when(row.review.at)}.
           </p>
+        ) : !canReview ? (
+          <p className="text-muted">Sin revisar.</p>
         ) : (
           <>
             <Button variant="primary" disabled={busy} onClick={send}>

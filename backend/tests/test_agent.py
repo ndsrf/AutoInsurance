@@ -69,6 +69,7 @@ async def test_agent_never_sees_personal_data(monkeypatch):
     assert "[[IBAN_1]]" in seen[0] and "[[NIF_1]]" in seen[0]
     assert ex.val("nif") == "B29000011" and "B29000011" not in seen[0]
     assert ex.val("iban").startswith("ES") and ex.val("iban")[-4:] not in seen[0]
+    assert "[[NOMBRE_1]]" in seen[0] and "Logística Guadalhorce" not in seen[0]
 
 
 def test_redaction_leaves_amounts_and_policies_alone():
@@ -166,3 +167,12 @@ async def test_golden_dataset_blocks_lowering_only_the_confidence():
     t = {**CFG.thresholds, "min_confidence": 0}
     bad = await run_evals({"property-uw-agent": (t, CFG.prompt_template)})
     assert not bad["passed"] and bad["unsafe_approvals"] == ["G11", "G15"]
+
+
+def test_names_and_addresses_are_hidden_wherever_they_repeat():
+    redactor = client.Redactor()
+    name, street = "Panadería López S.L.", "Calle Mayor 3, Madrid"
+    first = f"Tomador: {name}\nDirección del riesgo: {street}\n"
+    safe = redactor.redact_pages([first, f"Como indica {name}, la nave está en {street}."])
+    assert not [x for x in (name, street) if x in " ".join(safe)]
+    assert [redactor.restore(p) for p in safe][0] == first

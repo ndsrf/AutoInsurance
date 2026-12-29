@@ -17,3 +17,7 @@ pillow==13.0.0
 python-multipart==0.0.37
 anthropic==2.25.0
 openai==3.76.1
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-instrumentation-fastapi==0.67b2
+opentelemetry-instrumentation-httpx==0.67b2

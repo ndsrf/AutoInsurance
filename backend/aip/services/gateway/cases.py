@@ -1,6 +1,7 @@
 """Expedientes: colas, evidencias y decisiones."""
 
 import asyncio
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -8,18 +9,20 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from ... import config, workflow_versions
-from ...contracts import DocumentRef, Identity, ReviewAck, ReviewRequest
+from ...contracts import Action, DocumentRef, Identity, ReassignRequest, ReviewAck, ReviewRequest
 from ...db import AuditEvent, Case, LlmCall, Notification, dump
 from ...documents.reader import InvalidDocument, render_page
 from ...llm.schemas import SPECS
+from ...security.access import CASEWORK, STAFF
 from ...security.crypto import KeyDestroyed
-from ...security.identity import STAFF, require
-from ...storage import load_document
+from ...security.identity import Role, require
+from ...storage import load_document, load_sealed
 from ..common import Db
-from .deps import case_view, check_visible, http, visible_kinds, workflow_update
+from .deps import case_view, check_visible, http, require_case_authority, visible_kinds, workflow_update
 
 router = APIRouter(tags=["Expedientes"])
 staff = require(*STAFF)
+caseworker = require(*CASEWORK)
 
 
 @router.get("/me")
@@ -34,7 +37,7 @@ async def list_cases(
     queue: str | None = None,
     status: str | None = None,
     limit: int = 100,
-    ident: Identity = Depends(staff),
+    ident: Identity = Depends(caseworker),
 ) -> list[dict[str, Any]]:
     """`kind` admite varios valores separados por comas."""
     kinds = [k for k in visible_kinds(ident) if kind is None or k in kind.split(",")]
@@ -50,7 +53,7 @@ async def list_cases(
 
 
 @router.get("/cases/{case_id}")
-async def get_case(case_id: str, s: Db, ident: Identity = Depends(staff)) -> dict[str, Any]:
+async def get_case(case_id: str, s: Db, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
     case = check_visible(await s.get(Case, case_id), ident)
     out = case_view(case, full=True)
     out["field_specs"] = [
@@ -68,6 +71,23 @@ async def get_case(case_id: str, s: Db, ident: Identity = Depends(staff)) -> dic
     return out
 
 
+@router.get("/cases/{case_id}/llm/{call_id}")
+async def llm_trace(
+    case_id: str, call_id: int, s: Db, ident: Identity = Depends(require(Role.GOVERNANCE))
+) -> dict[str, Any]:
+    """Lo que se envió al modelo y lo que contestó. Lo ve Gobierno IA y queda anotado."""
+    call = await s.get(LlmCall, call_id)
+    if not call or call.workflow_id != case_id or not call.trace_uri:
+        raise HTTPException(404, "Esa llamada no tiene traza")
+    try:
+        data = await load_sealed(call.trace_uri, call.trace_sha256)
+    except KeyDestroyed as e:
+        raise HTTPException(410, "Traza ilegible: la clave del cliente se destruyó") from e
+    s.add(AuditEvent(case_id=case_id, actor=ident.sub, event="LLM_TRACE_READ", details={"call": call_id}))
+    await s.commit()
+    return dump(call) | {"trace": json.loads(data)}
+
+
 async def document_of(case: Case, source: int = 0) -> bytes:
     """`source`: 0 es el documento que abrió el Expediente; n, el n-ésimo de las respuestas del bróker."""
     replies = [r["document"] for r in (case.data or {}).get("replies", [])]
@@ -81,7 +101,7 @@ async def document_of(case: Case, source: int = 0) -> bytes:
 
 
 @router.get("/cases/{case_id}/document.pdf")
-async def document(case_id: str, s: Db, source: int = 0, ident: Identity = Depends(staff)) -> Response:
+async def document(case_id: str, s: Db, source: int = 0, ident: Identity = Depends(caseworker)) -> Response:
     data = await document_of(check_visible(await s.get(Case, case_id), ident), source)
     return Response(data, media_type="application/pdf")
 
@@ -93,7 +113,7 @@ async def page(
     s: Db,
     quote: str | None = None,
     source: int = 0,
-    ident: Identity = Depends(staff),
+    ident: Identity = Depends(caseworker),
 ) -> Response:
     """Página renderizada con la cita del agente resaltada."""
     data = await document_of(check_visible(await s.get(Case, case_id), ident), source)
@@ -105,9 +125,12 @@ async def page(
 
 
 @router.post("/cases/{case_id}/decision")
-async def decide(case_id: str, body: ReviewRequest, s: Db, ident: Identity = Depends(staff)) -> ReviewAck:
-    """El workflow valida rol, 4 ojos y justificación; aquí solo se transporta la petición."""
+async def decide(
+    case_id: str, body: ReviewRequest, s: Db, ident: Identity = Depends(caseworker)
+) -> ReviewAck:
+    """El workflow valida turno, rol, autorización, 4 ojos y justificación con sus propios datos."""
     case = check_visible(await s.get(Case, case_id), ident)
+    await require_case_authority(s, ident, case, approving=body.action == Action.APPROVE)
     return await workflow_update(case, "submit_decision", body, ReviewAck)
 
 
@@ -116,10 +139,22 @@ class Corrections(BaseModel):
 
 
 @router.post("/cases/{case_id}/corrections", status_code=202)
-async def correct(case_id: str, body: Corrections, s: Db, ident: Identity = Depends(staff)) -> dict[str, str]:
+async def correct(
+    case_id: str, body: Corrections, s: Db, ident: Identity = Depends(caseworker)
+) -> dict[str, str]:
     case = check_visible(await s.get(Case, case_id), ident)
+    await require_case_authority(s, ident, case)
     await workflow_update(case, "correct_fields", body.fields)
     return {"status": "recalculando"}
+
+
+@router.post("/cases/{case_id}/assignee")
+async def reassign(
+    case_id: str, body: ReassignRequest, s: Db, ident: Identity = Depends(require(Role.SENIOR_UNDERWRITER))
+) -> dict[str, str]:
+    case = check_visible(await s.get(Case, case_id), ident)
+    await require_case_authority(s, ident, case)
+    return {"assigned_to": await workflow_update(case, "reassign", body, str)}
 
 
 @router.get("/workflows/versions")
@@ -138,5 +173,5 @@ async def versions(s: Db, _: Identity = Depends(staff)) -> list[dict[str, Any]]:
 
 
 @router.get("/pas/policies")
-async def policies(_: Identity = Depends(staff)) -> list[dict[str, Any]]:
+async def policies(_: Identity = Depends(caseworker)) -> list[dict[str, Any]]:
     return await http("GET", f"{config.PAS_URL}/policies")

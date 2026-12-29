@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from ..contracts import AgentConfig, Extraction, ReadFormat, Reading
 from ..documents.formats import match
 from ..documents.reader import Page, read_pages
-from .client import extract
+from .client import Tracer, extract
 from .redaction import injection_flags
 
 
@@ -45,12 +45,13 @@ async def interpret(
     kind: str,
     pages: list[Page],
     reserve: Callable[[int], Awaitable[None]] | None = None,
+    trace: Tracer | None = None,
 ) -> tuple[Extraction, int]:
     """Los datos con su cita y la latencia del modelo en ms, 0 si no se ha llamado."""
     reading, known = classify_format(kind, pages)
     if known:
         return known, 0
-    ex, latency = await extract(cfg, kind, [p.text for p in pages], reserve)
+    ex, latency = await extract(cfg, kind, [p.text for p in pages], reserve, trace)
     return ex.model_copy(update={"reading": reading}), latency
 
 
@@ -59,5 +60,6 @@ async def read_document(
     kind: str,
     data: bytes,
     reserve: Callable[[int], Awaitable[None]] | None = None,
+    trace: Tracer | None = None,
 ) -> tuple[Extraction, int]:
-    return await interpret(cfg, kind, await asyncio.to_thread(read_pages, data), reserve)
+    return await interpret(cfg, kind, await asyncio.to_thread(read_pages, data), reserve, trace)

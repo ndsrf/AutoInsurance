@@ -89,6 +89,14 @@ async def transfers(s: Db) -> list[dict[str, Any]]:
     return [dump(t) | {"replays": n} for t, n in rows]
 
 
+@app.get("/transfers/{key}", tags=["Pagos"], dependencies=secured)
+async def transfer_by_key(key: str, s: Db) -> dict[str, Any]:
+    row = await s.scalar(select(Transfer).where(Transfer.idempotency_key == key))
+    if row is None:
+        raise HTTPException(404, "No se ha ordenado ninguna transferencia con esa clave")
+    return dump(row)
+
+
 @app.post("/accounts/verify", tags=["Pagos"], dependencies=secured)
 async def verify_account(body: AccountCheck, s: Db) -> dict[str, Any]:
     """`holder_match` es null si el banco no conoce la cuenta."""

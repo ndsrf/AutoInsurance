@@ -14,7 +14,7 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 
 ## Redacción de datos personales
 
-`backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. Nombres, direcciones, edad y antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`.
+`backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. También oculta los nombres y domicilios que el documento identifica con un rótulo («Tomador:», «Dirección del riesgo:»), en todos los sitios donde se repitan. Un nombre sin rótulo, la edad y los antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`.
 
 ## Casos guardados en el Golden Dataset
 
@@ -37,10 +37,16 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 ## Identidad y 4 ojos
 
 - El Auth Server simulado emite JWT RS256 que se validan contra su JWKS (emisor, audiencia y caducidad). Duran 8 horas.
+- Qué ve cada rol está en una sola tabla, `backend/aip/security/access.py`: de ella salen el menú y los permisos de la API. Gobierno IA no
+  abre Expedientes, pólizas, Lecturas ni pagos. Conserva el nombre de los clientes en «Privacidad», para atender un borrado, y la auditoría.
+- El superusuario consulta todo y no puede cambiar nada: `require` le niega cualquier operación que no sea de lectura, salvo el
+  simulador, que hace de tercero, y probar un PDF. Sirve para ver la demo entera; en producción sería una cuenta muy vigilada.
 - La identidad viaja con las llamadas a Temporal y las activities actúan en nombre de quien decidió.
-- El validador del update `submit_decision` comprueba rol, justificación y firmas dentro del workflow, así que ninguna interfaz puede saltárselo. La cookie de sesión solo se acepta en el portal para lecturas.
+- El validador del update `submit_decision` comprueba rol, Responsable, justificación y firmas dentro del workflow, así que ninguna interfaz puede saltárselo. La cookie de sesión solo se acepta en el portal para lecturas.
+- Cada persona tiene un límite en cada ramo, en siniestros, en pagos o en primas, según su rol ([ADR 007](adr/007-reparto-y-autorizaciones.md)). La API y el workflow lo leen de la base de datos en cada acción, no de la sesión: quitarlo vale al momento. Lo fija Gobierno IA, con un motivo, y nadie cambia el suyo.
+- Lo que se decide sin intervención consta como Sistema, con las versiones aplicadas y la persona que responde de cada una. En Life el sistema no rechaza: lo hace una persona.
 - Se exigen 4 ojos en toda revisión de pago y en suscripción por encima de 10.000.000 EUR (Property) o 1.000.000 EUR (Life). Suplementos, siniestros y primas tienen una sola firma.
-- Solo suscripción sénior cambia el Registro de producto; Gobierno IA lo consulta. Quien crea un borrador puede promocionarlo.
+- Solo suscripción sénior con Autorización en el ramo cambia el Registro de producto; Gobierno IA lo consulta. Quien crea un borrador no puede promocionarlo, y quien pausa un agente no puede reactivarlo.
 - No se impide que quien aprobó el siniestro firme su pago; en la demo lo separan los roles de los usuarios.
 
 ## Cifrado, KMS y WORM
@@ -50,10 +56,19 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - El historial de los Expedientes cerrados se copia a `audit-worm` con Object Lock COMPLIANCE, 365 días por defecto (`WORM_RETENTION_DAYS`). Va con los payloads cifrados.
 - El Crypto-shredding exige Expedientes cerrados y solo afecta a claves asociadas a un cliente. Los workers y el gateway guardan claves en memoria hasta 30 segundos.
 
+## Auditoría y trazas
+
+- PostgreSQL rechaza cambiar o borrar la auditoría y encadena cada entrada con un hash. Los servicios entran con
+  un usuario que no puede quitar esos disparadores. Quien tenga el usuario dueño sí puede: lo delataría la cadena
+  o los tramos ya copiados a WORM.
+- La traza de cada llamada al modelo se cifra con la clave del Expediente, así que el Crypto-shredding también la
+  borra. Solo la leen Gobierno IA y el superusuario. Las trazas OpenTelemetry no llevan texto de documentos.
+- El Codec Server solo descifra datos del namespace que se le pide. El usuario sigue necesitando el rol de acceso, y Gobierno IA no lo tiene.
+
 ## Atajos de demo que no deben llegar a producción
 
 - `POST /login` sin contraseña y secreto de bróker `<client_id>-secret`.
 - Rutas `/demo/*` del PAS y del banco sin autenticación, y consultas del PAS, banco, fraude y evaluación abiertas.
 - `/ingest/email` confía en los resultados SPF, DKIM y DMARC que le envía quien llama.
-- Credenciales por defecto de PostgreSQL y MinIO, un único usuario de base de datos y tráfico sin TLS.
+- Credenciales por defecto de PostgreSQL y MinIO, un solo usuario de aplicación para todos los servicios y tráfico sin TLS.
 - Cookie de sesión sin `Secure` y clave maestra del KMS en un fichero local.

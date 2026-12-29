@@ -17,7 +17,9 @@ from client import (
     CODEC,
     GATEWAY,
     PAS,
+    READER,
     api,
+    assignee,
     broker_request,
     case,
     complete_application,
@@ -65,7 +67,8 @@ def reasons(c: dict[str, Any]) -> str:
 
 
 def switch(agent: str, engaged: bool) -> None:
-    ok(api("admin.arch", "PUT", f"/governance/kill-switches/{agent}", json={"engaged": engaged}))
+    who = "admin.arch" if engaged else "nuria.gov"  # 4 ojos: reactiva otra persona
+    ok(api(who, "PUT", f"/governance/kill-switches/{agent}", json={"engaged": engaged}))
 
 
 # --- Flujos ---------------------------------------------------------------------
@@ -106,21 +109,23 @@ def underwriting() -> str:
     check("PII ocultada al agente", c["data"]["extraction"]["redacted"].get("NIF", 0) >= 1)
     r = decide("laura.claims", c["id"])
     check("Un rol ajeno no puede decidir", r.status_code == 403, r.text)
-    r = decide("ana.underwriter", c["id"], adjusted_premium=15_500)
+    r = decide(assignee(c["id"]), c["id"], adjusted_premium=15_500)
     check("Ajustar la prima exige justificación", r.status_code == 409, r.text)
-    ok(decide("ana.underwriter", c["id"], adjusted_premium=15_500, justification="Recargo por panel PUR"))
+    ok(decide(assignee(c["id"]), c["id"], adjusted_premium=15_500, justification="Recargo por panel PUR"))
     c = wait(c["id"], "PENDING_SIGNATURE")
     check("Aprobada por la suscriptora con prima ajustada", c["premium"] == 15_500, c["premium"])
 
     c = wait(launch("property_injection"), "PENDING_REVIEW")
     check("Un prompt injection nunca se auto-aprueba", "prompt injection" in reasons(c), reasons(c))
-    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Documento manipulado"))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Documento manipulado"))
 
     c = wait(launch("property_high_sum"), "PENDING_REVIEW")
-    ok(decide("ana.underwriter", c["id"]))
-    r = decide("ana.underwriter", c["id"])
+    first = assignee(c["id"])
+    ok(decide(first, c["id"]))
+    second = assignee(c["id"], after=first)
+    r = decide(first, c["id"])
     check("Alta suma: la misma persona no firma dos veces", r.status_code == 409, r.text)
-    ok(decide("carlos.qa", c["id"]))
+    ok(decide(second, c["id"]))
     wait(c["id"], "PENDING_SIGNATURE")
     check("Alta suma: emitida con dos firmas distintas", True)
 
@@ -173,17 +178,17 @@ def readings() -> None:
     check(
         "Formato cambiado: el motivo nombra la etiqueta", "Falta «Suma asegurada»" in reasons(c), reasons(c)
     )
-    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de lectura"))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de lectura"))
     c = wait(launch("property_scanned"), "PENDING_REVIEW")
     check("Escaneado: leído con OCR", c["data"]["extraction"]["reading"]["ocr_pages"] == [1, 2, 3, 4])
     page = api("ana.underwriter", "GET", f"/cases/{c['id']}/pages/4.png?quote=Suma asegurada")
     check("...y se puede ver la página", page.is_success and page.content[:4] == b"\x89PNG", page.status_code)
-    before = len(ok(api("admin.arch", "GET", "/cases?limit=500")))
+    before = len(ok(api(READER, "GET", "/cases?limit=500")))
     pdf = api("ana.underwriter", "GET", f"/cases/{c['id']}/document.pdf").content
     r = ok(api("ana.underwriter", "POST", "/readings/preview", files={"file": ("a.pdf", pdf)}))
-    after = len(ok(api("admin.arch", "GET", "/cases?limit=500")))
+    after = len(ok(api(READER, "GET", "/cases?limit=500")))
     check("Probar un PDF no abre ningún Expediente", r["kind"] == "PROPERTY" and before == after, r["kind"])
-    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de lectura"))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de lectura"))
 
 
 def endorsements() -> None:
@@ -198,7 +203,7 @@ def endorsements() -> None:
     after = http.get(f"{PAS}/policies/POL-2026-1002").json()["terms"]["suma_asegurada"]
     check("La firma externa aplica el cambio a la póliza", after > before, (before, after))
     c = wait(launch("endorsement_review"), "PENDING_REVIEW")
-    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Falta informe de tasación"))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Falta informe de tasación"))
     wait(c["id"], "REJECTED")
     check("Aumento del 90 % escalado y rechazado por la suscriptora", True)
 
@@ -228,7 +233,7 @@ def claims() -> None:
         c["data"]["fraud"]["level"] == "RED",
         c["data"].get("fraud"),
     )
-    r = api("admin.arch", "GET", f"/cases/payout-{c['id']}")
+    r = api(READER, "GET", f"/cases/payout-{c['id']}")
     check("...sin orden de pago", r.status_code == 404, r.status_code)
 
     c = launch("claim_four_eyes")
@@ -243,13 +248,13 @@ def claims() -> None:
     c = wait(launch("claim_review"), "PENDING_REVIEW")
     ok(decide("laura.claims", c["id"], "REJECT", justification="Daño excluido en la póliza"))
     wait(c["id"], "REJECTED")
-    check("Importe alto resuelto por la tramitadora", True)
+    check("Importe alto: rechazar no necesita límite para esa suma", True)
 
 
 def premiums(policy: str) -> None:
     section("6. Conciliación de primas")
     ok(api("ana.underwriter", "POST", f"/sim/sign/{policy}", json={}))
-    h = ok(api("admin.arch", "GET", f"/policies/{policy}/history"))
+    h = ok(api(READER, "GET", f"/policies/{policy}/history"))
     modes = {s["event"]: s["mode"] for s in h["steps"]}
     check(
         "Historial de la póliza: emisión automática, revisión de una persona y firma de un tercero",
@@ -268,7 +273,7 @@ def premiums(policy: str) -> None:
 
     # Garantiza una prima con importe suficiente para simular el descuadre.
     big = wait(launch("property_low_confidence"), "PENDING_REVIEW")
-    ok(decide("ana.underwriter", big["id"]))
+    ok(decide(assignee(big["id"]), big["id"]))
     big = wait(big["id"], "PENDING_SIGNATURE")
     ok(api("ana.underwriter", "POST", f"/sim/sign/{big['policy_id']}", json={}))
     c = wait(launch("premium_mismatch"), "PENDING_REVIEW")
@@ -284,11 +289,11 @@ def kill_switches() -> None:
         c = wait(launch("property_auto"), "PENDING_REVIEW")
         check("Property en pausa: a cola manual y sin llamar al agente", c["llm_calls"] == [], c["llm_calls"])
         fields = {"tomador": "Carga Manual SL", "suma_asegurada": "500.000 EUR"}
-        ok(api("ana.underwriter", "POST", f"/cases/{c['id']}/corrections", json={"fields": fields}))
+        ok(api(assignee(c["id"]), "POST", f"/cases/{c['id']}/corrections", json={"fields": fields}))
         c = poll(lambda: (x := case(c["id"]))["title"] == "Carga Manual SL" and x, "recálculo tras corregir")
-        r = decide("ana.underwriter", c["id"])
+        r = decide(assignee(c["id"]), c["id"])
         check("No se aprueba con datos críticos vacíos", r.status_code == 409, r.text)
-        ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de Kill Switch"))
+        ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de Kill Switch"))
     finally:
         switch("property-uw-agent", False)
     try:
@@ -338,19 +343,42 @@ def security() -> None:
     again = ok(http.post(f"{GATEWAY}/ingest/submissions", json=body, headers=headers))
     check("Reenvío con la misma Idempotency-Key: un solo expediente", first["case_id"] == again["case_id"])
     c = wait(first["case_id"], "PENDING_SIGNATURE")
-    proof = ok(api("admin.arch", "GET", f"/governance/encryption/{c['id']}"))
+    proof = ok(api(READER, "GET", f"/governance/encryption/{c['id']}"))
     check("Event History cifrado y legible con clave", proof["readable"] and nif in proof["plaintext"], proof)
+    proof = ok(api("admin.arch", "GET", f"/governance/encryption/{c['id']}"))
+    check("...pero Gobierno IA no ve el contenido", proof["readable"] and not proof["plaintext"], proof)
     r = api("laura.claims", "POST", f"/governance/customers/{c['customer_ref']}/shred")
     check("Solo Gobierno puede borrar un cliente", r.status_code == 403, r.status_code)
     poll(lambda: case(c["id"])["archived_at"], "archivo WORM")
     check("Historial archivado en el bucket WORM", True)
     ok(api("admin.arch", "POST", f"/governance/customers/{c['customer_ref']}/shred"))
-    proof = ok(api("admin.arch", "GET", f"/governance/encryption/{c['id']}"))
+    proof = ok(api(READER, "GET", f"/governance/encryption/{c['id']}"))
     check("Crypto-shredding: el historial queda ilegible", not proof["readable"], proof)
 
 
+def visibility() -> None:
+    section("9. Qué ve cada persona")
+    c = wait(launch("property_low_confidence"), "PENDING_REVIEW")
+    policy = "POL-2026-1001"
+    for path in (f"/cases/{c['id']}", "/cases", "/pas/policies", f"/policies/{policy}/history", "/readings",
+                 "/finance/transfers", "/qa/samples", "/sim/pending"):  # fmt: skip
+        hidden, seen = api("admin.arch", "GET", path), api(READER, "GET", path)
+        check(
+            f"{path}: Gobierno IA no, el superusuario sí",
+            (hidden.status_code, seen.status_code) == (403, 200),
+            (hidden.status_code, seen.status_code),
+        )
+    for path in ("/governance/agents", "/governance/audit", "/product", "/qa/kpis"):
+        check(f"{path}: el superusuario también lo ve", api(READER, "GET", path).is_success)
+    r = decide(READER, c["id"])
+    check("El superusuario no puede aprobar", r.status_code == 403 and "solo consulta" in r.text, r.text)
+    r = api(READER, "PUT", "/governance/kill-switches/property-uw-agent", json={"engaged": True})
+    check("...ni pausar un agente", r.status_code == 403, r.text)
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de permisos"))
+
+
 def governance() -> None:
-    section("9. Gobierno IA")
+    section("10. Gobierno IA")
     agent = next(
         a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "property-uw-agent"
     )
@@ -385,7 +413,7 @@ def governance() -> None:
 
 
 def golden_cases() -> None:
-    section("10. Casos guardados en el Golden Dataset")
+    section("11. Casos guardados en el Golden Dataset")
     agent = next(
         a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "property-uw-agent"
     )
@@ -440,7 +468,7 @@ def golden_cases() -> None:
 
 
 def product() -> None:
-    section("11. Registro de producto")
+    section("12. Registro de producto")
     path = "/product/PROPERTY"
 
     def active() -> dict[str, Any]:
@@ -452,7 +480,7 @@ def product() -> None:
 
     def publish(version: str) -> dict[str, Any]:
         report = ok(api("carlos.qa", "POST", f"{path}/versions/{version}/evaluate"))["evaluation"]
-        ok(api("carlos.qa", "POST", f"{path}/versions/{version}/promote"))
+        ok(api("marta.senior", "POST", f"{path}/versions/{version}/promote"))
         return report
 
     before = active()
@@ -475,7 +503,7 @@ def product() -> None:
             got == (new["version"], changed["deductible"]),
             got,
         )
-        ok(decide("ana.underwriter", waiting["id"]))
+        ok(decide(assignee(waiting["id"]), waiting["id"]))
         row = wait(waiting["id"], "PENDING_SIGNATURE")
         row = http.get(f"{PAS}/policies/{row['policy_id']}").json()
         got = (row["product_version"], row["deductible"])
@@ -485,32 +513,119 @@ def product() -> None:
         publish(draft(before["terms"], "Vuelta a los valores anteriores, creado por make demo")["version"])
 
 
+def team() -> None:
+    section("13. Reparto y autorizaciones")
+
+    def members() -> dict[str, dict[str, Any]]:
+        return {m["username"]: m for m in ok(api("admin.arch", "GET", "/team"))["members"]}
+
+    c = wait(launch("life_review"), "PENDING_REVIEW")
+    who, people = c["assigned_to"], members()
+    check("Life solo llega a quien tiene límite en Life", people[who]["limits"]["LIFE"] >= c["amount"], who)
+    r = decide("carlos.qa", c["id"], "REJECT", justification="Prueba")
+    check(
+        "Un sénior con límite 0 en Life no decide", r.status_code == 403 and "autorización" in r.text, r.text
+    )
+    r = api("carlos.qa", "POST", f"/cases/{c['id']}/assignee", json={"reason": "Prueba"})
+    check("...ni reasigna un expediente de Life", r.status_code == 403, r.text)
+    life = next(p for p in ok(api("carlos.qa", "GET", "/product")) if p["lob"] == "LIFE")
+    r = api("carlos.qa", "POST", "/product/LIFE/drafts", json={"terms": life["versions"][0]["terms"]})
+    check("...ni cambia sus tarifas", r.status_code == 403, r.text)
+    other = next(u for u, m in people.items() if m["limits"].get("LIFE", 0) >= c["amount"] and u != who)
+    r = decide(other, c["id"], "REJECT", justification="Prueba")
+    check("Quien no es su Responsable no decide", r.status_code == 409 and "asignado a" in r.text, r.text)
+    r = api("ana.underwriter", "POST", f"/cases/{c['id']}/assignee", json={"to": other, "reason": "Prueba"})
+    check("Solo un sénior reasigna", r.status_code == 403, r.text)
+    boss = "lucia.vida"
+    ok(api(boss, "POST", f"/cases/{c['id']}/assignee", json={"to": other, "reason": "Reparto de prueba"}))
+    check("Un sénior autorizado lo reasigna", assignee(c["id"], after=who) == other)
+
+    before = people[other]["limits"]["LIFE"]
+    path = f"/team/{other}/limits/LIFE"
+    r = api(boss, "PUT", path, json={"limit": 1, "reason": "Prueba"})
+    check("Suscripción no fija límites", r.status_code == 403, r.text)
+    ok(api("admin.arch", "PUT", path, json={"limit": 0, "reason": "Creado por make demo"}))
+    try:
+        r = decide(other, c["id"], "REJECT", justification="Prueba")
+        check("Quitarle el límite vale para lo que ya tenía asignado", r.status_code == 403, r.text)
+    finally:
+        ok(api("admin.arch", "PUT", path, json={"limit": before, "reason": "Vuelta al límite anterior"}))
+    ok(decide(other, c["id"], "REJECT", justification="Prueba de reparto"))
+    done = wait(c["id"], "REJECTED")
+    signed = [e["actor"] for e in done["audit"] if e["event"] == "HUMAN_REJECT"]
+    check("La decisión queda a nombre de la persona", signed == [other], signed)
+
+    c = wait(launch("claim_review"), "PENDING_REVIEW")
+    limits, amount = members(), c["data"]["review"]["amount"]
+    r = decide("laura.claims", c["id"])
+    check(
+        "Siniestros: no se aprueba por encima del límite", r.status_code == 403 and "hasta" in r.text, r.text
+    )
+    check("...y la demo lo comprueba de verdad", limits["laura.claims"]["limits"]["CLAIM"] < amount, amount)
+    r = decide("sergio.finance3", c["id"], "REJECT", justification="Prueba")
+    check("Finanzas no decide un siniestro", r.status_code == 403, r.text)
+    ok(decide("hugo.claims", c["id"]))
+    pay = wait(f"payout-{c['id']}", "PENDING_REVIEW")
+    path = "/team/david.finance1/limits/PAYOUT"
+    before = limits["david.finance1"]["limits"]["PAYOUT"]
+    ok(decide("elena.finance2", pay["id"]))
+    ok(api("admin.arch", "PUT", path, json={"limit": 1, "reason": "Creado por make demo"}))
+    try:
+        r = decide("david.finance1", pay["id"])
+        check("Pagos: la segunda firma también cubre el importe entero", r.status_code == 403, r.text)
+    finally:
+        ok(api("admin.arch", "PUT", path, json={"limit": before, "reason": "Vuelta al límite anterior"}))
+    ok(decide("sergio.finance3", pay["id"]))
+    paid = wait(c["id"], "PAID")
+    check("...y se paga con dos firmas con límite", paid["status"] == "PAID")
+    c = wait(launch("premium_mismatch"), "PENDING_REVIEW")
+    r = decide("sergio.finance3", c["id"], "REJECT", justification="Prueba")
+    check(
+        "Primas: con límite 0 tampoco se rechaza", r.status_code == 403 and "autorización" in r.text, r.text
+    )
+    ok(decide("david.finance1", c["id"], "REJECT", justification="Prueba de límites"))
+
+    c = wait(launch("life_excluded"), "PENDING_REVIEW")
+    check(
+        "Life: una exclusión propone rechazar, no rechaza", "Propuesta de rechazo" in reasons(c), reasons(c)
+    )
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Edad fuera de la suscripción"))
+    wait(c["id"], "REJECTED")
+    c = wait(launch("property_auto"), "PENDING_SIGNATURE")
+    rules = c["data"]["automatic"]["rules"]
+    check(
+        "Una aprobación automática nombra al responsable de sus reglas",
+        all(r["responsible"] for r in rules),
+        rules,
+    )
+
+
 def missing_data() -> None:
-    section("11. Datos que faltan")
+    section("14. Datos que faltan")
     c = wait(launch("life_unanswered"), "WAITING_BROKER")
     asked = c["data"]["request"]
     check("Falta un dato: se pide solo y sin pasar por la cola", asked["automatic"] and not c["queue"], asked)
     check("...con la referencia y sin prima", c["id"] in asked["text"] and c["premium"] is None, asked)
-    r = decide("ana.underwriter", c["id"])
+    r = decide(assignee(c["id"]), c["id"])
     check("...y no se puede aprobar mientras tanto", r.status_code == 409, r.text)
     mine = broker_request(c["id"])["sender"]
     other = next(
         s["address"]
-        for s in ok(api("admin.arch", "GET", "/sim/mailbox"))["senders"]
+        for s in ok(api(READER, "GET", "/sim/mailbox"))["senders"]
         if s["address"] != mine
         and s["address"].startswith("produccion@")
         and s["name"] in ("Norte Brokers", "Atlas Correduría")
     )
     r = reply(c["id"], "Fumador: No", sender=other)
     check("La referencia de otro bróker no sirve", r.status_code == 404, r.text)
-    before = len(ok(api("admin.arch", "GET", "/cases?limit=500")))
+    before = len(ok(api(READER, "GET", "/cases?limit=500")))
     ok(reply(c["id"], "Fumador: No"))
     c = wait(c["id"], "PENDING_REVIEW")
     smoker = c["data"]["extraction"]["fields"]["fumador"]
     check("Respuesta en el texto del correo: dato con su cita", smoker["value"] is False, smoker)
-    check("...en el mismo expediente", len(ok(api("admin.arch", "GET", "/cases?limit=500"))) == before)
+    check("...en el mismo expediente", len(ok(api(READER, "GET", "/cases?limit=500"))) == before)
     check("...con prima, a la espera de que alguien confirme", bool(c["premium"]), reasons(c))
-    ok(decide("ana.underwriter", c["id"]))
+    ok(decide(assignee(c["id"]), c["id"]))
     wait(c["id"], "PENDING_SIGNATURE")
 
     c = wait(launch("life_unanswered"), "WAITING_BROKER")
@@ -520,12 +635,12 @@ def missing_data() -> None:
     page = api("ana.underwriter", "GET", f"/cases/{c['id']}/pages/1.png?source=1")
     check("...y se puede ver junto a la primera", page.is_success, page.status_code)
     check("...sin nada que elegir ni que falte", c["data"]["review"]["blocker"] is None, c["data"]["review"])
-    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de respuesta del bróker"))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de respuesta del bróker"))
 
     c = wait(launch("life_hidden_answer"), "PENDING_REVIEW")
     look = c["data"]["review"]["gaps"]["look"]
     check("El dato está con otras palabras: no se pide, lo mira una persona", look == ["fumador"], reasons(c))
-    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de dato sin entender"))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de dato sin entender"))
 
 
 def main() -> int:
@@ -539,9 +654,11 @@ def main() -> int:
         premiums(policy)
         kill_switches()
         security()
+        visibility()
         governance()
         golden_cases()
         product()
+        team()
         missing_data()
     except (RuntimeError, TimeoutError, httpx.HTTPError) as e:
         failures.append(str(e))

@@ -9,16 +9,19 @@ from sqlalchemy import func, select
 
 from ...contracts import Identity, Role
 from ...db import AuditEvent, Case, GoldenCandidate, QaReview, dump
+from ...rules.alerts import OVERRIDE_LIMIT as OVERRIDE_ALERT
+from ...security.access import SCREENS, UW
 from ...security.identity import require
 from ..common import Db
-from .deps import case_view
+from .deps import case_view, require_case_authority
 
 router = APIRouter(prefix="/qa", tags=["QA Sampling"])
-viewer = require(Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
+viewer = require(*SCREENS["/qa"])
+# La muestra son Expedientes; los indicadores y los casos anonimizados, no.
+underwriter = require(*UW)
 reviewer = require(Role.SENIOR_UNDERWRITER)
 
 KINDS = ("PROPERTY", "LIFE", "ENDORSEMENT")
-OVERRIDE_ALERT = 0.12
 
 
 async def kpis_for(s: Db, kind: str | None = None) -> dict[str, Any]:
@@ -68,7 +71,7 @@ async def kpis(s: Db, kind: str | None = None, _: Identity = Depends(viewer)) ->
 
 
 @router.get("/samples")
-async def samples(s: Db, _: Identity = Depends(viewer)) -> list[dict[str, Any]]:
+async def samples(s: Db, _: Identity = Depends(underwriter)) -> list[dict[str, Any]]:
     rows = await s.execute(
         select(Case, QaReview)
         .outerjoin(QaReview, QaReview.case_id == Case.id)
@@ -91,6 +94,7 @@ async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(re
     case = await s.get(Case, case_id, with_for_update=True)
     if case is None or not case.qa_sampled:
         raise HTTPException(404, "El expediente no está en la muestra")
+    await require_case_authority(s, ident, case)
     if await s.get(QaReview, case_id):
         raise HTTPException(409, "El expediente ya está auditado")
     if body.verdict == "DISAGREE":

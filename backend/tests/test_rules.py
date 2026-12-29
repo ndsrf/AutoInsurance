@@ -98,7 +98,8 @@ def test_doubtful_exclusion_is_not_auto_rejected():
     ("over", "expected"),
     [
         ({}, Route.AUTO_APPROVE),
-        ({"edad": 71}, Route.AUTO_REJECT),
+        ({"edad": 71}, Route.HUMAN_REVIEW),
+        ({"profesion": "Especialista de riesgo"}, Route.HUMAN_REVIEW),
         ({"capital": 300_001}, Route.HUMAN_REVIEW),
         ({"antecedentes": "Asma"}, Route.HUMAN_REVIEW),
         ({"imc": 30}, Route.HUMAN_REVIEW),

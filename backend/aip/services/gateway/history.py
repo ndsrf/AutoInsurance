@@ -10,12 +10,13 @@ from ... import config
 from ...contracts import Identity
 from ...db import AuditEvent, Case, Notification
 from ...history import timeline
-from ...security.identity import STAFF, require
+from ...security.access import CASEWORK
+from ...security.identity import require
 from ..common import Db
 from .deps import case_view, check_visible, http, visible_kinds
 
 router = APIRouter(tags=["Historial"])
-staff = require(*STAFF)
+caseworker = require(*CASEWORK)
 
 
 async def _timeline(
@@ -28,7 +29,7 @@ async def _timeline(
 
 
 @router.get("/cases/{case_id}/history")
-async def case_history(case_id: str, s: Db, ident: Identity = Depends(staff)) -> dict[str, Any]:
+async def case_history(case_id: str, s: Db, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
     """Un siniestro y su orden de pago comparten historial: son la misma operación."""
     case = check_visible(await s.get(Case, case_id), ident)
     ids = {case_id}
@@ -40,7 +41,7 @@ async def case_history(case_id: str, s: Db, ident: Identity = Depends(staff)) ->
 
 
 @router.get("/policies/{policy_id}/history")
-async def policy_history(policy_id: str, s: Db, ident: Identity = Depends(staff)) -> dict[str, Any]:
+async def policy_history(policy_id: str, s: Db, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
     """Todo lo ocurrido con una póliza: solicitud, Suplementos, siniestros, pagos y primas."""
     policy = await http("GET", f"{config.PAS_URL}/policies/{policy_id}")
     endorsements = [

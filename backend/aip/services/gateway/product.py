@@ -13,13 +13,15 @@ from ...activities.core import load_agent_config
 from ...contracts import Identity, ProductConfig, ProductTerms, Role
 from ...db import AuditEvent, ProductVersion, dump
 from ...registry import AGENT_BY_KIND
+from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
 from ..product_evaluation import compare, promotion_blocker
+from .deps import require_authority
 from .golden import new_cases_blocker, saved_cases
 
 router = APIRouter(prefix="/product", tags=["Producto"])
-viewer = require(Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
+viewer = require(*SCREENS["/product"])
 # Un precio es una decisión de negocio, no del agente: Gobierno IA lo ve, pero no lo cambia.
 owner = require(Role.SENIOR_UNDERWRITER)
 Lob = Literal["PROPERTY", "LIFE"]
@@ -65,6 +67,7 @@ async def catalogue(s: Db, _: Identity = Depends(viewer)) -> list[dict[str, Any]
 
 @router.post("/{lob}/drafts", status_code=201)
 async def create_draft(lob: Lob, body: Draft, s: Db, ident: Identity = Depends(owner)) -> dict[str, Any]:
+    await require_authority(s, ident, lob)
     if found := products.problems(lob, body.terms):
         raise HTTPException(422, found)
     number = (await _versions(s, lob))[0].number + 1
@@ -86,6 +89,7 @@ async def create_draft(lob: Lob, body: Draft, s: Db, ident: Identity = Depends(o
 
 @router.post("/{lob}/versions/{version}/evaluate")
 async def evaluate(lob: Lob, version: str, s: Db, ident: Identity = Depends(owner)) -> dict[str, Any]:
+    await require_authority(s, ident, lob)
     row, active = _pick(await _versions(s, lob), version)
     if row.status != "draft":
         raise HTTPException(409, f"La versión está en estado {row.status}")
@@ -101,13 +105,17 @@ async def evaluate(lob: Lob, version: str, s: Db, ident: Identity = Depends(owne
 
 @router.post("/{lob}/versions/{version}/promote")
 async def promote(lob: Lob, version: str, s: Db, ident: Identity = Depends(owner)) -> dict[str, Any]:
+    await require_authority(s, ident, lob)
     row, active = _pick(await _versions(s, lob), version)
     if blocker := promotion_blocker(row.status, row.evaluation, active.version):
         raise HTTPException(409, blocker)
+    if row.created_by == ident.sub:
+        raise HTTPException(409, "4 ojos: promociona una persona distinta de quien creó la versión")
     if blocker := await new_cases_blocker(s, AGENT_BY_KIND[lob], row.evaluation):
         raise HTTPException(409, blocker)
     active.status = "retired"
     row.status, row.approved_by, row.approved_at = "active", ident.sub, datetime.now(UTC)
+    row.responsible = ident.sub
     _audit(s, ident, "PRODUCT_ACTIVE", row, replaces=active.version)
     await s.commit()
     return dump(row)

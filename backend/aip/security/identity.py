@@ -64,18 +64,16 @@ async def authenticated(request: Request) -> Identity:
 
 
 def require(*roles: Role) -> Callable:
-    async def dep(ident: Identity = Depends(authenticated)) -> Identity:
+    """Exige uno de esos roles. El superusuario pasa en las consultas y, en lo demás, solo si se le nombra."""
+
+    async def dep(request: Request, ident: Identity = Depends(authenticated)) -> Identity:
+        superuser = Role.SUPERUSER in ident.roles
+        if superuser and request.method in ("GET", "HEAD"):
+            return ident
         if not set(roles) & set(ident.roles):
-            raise HTTPException(403, f"Se requiere uno de estos roles: {', '.join(roles)}")
+            if superuser:
+                raise HTTPException(403, "El superusuario solo consulta: no puede aprobar ni cambiar nada")
+            raise HTTPException(403, f"Se requiere uno de estos roles: {', '.join(sorted(roles))}")
         return ident
 
     return dep
-
-
-STAFF = (
-    Role.UNDERWRITER,
-    Role.SENIOR_UNDERWRITER,
-    Role.CLAIMS,
-    Role.FINANCE,
-    Role.GOVERNANCE,
-)

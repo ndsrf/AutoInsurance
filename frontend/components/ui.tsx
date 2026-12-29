@@ -92,7 +92,7 @@ export function Tabs<T extends string>({
   options: { id: T; label: string; count?: number }[];
 }) {
   return (
-    <div role="tablist" className="flex flex-wrap gap-1 border-b border-line">
+    <div role="tablist" className="flex flex-wrap border-b border-line">
       {options.map((o) => (
         <button
           key={o.id}
@@ -100,7 +100,7 @@ export function Tabs<T extends string>({
           type="button"
           aria-selected={o.id === value}
           onClick={() => onChange(o.id)}
-          className={`-mb-px border-b-2 px-2.5 py-2 text-sm font-semibold ${
+          className={`-mb-px border-b-2 px-2 py-2 text-sm font-semibold ${
             o.id === value ? "border-brand text-brand" : "border-transparent text-muted hover:text-ink"
           }`}
         >
@@ -164,17 +164,16 @@ export function PageTitle({ title, children }: { title: string; children?: React
   );
 }
 
-/** Si el rol no llega, ofrece cambiar a quien sí puede. */
-export function RoleGate({ roles, children }: { roles: string[]; children: ReactNode }) {
+/** Se llega escribiendo la dirección: el menú no enseña lo que no se puede ver. */
+export function NoAccess({ screen }: { screen: string }) {
   const { user, users, switchTo } = useSession();
-  if (roles.some((r) => user.roles.includes(r))) return children;
   return (
     <Panel className="mx-auto mt-10 max-w-lg p-6">
-      <h1 className="text-lg font-semibold">{user.name} no tiene acceso a este módulo</h1>
+      <h1 className="text-lg font-semibold">{user.name} no tiene acceso a esta pantalla</h1>
       <p className="mt-1 text-sm text-muted">El servidor aplica los permisos según el rol. Entra como:</p>
       <div className="mt-4 flex flex-wrap gap-2">
         {users
-          .filter((u) => u.roles.some((r) => roles.includes(r)))
+          .filter((u) => u.screens.includes(screen))
           .map((u) => (
             <Button key={u.username} onClick={() => switchTo(u.username)}>
               {u.name}, {u.title}

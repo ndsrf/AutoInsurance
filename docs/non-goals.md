@@ -4,7 +4,7 @@
 | --- | --- |
 | Kubernetes | Todo se levanta con Docker Compose (`docker-compose.yml`), con un contenedor por pool de workers. Las copias se añaden a mano con `--scale`; no hay escalado automático. |
 | mTLS | Las conexiones internas van en claro (HTTP, Temporal sin TLS, MinIO con `secure=False`). Los puertos publicados escuchan solo en `127.0.0.1`. |
-| OpenTelemetry y Grafana | Hay logs de cada contenedor, el registro de auditoría, la tabla de llamadas al modelo y Temporal UI. |
+| Métricas, Grafana y retención de trazas | Las trazas OpenTelemetry van a un Jaeger en memoria: se pierden al reiniciarlo. |
 | Temporal Worker Versioning | Una sola imagen de worker lleva todas las Versiones de workflow admitidas ([ADR 005](adr/005-versiones-de-workflow.md)). No se mantienen contenedores antiguos, no se migra un Expediente abierto a otra versión y no se puede volver a una imagen anterior con Expedientes de una versión nueva abiertos. |
 | Servidor de correo real | El canal de correo es un endpoint que recibe los resultados SPF, DKIM y DMARC como campos del formulario. El simulador y el CLI envían por ese mismo endpoint, así que pasan los mismos controles. |
 | Portal o usuario para el bróker | El bróker contesta por correo, SFTP o la API de documentos. Lo que dice por teléfono lo escribe una persona en el Expediente. |
@@ -15,7 +15,7 @@
 | Banco, ERP, PAS o proveedor de firma reales | Son mocks en `backend/aip/services/`. La firma y la confirmación de transferencias se simulan desde el portal. |
 | Motor de fraude y APIs de evaluación reales | Reglas fijas sobre datos ficticios (`backend/aip/reference.py`). |
 | Histórico real | El bootstrap siembra 60 Expedientes ficticios (`HIS-2026-*`) y revisiones QA para que los indicadores no empiecen a cero. Sus cifras no significan nada y no tienen historial en Temporal. |
-| Un usuario de base de datos por servicio | Todos los servicios, y Temporal, usan el mismo usuario de PostgreSQL. La separación de privilegios se limita a las claves de API y a qué contenedor las recibe. |
+| Un usuario de base de datos por servicio | Los servicios comparten `aip_app`, que no es dueño de las tablas ni puede cambiar la auditoría. Temporal y el arranque usan el usuario dueño. |
 | Borrar el contrato emitido | El Crypto-shredding deja ilegibles el historial, los documentos y el archivo WORM, y limpia título y datos en el portal. El PAS conserva las pólizas; tampoco se borran los registros del banco, los avisos al bróker ni el registro de auditoría. |
 | Leer bien cualquier PDF en modo simulado | El lector simulado entiende los formatos de `backend/aip/documents/variants.py`. Con otros deja datos sin encontrar y el Expediente espera a una persona. |
 | Leer letra manuscrita | El OCR es Tesseract en español, para texto impreso. Lee hasta 12 páginas por documento; las demás se marcan como no leídas. |
@@ -24,8 +24,9 @@
 | Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). El Golden Dataset prueba el recorrido PDF, extracción y reglas, no la calidad de un modelo. |
 | Aplicar la lista de herramientas de cada agente | `tool_allowlist` se guarda con la versión, pero ningún componente la comprueba. |
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
+| Reparto en siniestros y Finanzas | La cola es de todo el equipo: decide cualquiera cuyo límite cubra el importe. Solo la suscripción tiene Responsable ([ADR 007](adr/007-reparto-y-autorizaciones.md)). |
+| Turnos y vacaciones | Cada persona se marca como disponible o no. Lo que ya tenía lo reasigna un sénior. |
 | Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
-| 4 ojos para cambiar una tarifa | Basta una persona de suscripción sénior, y queda en el registro de auditoría. |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
 | Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

@@ -1,6 +1,7 @@
 """Revisión de lecturas: qué se entendió de cada PDF y cuánto se acierta con cada formato."""
 
 import asyncio
+import hashlib
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -8,10 +9,12 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import select
+from temporalio.exceptions import ApplicationError
 
+from ...activities.budget import reservation
 from ...activities.core import load_agent_config
-from ...contracts import Identity, Kind
-from ...db import AuditEvent, Case, ReadingReview, dump
+from ...contracts import Identity, Kind, Role
+from ...db import AuditEvent, Case, LlmCall, ReadingReview, dump
 from ...documents.classify import classify
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError
@@ -19,12 +22,15 @@ from ...llm.reading import interpret
 from ...llm.schemas import SPECS
 from ...registry import AGENT_BY_KIND
 from ...rules.reading import confirmation_reason
-from ...security.identity import STAFF, require
+from ...security.access import CASEWORK
+from ...security.identity import require
 from ..common import Db
-from .deps import check_visible, visible_kinds, workflow_update
+from .deps import check_visible, require_case_authority, visible_kinds, workflow_update
 
 router = APIRouter(prefix="/readings", tags=["Lecturas"])
-staff = require(*STAFF)
+caseworker = require(*CASEWORK)
+# Probar un PDF no cambia nada, aunque sea un POST.
+tester = require(*CASEWORK, Role.SUPERUSER)
 DAYS = 30
 MANUAL = "Corregido a mano"
 OPEN = ("PENDING_REVIEW", "WAITING_BROKER")  # admiten correcciones
@@ -74,7 +80,7 @@ async def _recent(s: Db, ident: Identity) -> list[tuple[Case, ReadingReview | No
 
 
 @router.get("")
-async def readings(s: Db, limit: int = 200, ident: Identity = Depends(staff)) -> list[dict[str, Any]]:
+async def readings(s: Db, limit: int = 200, ident: Identity = Depends(caseworker)) -> list[dict[str, Any]]:
     """Primero lo pendiente de revisar que no llevaba un formato conocido."""
     rows = [_view(c, r) for c, r in await _recent(s, ident)]
     rows.sort(key=lambda v: (v["review"] is not None, v["reading"]["format"] == "STANDARD"))
@@ -82,7 +88,7 @@ async def readings(s: Db, limit: int = 200, ident: Identity = Depends(staff)) ->
 
 
 @router.get("/summary")
-async def summary(s: Db, ident: Identity = Depends(staff)) -> list[dict[str, Any]]:
+async def summary(s: Db, ident: Identity = Depends(caseworker)) -> list[dict[str, Any]]:
     """Por bróker, tipo y formato: cuántos llegan, qué cambia y cuánto se acierta en lo revisado."""
     groups: dict[tuple[str, str, str], dict[str, Any]] = {}
     for case, review in await _recent(s, ident):
@@ -121,9 +127,10 @@ class Review(BaseModel):
 
 
 @router.post("/{case_id}/review", status_code=201)
-async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(staff)) -> dict[str, Any]:
+async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
     """Confirma la lectura o señala qué está mal. Si el Expediente espera a una persona, también lo corrige."""
     case = check_visible(await s.get(Case, case_id, with_for_update=True), ident)
+    await require_case_authority(s, ident, case)
     ex = (case.data or {}).get("extraction") or {}
     if not ex.get("reading"):
         raise HTTPException(404, "Este expediente no tiene una lectura de PDF que revisar")
@@ -153,9 +160,10 @@ async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(st
 
 @router.post("/preview")
 async def preview(
+    s: Db,
     file: Annotated[UploadFile, File()],
     kind: Annotated[Kind | None, Form()] = None,
-    _: Identity = Depends(staff),
+    ident: Identity = Depends(tester),
 ) -> dict[str, Any]:
     """Qué se entendería de un PDF, sin abrir ningún Expediente ni guardar el documento."""
     data = await file.read()
@@ -167,9 +175,29 @@ async def preview(
     kind = kind or classify([p.text for p in pages])
     if kind not in SPECS:
         raise HTTPException(422, "No se reconoce el tipo de documento. Indícalo")
+    cfg = await load_agent_config(AGENT_BY_KIND[kind])
     try:
-        ex, _latency = await interpret(await load_agent_config(AGENT_BY_KIND[kind]), kind, pages)
+        ex, latency = await interpret(cfg, kind, pages, reservation(cfg, None))
     except ProviderError as e:
         raise HTTPException(503, str(e)) from e
+    except ApplicationError as e:
+        raise HTTPException(409, e.message) from e
+    if ex.provider != "none":
+        # Sin Expediente, pero el consumo cuenta igual.
+        s.add(
+            LlmCall(
+                workflow_id=f"preview:{ident.sub}",
+                agent_id=cfg.agent_id,
+                config_version=cfg.version,
+                prompt_version=cfg.prompt_version,
+                provider=ex.provider,
+                model=ex.model,
+                document_sha256=hashlib.sha256(data).hexdigest(),
+                tokens_in=ex.tokens_in,
+                tokens_out=ex.tokens_out,
+                latency_ms=latency,
+            )
+        )
+        await s.commit()
     reason = confirmation_reason(ex.reading)
     return {"kind": kind, "needs_person": reason, "extraction": ex.model_dump(mode="json")}

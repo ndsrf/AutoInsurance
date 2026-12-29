@@ -1,6 +1,7 @@
-"""Suscriptores: sus autorizaciones y su carga, tal como están ahora en la base de datos."""
+"""Quienes deciden: sus autorizaciones y su carga, tal como están ahora en la base de datos."""
 
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -8,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .contracts import AssignRequest, Authority, Person, Role
-from .db import Case, UnderwritingLimit, User
+from .db import AuthorityLimit, Case, User
 from .rules import authority
 
 LOCK = "aip:reparto"
@@ -21,31 +22,31 @@ class Member:
     load: int
     open_cases: int
 
-    def authority(self, lob: str | None) -> Authority:
+    def authority(self, area: str | None) -> Authority:
         return Authority(
             sub=self.user.username,
             name=self.user.name,
-            limit=authority.in_lob(self.limits, lob),
+            limit=authority.in_area(self.limits, area),
             available=self.user.available,
         )
 
 
 async def limits_of(s: AsyncSession, username: str) -> dict[str, float]:
-    rows = await s.scalars(select(UnderwritingLimit).where(UnderwritingLimit.username == username))
-    return {r.lob: float(r.amount) for r in rows}
+    rows = await s.scalars(select(AuthorityLimit).where(AuthorityLimit.username == username))
+    return {r.area: float(r.amount) for r in rows}
 
 
-async def authority_of(s: AsyncSession, sub: str, lob: str | None) -> Authority:
-    """Un usuario desconocido o sin rol de suscripción no tiene ninguna."""
+async def authority_of(s: AsyncSession, sub: str, area: str | None) -> Authority:
+    """Un usuario desconocido o sin el rol del área no tiene ninguna."""
     user = await s.get(User, sub)
-    if user is None or Role.UNDERWRITER not in user.roles:
+    if user is None or authority.role_for(area) not in user.roles:
         return Authority(sub=sub, name=user.name if user else sub)
-    limit = authority.in_lob(await limits_of(s, sub), lob)
+    limit = authority.in_area(await limits_of(s, sub), area)
     return Authority(sub=sub, name=user.name, limit=limit, available=user.available)
 
 
-async def team(s: AsyncSession, without: str | None = None) -> list[Member]:
-    """Todos los suscriptores con su carga, sin contar el Expediente `without`."""
+async def team(s: AsyncSession, roles: Collection[str], without: str | None = None) -> list[Member]:
+    """Quienes tienen alguno de esos roles, con su carga, sin contar el Expediente `without`."""
     now = datetime.now(UTC)
     load: Counter[str] = Counter()
     count: Counter[str] = Counter()
@@ -62,24 +63,24 @@ async def team(s: AsyncSession, without: str | None = None) -> list[Member]:
         )
         count[case.assigned_to] += 1
     limits: dict[str, dict[str, float]] = {}
-    for row in await s.scalars(select(UnderwritingLimit)):
-        limits.setdefault(row.username, {})[row.lob] = float(row.amount)
+    for row in await s.scalars(select(AuthorityLimit)):
+        limits.setdefault(row.username, {})[row.area] = float(row.amount)
     users = await s.scalars(select(User).order_by(User.username))
     return [
         Member(u, limits.get(u.username, {}), load[u.username], count[u.username])
         for u in users
-        if Role.UNDERWRITER in u.roles
+        if set(roles) & set(u.roles)
     ]
 
 
 async def assign(s: AsyncSession, req: AssignRequest) -> Authority | None:
     """Elige y anota al Responsable. El bloqueo hace que cada reparto vea la carga del anterior."""
     await s.execute(select(func.pg_advisory_xact_lock(func.hashtext(LOCK))))
-    members = await team(s, without=req.case_id)
+    members = await team(s, [Role.UNDERWRITER], without=req.case_id)
     if req.to:
         members = [m for m in members if m.user.username == req.to]
     found = authority.choose(
-        (authority.Candidate(m.authority(req.lob), m.load) for m in members),
+        (authority.Candidate(m.authority(req.area), m.load) for m in members),
         req.amount,
         req.exclude,
         req.keep,

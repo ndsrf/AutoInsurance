@@ -1,4 +1,4 @@
-"""Test basado en modelo de los pagos: Tope diario, Clave de idempotencia, Kill Switch y 4 ojos.
+"""Test basado en modelo de los pagos: Tope diario, Clave de idempotencia, Kill Switch, 4 ojos y límites.
 
 Corre el `LowValuePayoutWorkflow` real con las activities financieras reales; el banco es la aplicación
 FastAPI real (con `db.idempotent`) sobre PostgreSQL en memoria. El modelo es la contabilidad del dinero.
@@ -24,7 +24,16 @@ from test_model_support import Database, FakeTemporal, http_to
 from aip import config
 from aip.activities import core, finance
 from aip.contracts import Action, PayoutInput, ReviewRequest
-from aip.db import BankAccount, BankChaos, Case, DailyPayout, KillSwitch, Transfer
+from aip.db import (
+    AuthorityLimit,
+    BankAccount,
+    BankChaos,
+    Case,
+    DailyPayout,
+    KillSwitch,
+    Transfer,
+    User,
+)
 from aip.reference import BENEFICIARIES
 from aip.rules.finance import business_day
 from aip.security.identity import current_identity
@@ -33,6 +42,7 @@ from aip.services.gateway import governance
 from aip.workflows.finance import LowValuePayoutWorkflow
 
 AGENT = "finance-payout-agent"
+START_LIMIT = 5000
 THRESHOLDS = {"max_auto_payout": 1000, "daily_cap": 2500}
 NAME, IBAN = BENEFICIARIES[0]
 UNVERIFIED = "ES9121000418450200051332"  # IBAN correcto que el banco no conoce
@@ -48,6 +58,14 @@ class Ledger:
             *[BankAccount(iban=i, holder=n) for n, i in BENEFICIARIES],
             BankChaos(id=1, lose_next_responses=0),
             KillSwitch(agent_id=AGENT, label="Pagos", engaged=False),
+            *[User(username=w.sub, name=w.name, title="", roles=w.roles) for w in (DAVID, ELENA, CARLOS)],
+        )
+        # Carlos tiene límite escrito, pero no el rol: no le sirve de nada.
+        self.db.seed(
+            *[
+                AuthorityLimit(username=w.sub, area="PAYOUT", amount=START_LIMIT, changed_by="seed")
+                for w in (DAVID, ELENA, CARLOS)
+            ]
         )
         self.world = World()
         self.world.thresholds[AGENT] = THRESHOLDS
@@ -80,7 +98,7 @@ class Ledger:
     async def _activity(self, name: str, args: list[Any]) -> Any:
         if name in ("load_agent_config", "project_case"):
             return await self.world_activities[name](*args)
-        fn = core.is_kill_switch_engaged if name == "is_kill_switch_engaged" else getattr(finance, name)
+        fn = getattr(core if name in ("is_kill_switch_engaged", "load_authority") else finance, name)
         order = args[0] if args and isinstance(args[0], PayoutInput) else None
         wid = f"payout-{order.claim_id}" if order else self.current
         try:
@@ -118,9 +136,23 @@ class Ledger:
         except ValueError:
             return False
         self.current = f"payout-{wf.order.claim_id}"
-        self.temporal.spawn(wf.submit_decision(request))
-        self.temporal.settle()
+        done = self.temporal.spawn(wf.submit_decision(request))
+        try:
+            self.temporal.settle()
+        except ApplicationError as e:
+            # Rechazo del Update: es una respuesta, no un fallo del simulador.
+            assert done.done() and e is done.exception() and e.type == "NotAuthorized"
+            self.temporal.tasks.remove(done)
+            return False
         return True
+
+    def limit(self, who: Any, amount: float) -> None:
+        async def change() -> None:
+            async with self.db.session() as s:
+                (await s.get(AuthorityLimit, (who.sub, "PAYOUT"))).amount = Decimal(str(amount))
+                await s.commit()
+
+        self.temporal.run(change())
 
     async def _switch(self, who: Any, engaged: bool) -> None:
         async with self.db.session() as s:
@@ -175,6 +207,7 @@ class PayoutMachine(RuleBasedStateMachine):
         self.reserved: dict[str, Decimal] = defaultdict(Decimal)  # día → pagos desatendidos
         self.pending: dict[str, tuple[Any, list[str], float]] = {}
         self.orders: list[PayoutInput] = []
+        self.limits = dict.fromkeys((DAVID.sub, ELENA.sub), START_LIMIT)
 
     def teardown(self) -> None:
         if self.ledger:
@@ -223,7 +256,8 @@ class PayoutMachine(RuleBasedStateMachine):
     def sign(self, data: Any, who: Any, action: Action) -> None:
         claim = data.draw(st.sampled_from(sorted(self.pending)))
         wf, signers, amount = self.pending[claim]
-        allowed = "finance" in who.roles and not (action == Action.APPROVE and who.sub in signers)
+        limit = self.limits.get(who.sub, 0)
+        allowed = limit > 0 and not (action == Action.APPROVE and (who.sub in signers or amount > limit))
         assert self.ledger.decide(wf, who, action) == allowed
         if not allowed:
             return
@@ -236,9 +270,16 @@ class PayoutMachine(RuleBasedStateMachine):
             del self.pending[claim]
 
     @precondition(lambda self: self.ledger is not None)
+    @rule(who=st.sampled_from([DAVID, ELENA]), limit=st.sampled_from([0, 1000, 4999.99, 5000, 5000]))
+    def limit_changes(self, who: Any, limit: float) -> None:
+        """Vale desde la siguiente acción. Lo ya firmado con el límite anterior sigue firmado."""
+        self.ledger.limit(who, limit)
+        self.limits[who.sub] = limit
+
+    @precondition(lambda self: self.ledger is not None)
     @rule(who=st.sampled_from([DAVID, GOVERNOR, CARLOS]), engaged=st.booleans())
     def kill_switch(self, who: Any, engaged: bool) -> None:
-        allowed = "ai_governance" in who.roles or ("finance" in who.roles and engaged)
+        allowed = "ai_governance" in who.roles or (self.limits.get(who.sub, 0) > 0 and engaged)
         # 4 ojos: no lo reactiva quien lo pausó.
         same = self.killed and not engaged and who.sub == self.stopped_by
         try:

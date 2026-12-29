@@ -238,7 +238,7 @@ await step("Gobierno IA quita y devuelve un límite", async () => {
   const form = main.getByRole("form", { name: "Cambiar un límite" });
   const set = async (amount, reason) => {
     await form.getByLabel("Persona").selectOption("ana.underwriter");
-    await form.getByLabel("Ramo").selectOption("LIFE");
+    await form.getByLabel("Área").selectOption("LIFE");
     await form.getByLabel("Límite").fill(amount);
     await form.getByLabel("Motivo").fill(reason);
     await form.getByRole("button", { name: "Guardar límite" }).click();
@@ -265,6 +265,17 @@ await step("Factura duplicada a SIU y póliza sin firmar rechazada", async () =>
   await button(`Abrir ${fraud}`).click();
   await main.getByText(/ya presentada|duplicada/i).first().waitFor();
   await shot("04-siniestro-siu");
+});
+
+await step("Siniestro por encima del límite: Laura no lo aprueba, Hugo sí", async () => {
+  const id = await launch("Siniestro a tramitador");
+  await button(`Abrir ${id}`).click();
+  await main.getByText(/Puedes aprobar hasta 5.000,00/).waitFor();
+  if (await button("Aprobar").isEnabled()) throw new Error("Laura puede aprobar por encima de su límite");
+  await shot("19-limite-siniestros");
+  await button("Hugo Rivas").click();
+  await button("Aprobar").click();
+  await row(id).getByText(/Pago en curso|Pagado/).waitFor();
 });
 
 await step("Pago a 4 ojos con dos firmantes de Finanzas", async () => {

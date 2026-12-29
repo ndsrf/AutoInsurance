@@ -17,8 +17,8 @@ Si algo falla, o para copiar y recuperar los datos, mira [docs/runbooks.md](docs
 
 - **Cuatro ojos** para promocionar un agente o una tarifa (`carlos.qa` y `marta.senior`) y para reactivar un
   agente (`admin.arch` y `nuria.gov`).
-- **Límites por persona y ramo.** Cada suscriptor decide solo lo que tiene asignado y hasta su límite; con 0 no puede hacer
-  nada en ese ramo, aunque sea sénior. Ver [Quién decide cada expediente](#quién-decide-cada-expediente).
+- **Límites por persona** en cada ramo, en siniestros, en pagos y en primas. Cada una aprueba hasta el suyo; con 0 no puede
+  hacer nada en esa área, aunque sea sénior. Ver [Quién decide cada expediente](#quién-decide-cada-expediente).
 - **Auditoría** que no se puede cambiar: `./seguros auditoria`.
 - **Llamadas al modelo**: `./seguros traza <expediente>`. Las trazas de servicios, en Jaeger (`http://localhost:16686`).
 - **Alertas** sin avisos repetidos: `/alerts` o `./seguros alertas`.
@@ -85,6 +85,7 @@ Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de br
 14. **Cada uno con su límite.** Con Carlos Ruiz, lanza «Life fuera de la edad de contratación» y ábrelo en **Equipo**. Carlos es
     sénior, pero su límite en Life es 0: no puede decidir ni reasignar. Las reglas solo proponen rechazarlo. Entra como Marta Vidal
     y pásaselo a otra persona. Los límites están en la pantalla **Equipo**.
+    Después, con Laura Medina, lanza «Siniestro a tramitador» y ábrelo: supera sus 5.000 €, así que lo aprueba Hugo Rivas.
 
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
 
@@ -281,9 +282,21 @@ límite suficiente en el ramo y lleve menos carga. La carga cuenta la dificultad
 | Marta Vidal, sénior | 25.000.000 € | 5.000.000 € |
 | Lucía Ferrer, sénior de Life | 0 | 5.000.000 € |
 
-![Pantalla Equipo: límite de cada persona en Property y en Life, expedientes, carga y disponibilidad](docs/capturas/equipo.webp)
+![Pantalla Equipo: límites de suscripción, siniestros y Finanzas, con la carga y la disponibilidad de cada suscriptor](docs/capturas/equipo.webp)
 
-- Solo decide su responsable, y su límite tiene que cubrir la suma entera. Si hacen falta dos firmas, la segunda va a otra persona
+En siniestros y Finanzas no hay reparto: la cola es de todo el equipo, y aprueba quien tenga límite para el importe.
+
+| Persona de la demo | Siniestros | Pagos | Primas |
+| --- | --- | --- | --- |
+| Laura Medina | 5.000 € | | |
+| Hugo Rivas | 250.000 € | | |
+| David Soler | | 10.000 € | 5.000 € |
+| Elena Prat | | 250.000 € | 100.000 € |
+| Sergio Lago | | 250.000 € | 0 |
+
+- En siniestros cuenta lo que se va a pagar. En un pago, cada una de las dos firmas tiene que cubrir el importe entero. En una prima,
+  la mayor cantidad entre la esperada y la recibida.
+- En suscripción solo decide su responsable, y su límite tiene que cubrir la suma entera. Si hacen falta dos firmas, la segunda va a otra persona
   cuyo límite también la cubra.
 - El límite se comprueba al decidir. Si se cambia, vale al momento, también para lo que ya estaba asignado.
 - Un sénior reasigna solo en los ramos en los que tiene límite. Si nadie puede llevar un expediente, queda sin asignar.
@@ -294,6 +307,7 @@ límite suficiente en el ramo y lleve menos carga. La carga cuenta la dificultad
 ```bash
 ./seguros equipo
 ./seguros equipo limite ana.underwriter LIFE 0 --motivo "Cambia de equipo"
+./seguros equipo limite laura.claims CLAIM 10000 --motivo "Ascenso"
 ./seguros equipo disponible ana.underwriter no
 ./seguros reasignar SOL-2026-8800 --a marta.senior --motivo "Vacaciones"
 ```

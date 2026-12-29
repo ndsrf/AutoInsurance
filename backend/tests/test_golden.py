@@ -270,8 +270,8 @@ async def api(monkeypatch):
     async def config(agent):
         return agent_config(agent, {})
 
-    async def authority(s, sub, lob):
-        return Authority(sub=sub, name=sub, limit=api_limits.get(lob, 0))
+    async def authority(s, sub, area):
+        return Authority(sub=sub, name=sub, limit=api_limits.get(area, 0))
 
     api_limits = {"PROPERTY": 1e7}
     monkeypatch.setattr(staffing, "authority_of", authority)

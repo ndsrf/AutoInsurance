@@ -14,9 +14,9 @@ def upgrade() -> None:
         schema="core",
     )
     op.create_table(
-        "underwriting_limits",
+        "authority_limits",
         sa.Column("username", sa.String(), sa.ForeignKey("core.users.username"), primary_key=True),
-        sa.Column("lob", sa.String(), primary_key=True),
+        sa.Column("area", sa.String(), primary_key=True),
         sa.Column("amount", sa.Numeric(14, 2), nullable=False),
         sa.Column("changed_by", sa.String(), nullable=False),
         sa.Column("changed_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
@@ -40,5 +40,5 @@ def downgrade() -> None:
         op.drop_column(table, "responsible", schema="core")
     op.drop_index("ix_core_cases_assigned_to", "cases", schema="core")
     op.drop_column("cases", "assigned_to", schema="core")
-    op.drop_table("underwriting_limits", schema="core")
+    op.drop_table("authority_limits", schema="core")
     op.drop_column("users", "available", schema="core")

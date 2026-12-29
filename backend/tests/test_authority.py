@@ -1,22 +1,32 @@
-"""Autorizaciones por ramo, reparto y responsables (ADR 007)."""
+"""Autorizaciones por área, reparto y responsables (ADR 007)."""
 
 import asyncio
 from types import SimpleNamespace
 
 import httpx
 import pytest
-from conftest import ANA, CARLOS, LAURA, MARTA, case_input, policy
+from conftest import ANA, CARLOS, DAVID, ELENA, LAURA, MARTA, case_input, policy
 from sqlalchemy import select
 from temporalio.client import WorkflowUpdateFailedError
 from test_model_review import Case as RunningCase
 from test_model_support import Database
 from test_product import correct_and_approve, last
-from test_workflows import APPROVE, rejected, result, reviewing, scenario, status
+from test_workflows import (
+    APPROVE,
+    payout,
+    premium,
+    rejected,
+    result,
+    reviewing,
+    scenario,
+    start_payout,
+    status,
+)
 
 from aip import staffing
 from aip.contracts import Action, Approval, AssignRequest, Authority, Identity, ReassignRequest, ReviewRequest
-from aip.db import AuditEvent, Case, UnderwritingLimit, User
-from aip.reference import UNDERWRITING_LIMITS, USERS
+from aip.db import AuditEvent, AuthorityLimit, Case, KillSwitch, User
+from aip.reference import AUTHORITY_LIMITS, USERS
 from aip.rules import authority
 from aip.rules.authority import Candidate
 from aip.security.identity import authenticated
@@ -27,6 +37,9 @@ from aip.services.gateway.app import app
 live = pytest.mark.asyncio(loop_scope="session")
 ALEX = Identity(sub="admin.arch", name="Alex", roles=["ai_governance"])
 LUCIA = Identity(sub="lucia.vida", name="Lucía", roles=["underwriter", "senior_underwriter"])
+
+HUGO = Identity(sub="hugo.claims", name="Hugo", roles=["claims_handler"])
+SERGIO = Identity(sub="sergio.finance3", name="Sergio", roles=["finance"])
 
 
 # --- Reglas -----------------------------------------------------------------------
@@ -87,17 +100,17 @@ def store():
     base.seed(*(User(username=u, name=n, title=t, roles=r) for u, n, t, r in USERS))
     base.seed(
         *(
-            UnderwritingLimit(username=u, lob=lob, amount=amount, changed_by="bootstrap")
-            for u, limits in UNDERWRITING_LIMITS.items()
-            for lob, amount in limits.items()
+            AuthorityLimit(username=u, area=area, amount=amount, changed_by="bootstrap")
+            for u, limits in AUTHORITY_LIMITS.items()
+            for area, amount in limits.items()
         )
     )
     return base
 
 
-async def assign(store: Database, case_id: str, lob: str, amount: float, **kw) -> str | None:
+async def assign(store: Database, case_id: str, area: str, amount: float, **kw) -> str | None:
     async with store.session() as s:
-        found = await staffing.assign(s, AssignRequest(case_id=case_id, lob=lob, amount=amount, **kw))
+        found = await staffing.assign(s, AssignRequest(case_id=case_id, area=area, amount=amount, **kw))
     return found.sub if found else None
 
 
@@ -127,7 +140,7 @@ async def test_a_failed_reassignment_changes_nothing(store):
 
 
 async def test_only_an_underwriter_has_authority(store):
-    store.seed(UnderwritingLimit(username="laura.claims", lob="LIFE", amount=9e6, changed_by="x"))
+    store.seed(AuthorityLimit(username="laura.claims", area="LIFE", amount=9e6, changed_by="x"))
     async with store.session() as s:
         assert (await staffing.authority_of(s, "laura.claims", "LIFE")).limit == 0
         assert (await staffing.authority_of(s, "nadie", "LIFE")).limit == 0
@@ -135,8 +148,12 @@ async def test_only_an_underwriter_has_authority(store):
 
 # --- Workflow ---------------------------------------------------------------------
 async def start(h, name: str, over: dict | None = None):
-    kind = {"p": "PROPERTY", "l": "LIFE", "e": "ENDORSEMENT"}[name[0]]
-    workflow = {"p": "PropertyUnderwritingWorkflow", "l": "LifeUnderwritingWorkflow"}
+    kind = {"p": "PROPERTY", "l": "LIFE", "e": "ENDORSEMENT", "c": "CLAIM"}[name[0]]
+    workflow = {
+        "p": "PropertyUnderwritingWorkflow",
+        "l": "LifeUnderwritingWorkflow",
+        "c": "ClaimsProcessingWorkflow",
+    }
     inp = case_input(kind, "SOL", scenario(name) | (over or {}))
     return await h.start(workflow.get(name[0], "EndorsementWorkflow"), inp, inp.case_id)
 
@@ -259,7 +276,7 @@ async def test_an_endorsement_uses_the_authority_of_its_policy(harness):
     case = await start(harness, "endorsement_review", {"poliza": "POL-2026-1005", "suma_asegurada": 200_000})
     await reviewing(harness, case)
     review = last(harness, "review")
-    assert (review["lob"], review["amount"], review["assignee"]) == ("LIFE", 200_000, None)
+    assert (review["area"], review["amount"], review["assignee"]) == ("LIFE", 200_000, None)
     harness.world.limits[CARLOS.sub]["LIFE"] = 200_000
     move = ReassignRequest(reason="Límite nuevo")
     assert await harness.update(case, CARLOS, "reassign", move) == CARLOS.sub
@@ -291,6 +308,76 @@ def test_a_decision_does_not_cover_data_that_changed_meanwhile():
         assert case.wf.approvals == [] and "policy" not in case.world.pas
     finally:
         case.close()
+
+
+# --- Siniestros, pagos y primas --------------------------------------------------------
+@live
+async def test_a_claim_needs_a_limit_for_what_is_paid(harness):
+    harness.world.limits |= {LAURA.sub: {"CLAIM": 5_000}, HUGO.sub: {"CLAIM": 9_000}}
+    case = await start(harness, "claim_normal", {"importe": 9_150})  # 150 de franquicia
+    await reviewing(harness, case)
+    review = last(harness, "review")
+    assert (review["area"], review["amount"]) == ("CLAIM", 9_000)
+    assert "assignee" not in review  # la cola es de todos
+    why = await rejected(harness, case, LAURA, APPROVE)
+    assert "hasta 5.000 EUR en siniestros y este Expediente es de 9.000 EUR" in why
+    assert not harness.world.payouts
+    await harness.update(case, HUGO, "submit_decision", APPROVE)
+    await result(case)
+    assert harness.world.payouts[0].claim_approved_by == HUGO.sub
+
+
+@live
+async def test_below_the_limit_a_claim_can_still_be_rejected(harness):
+    harness.world.limits[LAURA.sub] = {"CLAIM": 1}
+    case = await start(harness, "claim_normal", {"importe": 9_150})
+    await reviewing(harness, case)
+    no = ReviewRequest(action=Action.REJECT, justification="Daño excluido")
+    await harness.update(case, LAURA, "submit_decision", no)
+    assert (await result(case)).status == "REJECTED"
+
+
+@live
+async def test_with_a_limit_of_zero_nothing_can_be_done(harness):
+    harness.world.limits[LAURA.sub] = {"CLAIM": 0, "PROPERTY": 9e9}
+    case = await start(harness, "claim_normal", {"importe": 9_150})
+    await reviewing(harness, case)
+    no = ReviewRequest(action=Action.REJECT, justification="Daño excluido")
+    assert "no tiene autorización en siniestros" in await rejected(harness, case, LAURA, no)
+    assert "no tiene autorización" in await refused(
+        harness, case, LAURA, "correct_fields", {"importe": "400"}
+    )
+    await case.terminate()
+
+
+@live
+async def test_each_signature_covers_the_whole_payment(harness):
+    harness.world.limits |= {DAVID.sub: {"PAYOUT": 2_300}, ELENA.sub: {"PAYOUT": 2_299.99}}
+    case = await start_payout(harness, payout(2_300))
+    await reviewing(harness, case)
+    await harness.update(case, DAVID, "submit_decision", APPROVE)
+    why = await rejected(harness, case, ELENA, APPROVE)
+    assert "hasta 2.299,99 EUR en pagos y este Expediente es de 2.300 EUR" in why
+    assert not harness.world.transfers
+    harness.world.limits[ELENA.sub]["PAYOUT"] = 2_300
+    await harness.update(case, ELENA, "submit_decision", APPROVE)
+    assert (await result(case)).status == "PAID"
+
+
+@live
+@pytest.mark.parametrize(("received", "needed"), [(100, 3_200), (4_000, 4_000)])
+async def test_a_premium_mismatch_counts_the_larger_amount(harness, received, needed):
+    """Aceptar 100 euros de una prima de 3.200 también decide sobre los 3.100 que faltan."""
+    harness.world.incoming = [{"status": "CONFIRMED", "amount": float(received)}]
+    harness.world.limits[DAVID.sub] = {"PREMIUM": needed - 1, "PAYOUT": 9e9}
+    inp = premium()
+    case = await harness.start("PremiumReconciliationWorkflow", inp, inp.case_id)
+    await reviewing(harness, case)
+    assert (last(harness, "review")["area"], last(harness, "review")["amount"]) == ("PREMIUM", needed)
+    assert "en cobro de primas" in await rejected(harness, case, DAVID, APPROVE)
+    harness.world.limits[DAVID.sub]["PREMIUM"] = needed
+    await harness.update(case, DAVID, "submit_decision", APPROVE)
+    assert (await result(case)).status == "PREMIUM_PAID"
 
 
 # --- Life y responsables ------------------------------------------------------------
@@ -382,7 +469,7 @@ async def api(store, monkeypatch):
 
 
 async def test_the_api_refuses_before_reaching_the_workflow(api):
-    review = {"review": {"lob": "PROPERTY", "amount": 6_000_000}}
+    review = {"review": {"area": "PROPERTY", "amount": 6_000_000}}
     api.store.seed(new_case("SOL-1", data=review), new_case("SOL-2", kind="LIFE", amount=100))
     approve, no = {"action": "APPROVE"}, {"action": "REJECT", "justification": "x"}
     for person, case_id, body in ((ANA, "SOL-1", approve), (CARLOS, "SOL-2", no), (LUCIA, "SOL-1", no)):
@@ -424,3 +511,46 @@ async def test_someone_away_gets_no_new_cases(api):
     assert await assign(api.store, "SOL-2", "PROPERTY", 100) == CARLOS.sub
     # Lo que ya tenía sigue siendo suyo.
     assert api.store.rows(select(Case).where(Case.id == "SOL-1"))[0].assigned_to == ANA.sub
+
+
+async def test_the_api_applies_the_limit_of_every_area(api):
+    api.store.seed(
+        new_case("CLM-1", kind="CLAIM", queue="CLAIMS", data={"review": {"area": "CLAIM", "amount": 6_000}}),
+        new_case("payout-1", kind="PAYOUT", queue="FINANCE", amount=20_000),  # abierto antes de la versión 7
+        new_case("PRI-1", kind="PREMIUM", queue="FINANCE", amount=100),
+    )
+    approve, no = {"action": "APPROVE"}, {"action": "REJECT", "justification": "x"}
+
+    async def code(person: Identity, case_id: str, body: dict) -> int:
+        return (await api.call(person, "POST", f"/cases/{case_id}/decision", body)).status_code
+
+    assert await code(LAURA, "CLM-1", approve) == 403
+    assert await code(DAVID, "payout-1", approve) == 403
+    assert await code(SERGIO, "PRI-1", no) == 403  # en primas tiene 0: tampoco rechaza
+    assert await code(DAVID, "CLM-1", no) == 403  # ve los siniestros, pero no son de su área
+    assert api.sent == []
+    assert await code(LAURA, "CLM-1", no) == await code(HUGO, "CLM-1", approve) == 200
+    assert await code(SERGIO, "payout-1", approve) == await code(DAVID, "PRI-1", approve) == 200
+
+
+async def test_each_person_sees_the_limits_of_their_colleagues(api):
+    async def seen(person: Identity) -> dict[str, dict]:
+        members = (await api.call(person, "GET", "/team")).json()["members"]
+        return {m["username"]: m["limits"] for m in members}
+
+    assert await seen(LAURA) == {LAURA.sub: {"CLAIM": 5_000}, HUGO.sub: {"CLAIM": 250_000}}
+    assert (await seen(DAVID))[SERGIO.sub] == {"PAYOUT": 250_000, "PREMIUM": 0}
+    assert LAURA.sub not in await seen(ANA)
+    assert set(await seen(ALEX)) == set(AUTHORITY_LIMITS)
+    path, body = "/team/laura.claims/limits/{}", {"limit": 8_000, "reason": "Ascenso"}
+    assert (await api.call(HUGO, "PUT", path.format("CLAIM"), body)).status_code == 403
+    assert (await api.call(ALEX, "PUT", path.format("PAYOUT"), body)).status_code == 404
+    assert (await api.call(ALEX, "PUT", path.format("CLAIM"), body)).status_code == 200
+    assert (await seen(LAURA))[LAURA.sub] == {"CLAIM": 8_000}
+
+
+async def test_pausing_an_agent_needs_authority_in_its_area(api):
+    api.store.seed(KillSwitch(agent_id="premium-recon-agent", label="Primas", engaged=False))
+    path = "/governance/kill-switches/premium-recon-agent"
+    assert (await api.call(SERGIO, "PUT", path, {"engaged": True})).status_code == 403
+    assert (await api.call(DAVID, "PUT", path, {"engaged": True})).status_code == 200

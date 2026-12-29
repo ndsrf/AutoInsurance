@@ -15,7 +15,7 @@ from ...alerting import CHAIN_CHECK
 from ...contracts import Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
 from ...evals.runner import cases_for, run_evals
-from ...rules.authority import LOBS
+from ...rules.authority import AREAS
 from ...security.codec import EncryptionCodec
 from ...security.crypto import KeyDestroyed, KmsKeys
 from ...security.identity import STAFF, require
@@ -63,10 +63,10 @@ async def set_switch(
     can_stop = STOPPERS.get(agent_id) in ident.roles and body.engaged
     if Role.GOVERNANCE not in ident.roles and not can_stop:
         raise HTTPException(403, "Tu rol no permite cambiar este Kill Switch")
-    if Role.GOVERNANCE not in ident.roles and STOPPERS[agent_id] == Role.SENIOR_UNDERWRITER:
+    if Role.GOVERNANCE not in ident.roles:
         # Los Suplementos no son de un solo ramo: basta con tener autorización en alguno.
-        lob = next((k for k in LOBS if registry.AGENT_BY_KIND[k] == agent_id), None)
-        await require_authority(s, ident, lob)
+        area = next((k for k in AREAS if registry.AGENT_BY_KIND[k] == agent_id), None)
+        await require_authority(s, ident, area)
     row.engaged, row.changed_by, row.changed_at = body.engaged, ident.sub, datetime.now(UTC)
     await _audit(s, ident, "KILL_SWITCH", {"agent": agent_id, "engaged": body.engaged})
     await s.commit()

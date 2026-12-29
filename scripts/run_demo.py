@@ -247,7 +247,7 @@ def claims() -> None:
     c = wait(launch("claim_review"), "PENDING_REVIEW")
     ok(decide("laura.claims", c["id"], "REJECT", justification="Daño excluido en la póliza"))
     wait(c["id"], "REJECTED")
-    check("Importe alto resuelto por la tramitadora", True)
+    check("Importe alto: rechazar no necesita límite para esa suma", True)
 
 
 def premiums(policy: str) -> None:
@@ -507,7 +507,7 @@ def team() -> None:
     life = next(p for p in ok(api("carlos.qa", "GET", "/product")) if p["lob"] == "LIFE")
     r = api("carlos.qa", "POST", "/product/LIFE/drafts", json={"terms": life["versions"][0]["terms"]})
     check("...ni cambia sus tarifas", r.status_code == 403, r.text)
-    other = next(u for u, m in people.items() if m["limits"]["LIFE"] >= c["amount"] and u != who)
+    other = next(u for u, m in people.items() if m["limits"].get("LIFE", 0) >= c["amount"] and u != who)
     r = decide(other, c["id"], "REJECT", justification="Prueba")
     check("Quien no es su Responsable no decide", r.status_code == 409 and "asignado a" in r.text, r.text)
     r = api("ana.underwriter", "POST", f"/cases/{c['id']}/assignee", json={"to": other, "reason": "Prueba"})
@@ -530,6 +530,36 @@ def team() -> None:
     done = wait(c["id"], "REJECTED")
     signed = [e["actor"] for e in done["audit"] if e["event"] == "HUMAN_REJECT"]
     check("La decisión queda a nombre de la persona", signed == [other], signed)
+
+    c = wait(launch("claim_review"), "PENDING_REVIEW")
+    limits, amount = members(), c["data"]["review"]["amount"]
+    r = decide("laura.claims", c["id"])
+    check(
+        "Siniestros: no se aprueba por encima del límite", r.status_code == 403 and "hasta" in r.text, r.text
+    )
+    check("...y la demo lo comprueba de verdad", limits["laura.claims"]["limits"]["CLAIM"] < amount, amount)
+    r = decide("sergio.finance3", c["id"], "REJECT", justification="Prueba")
+    check("Finanzas no decide un siniestro", r.status_code == 403, r.text)
+    ok(decide("hugo.claims", c["id"]))
+    pay = wait(f"payout-{c['id']}", "PENDING_REVIEW")
+    path = "/team/david.finance1/limits/PAYOUT"
+    before = limits["david.finance1"]["limits"]["PAYOUT"]
+    ok(decide("elena.finance2", pay["id"]))
+    ok(api("admin.arch", "PUT", path, json={"limit": 1, "reason": "Creado por make demo"}))
+    try:
+        r = decide("david.finance1", pay["id"])
+        check("Pagos: la segunda firma también cubre el importe entero", r.status_code == 403, r.text)
+    finally:
+        ok(api("admin.arch", "PUT", path, json={"limit": before, "reason": "Vuelta al límite anterior"}))
+    ok(decide("sergio.finance3", pay["id"]))
+    paid = wait(c["id"], "PAID")
+    check("...y se paga con dos firmas con límite", paid["status"] == "PAID")
+    c = wait(launch("premium_mismatch"), "PENDING_REVIEW")
+    r = decide("sergio.finance3", c["id"], "REJECT", justification="Prueba")
+    check(
+        "Primas: con límite 0 tampoco se rechaza", r.status_code == 403 and "autorización" in r.text, r.text
+    )
+    ok(decide("david.finance1", c["id"], "REJECT", justification="Prueba de límites"))
 
     c = wait(launch("life_excluded"), "PENDING_REVIEW")
     check(

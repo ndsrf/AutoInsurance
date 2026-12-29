@@ -40,30 +40,28 @@ def check_visible(case: Case | None, ident: Identity) -> Case:
 
 
 async def require_authority(
-    s: AsyncSession, ident: Identity, lob: str | None, amount: float | None = None
+    s: AsyncSession, ident: Identity, area: str | None, amount: float | None = None
 ) -> None:
-    """Ser suscriptor no basta: hace falta autorización en ese ramo y, si se aprueba, para esa suma."""
-    who = await staffing.authority_of(s, ident.sub, lob)
-    if why := authority.denial(who, lob, amount):
+    """El rol no basta: hace falta autorización en esa área y, si se aprueba, para ese importe."""
+    who = await staffing.authority_of(s, ident.sub, area)
+    if why := authority.denial(who, area, amount):
         raise HTTPException(403, why)
 
 
-def lob_of(case: Case) -> str | None:
-    """Ramo que autoriza el Expediente. El de un Suplemento es el de su póliza, si se ha localizado."""
-    if case.kind in authority.LOBS:
+def area_of(case: Case) -> str | None:
+    """Área que autoriza el Expediente. El de un Suplemento es el de su póliza, si se ha localizado."""
+    if case.kind in authority.AREAS:
         return case.kind
     data = case.data or {}
-    return (data.get("review") or {}).get("lob") or (data.get("product") or {}).get("lob")
+    return (data.get("review") or {}).get("area") or (data.get("product") or {}).get("lob")
 
 
 async def require_case_authority(
     s: AsyncSession, ident: Identity, case: Case, approving: bool = False
 ) -> None:
     """Primer control, en la API. El workflow lo repite con sus propios datos."""
-    if VIEW[case.kind] is not UW:
-        return
     amount = ((case.data or {}).get("review") or {}).get("amount", case.amount) or 0
-    await require_authority(s, ident, lob_of(case), float(amount) if approving else None)
+    await require_authority(s, ident, area_of(case), float(amount) if approving else None)
 
 
 def case_view(case: Case, full: bool = False) -> dict[str, Any]:

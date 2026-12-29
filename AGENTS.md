@@ -37,7 +37,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros correo data/samples/06_claim_normal.pdf --de produccion@nortebrokers.example
 ./seguros leer data/samples/12_claim_otro_formato.pdf   # qué se entiende de un PDF, sin abrir nada
 ./seguros cola                           # lo que espera a una persona, y a quién
-./seguros equipo                         # límites por ramo, carga y disponibilidad
+./seguros equipo                         # límites por área, carga y disponibilidad
 ./seguros reasignar SOL-2026-8800 --motivo "Vacaciones"   # a quien tenga menos carga
 ./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter   # sin --como, su Responsable
 ./seguros responder SOL-2026-8800 --texto "Fumador: No"   # contesta como bróker a una petición
@@ -73,7 +73,7 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
 
 - **El modelo propone; el código determinista decide.** Ninguna decisión, importe o pago sale de un modelo.
   Todo dato extraído lleva página y cita, y el código comprueba que la cita existe y contiene el valor.
-- **Quien decide necesita rol y Autorización en el ramo.** La comprueban la API y el workflow, y se vuelve a leer en cada acción
+- **Quien decide necesita rol y Autorización en el área.** La comprueban la API y el workflow, y se vuelve a leer en cada acción
   ([ADR 007](docs/adr/007-reparto-y-autorizaciones.md)). `./seguros decidir` actúa por defecto como el Responsable.
 - **Las reglas son funciones puras** en `backend/aip/rules/`. Los workflows no hacen E/S: eso va en activities.
 - **Los controles de dinero viven en el workflow y en el banco,** no en la pantalla: 4 ojos, tope diario,

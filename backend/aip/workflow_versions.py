@@ -32,7 +32,7 @@ VERSIONS = (
     Version(
         7,
         "workflow-v7",
-        "Reparto entre suscriptores con límite por ramo; en Life solo rechaza una persona",
+        "Límite por persona y área, reparto entre suscriptores; en Life solo rechaza una persona",
     ),
 )
 CURRENT = VERSIONS[-1].number

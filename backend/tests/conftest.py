@@ -72,7 +72,9 @@ class World:
         self.patches: list[CasePatch] = []
         # Sin carga y con el mismo límite, el reparto va por orden: Ana y, para la segunda firma, Carlos.
         self.limits = {w.sub: {"PROPERTY": 5e7, "LIFE": 5e7} for w in (ANA, CARLOS)}
-        self.names = {w.sub: w.name for w in (ANA, CARLOS, MARTA, LAURA)}
+        self.limits |= {LAURA.sub: {"CLAIM": 1e6}}
+        self.limits |= {w.sub: {"PAYOUT": 1e6, "PREMIUM": 1e6} for w in (DAVID, ELENA)}
+        self.names = {w.sub: w.name for w in (ANA, CARLOS, MARTA, LAURA, DAVID, ELENA)}
         self.away: set[str] = set()
         self.loads: Counter[str] = Counter()
         self.killed: set[str] = set()
@@ -101,8 +103,8 @@ class World:
         found = [p.data["decision"]["reasons"] for p in self.patches if "decision" in p.data]
         return found[-1] if found else []
 
-    def authority(self, sub: str, lob: str | None) -> Authority:
-        limit = authority.in_lob(self.limits.get(sub, {}), lob)
+    def authority(self, sub: str, area: str | None) -> Authority:
+        limit = authority.in_area(self.limits.get(sub, {}), area)
         return Authority(sub=sub, name=self.names.get(sub, sub), limit=limit, available=sub not in self.away)
 
     def activate(self, product: ProductConfig) -> None:
@@ -148,12 +150,12 @@ class World:
             return "CUS-TEST"
 
         @activity.defn
-        async def load_authority(sub: str, lob: str | None) -> Authority:
-            return w.authority(sub, lob)
+        async def load_authority(sub: str, area: str | None) -> Authority:
+            return w.authority(sub, area)
 
         @activity.defn
         async def assign_case(req: AssignRequest) -> Authority | None:
-            people = [authority.Candidate(w.authority(sub, req.lob), w.loads[sub]) for sub in w.limits]
+            people = [authority.Candidate(w.authority(sub, req.area), w.loads[sub]) for sub in w.limits]
             if req.to:
                 people = [c for c in people if c.authority.sub == req.to]
             return authority.choose(people, req.amount, req.exclude, req.keep)

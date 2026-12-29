@@ -18,7 +18,7 @@ from test_model_support import Database
 from aip import products, registry
 from aip.activities import core
 from aip.contracts import Identity, ProductTerms
-from aip.db import AgentVersion, KillSwitch, ProductVersion, UnderwritingLimit, User
+from aip.db import AgentVersion, AuthorityLimit, KillSwitch, ProductVersion, User
 from aip.services.gateway import governance, product
 
 AGENT = "property-uw-agent"
@@ -94,7 +94,7 @@ class LifecycleMachine(RuleBasedStateMachine):
         )
         for who in (WHO, OTHER):
             self.db.seed(User(username=who.sub, name=who.name, title="", roles=[*who.roles, "underwriter"]))
-            self.db.seed(UnderwritingLimit(username=who.sub, lob=LOB, amount=1, changed_by="seed"))
+            self.db.seed(AuthorityLimit(username=who.sub, area=LOB, amount=1, changed_by="seed"))
         self.patch = mock.patch.object(core, "Session", self.db.session)
         self.patch.start()
         self.agent, self.price = Model(), Model()

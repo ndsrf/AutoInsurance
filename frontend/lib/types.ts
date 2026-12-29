@@ -15,6 +15,9 @@ export interface Approval {
   at: string;
 }
 
+export type Lob = "PROPERTY" | "LIFE";
+export type Area = Lob | "CLAIM" | "PAYOUT" | "PREMIUM";
+
 export interface Review {
   required: number;
   approvals: Approval[];
@@ -22,9 +25,10 @@ export interface Review {
   /** Desde la versión 5 de workflow. `ask`: no está; `look`: puede estar sin entender. */
   queue?: string;
   gaps?: { ask: string[]; look: string[] };
-  /** Desde la versión 7 y solo en suscripción. `assignee` nulo: nadie puede llevarlo ahora. */
-  lob?: "PROPERTY" | "LIFE" | null;
+  /** Desde la versión 7: lo que tiene que cubrir el límite de quien decide. `area` nula: póliza sin localizar. */
+  area?: Area | null;
   amount?: number;
+  /** Solo en suscripción. Nulo: nadie puede llevarlo ahora. */
   assignee?: { sub: string; name: string } | null;
 }
 

@@ -94,10 +94,10 @@ async def bind_customer(case_id: str, name: str, nif: str) -> str:
 
 
 @activity.defn
-async def load_authority(sub: str, lob: str | None) -> Authority:
+async def load_authority(sub: str, area: str | None) -> Authority:
     """La que tiene ahora, no la que tenía al entrar en el portal."""
     async with Session() as s:
-        return await staffing.authority_of(s, sub, lob)
+        return await staffing.authority_of(s, sub, area)
 
 
 @activity.defn

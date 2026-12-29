@@ -39,7 +39,7 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - El Auth Server simulado emite JWT RS256 que se validan contra su JWKS (emisor, audiencia y caducidad). Duran 8 horas.
 - La identidad viaja con las llamadas a Temporal y las activities actúan en nombre de quien decidió.
 - El validador del update `submit_decision` comprueba rol, Responsable, justificación y firmas dentro del workflow, así que ninguna interfaz puede saltárselo. La cookie de sesión solo se acepta en el portal para lecturas.
-- En suscripción, cada persona tiene un límite por ramo ([ADR 007](adr/007-reparto-y-autorizaciones.md)). La API y el workflow lo leen de la base de datos en cada acción, no de la sesión: quitarlo vale al momento. Lo fija Gobierno IA, con un motivo, y nadie cambia el suyo.
+- Cada persona tiene un límite en cada ramo, en siniestros, en pagos o en primas, según su rol ([ADR 007](adr/007-reparto-y-autorizaciones.md)). La API y el workflow lo leen de la base de datos en cada acción, no de la sesión: quitarlo vale al momento. Lo fija Gobierno IA, con un motivo, y nadie cambia el suyo.
 - Lo que se decide sin intervención consta como Sistema, con las versiones aplicadas y la persona que responde de cada una. En Life el sistema no rechaza: lo hace una persona.
 - Se exigen 4 ojos en toda revisión de pago y en suscripción por encima de 10.000.000 EUR (Property) o 1.000.000 EUR (Life). Suplementos, siniestros y primas tienen una sola firma.
 - Solo suscripción sénior con Autorización en el ramo cambia el Registro de producto; Gobierno IA lo consulta. Quien crea un borrador no puede promocionarlo, y quien pausa un agente no puede reactivarlo.

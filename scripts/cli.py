@@ -128,11 +128,22 @@ def missing(c: dict[str, Any]) -> dict[str, dict[str, str]] | None:
 
 
 def reviewer(c: dict[str, Any]) -> str:
-    """Su Responsable, porque nadie más puede. En las colas sin reparto, alguien que la atienda."""
+    """Su Responsable, porque nadie más puede. En las colas sin reparto, quien llegue al importe con menos límite."""
     if c["assigned_to"]:
         return c["assigned_to"]
     queue = c["queue"] or (c["data"].get("review") or {}).get("queue") or ""
-    return REVIEWER.get(queue, "ana.underwriter")
+    default = REVIEWER.get(queue, "ana.underwriter")
+    if queue not in ("CLAIMS", "FINANCE"):
+        return default
+    review = c["data"].get("review") or {}
+    needed, signed = review.get("amount") or 0, {a["sub"] for a in review.get("approvals", [])}
+    limits = {
+        m["username"]: m["limits"].get(c["kind"], 0)
+        for m in ok(api("admin.arch", "GET", "/team"))["members"]
+        if m["username"] not in signed
+    }
+    able = [u for u, limit in limits.items() if 0 < limit >= needed]
+    return min(able, key=lambda u: limits[u], default=default)
 
 
 def payout_of(claim_id: str) -> dict[str, Any] | None:
@@ -357,7 +368,7 @@ def cmd_equipo(args: argparse.Namespace) -> Any:
     path = f"/team/{args.persona}"
     if args.operacion == "limite":
         body = {"limit": args.importe, "reason": args.motivo}
-        ok(api(args.como or "admin.arch", "PUT", f"{path}/limits/{args.ramo}", json=body))
+        ok(api(args.como or "admin.arch", "PUT", f"{path}/limits/{args.area}", json=body))
     elif args.operacion == "disponible":
         body = {"available": args.valor == "si"}
         ok(api(args.como or args.persona, "PUT", f"{path}/availability", json=body))
@@ -368,12 +379,18 @@ def cmd_equipo(args: argparse.Namespace) -> Any:
             {
                 "usuario": m["username"],
                 "nombre": m["name"],
-                "senior": m["senior"],
-                "disponible": m["available"],
                 "limites": m["limits"],
-                "carga": m["load"],
-                "expedientes": m["open_cases"],
             }
+            | (
+                {
+                    "senior": m["senior"],
+                    "disponible": m["available"],
+                    "carga": m["load"],
+                    "expedientes": m["open_cases"],
+                }
+                if "PROPERTY" in m["limits"]  # el reparto es solo de suscripción
+                else {}
+            )
             for m in team["members"]
         ],
     }
@@ -657,14 +674,14 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--a", metavar="USUARIO", help="por defecto, quien tenga menos carga")
     s.add_argument("--motivo", required=True)
     s.add_argument("--como", metavar="USUARIO", default="marta.senior")
-    s = add("equipo", cmd_equipo, "Suscriptores: límite por ramo, carga y disponibilidad")
+    s = add("equipo", cmd_equipo, "Límite de cada persona por área y, en suscripción, carga y disponibilidad")
     teamwork = s.add_subparsers(dest="operacion", metavar="limite|disponible")
     s.set_defaults(persona=None)
     t = teamwork.add_parser(
-        "limite", help="fija hasta qué suma decide en un ramo; 0 le quita la autorización"
+        "limite", help="fija hasta qué importe decide en un área; 0 le quita la autorización"
     )
     t.add_argument("persona")
-    t.add_argument("ramo", choices=["PROPERTY", "LIFE"])
+    t.add_argument("area", choices=["PROPERTY", "LIFE", "CLAIM", "PAYOUT", "PREMIUM"])
     t.add_argument("importe", type=float, metavar="EUR")
     t.add_argument("--motivo", required=True)
     t.add_argument("--como", metavar="USUARIO", help="por defecto, admin.arch")

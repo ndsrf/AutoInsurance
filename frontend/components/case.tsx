@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { CHANNEL, FORMAT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
 import type { CaseDetail, Evidence, FieldSpec, User } from "@/lib/types";
+import { useSharedQueue } from "./team";
 import { Badge, Button, Panel, StatusBadge } from "./ui";
 
 export interface Focus {
@@ -22,12 +23,18 @@ const REVIEWERS: Record<string, string> = {
 /** Cola a la que pertenece, también mientras espera al bróker y ha salido de ella. */
 const queueOf = (c: CaseDetail) => c.queue ?? (c.status === "WAITING_BROKER" ? (c.data.review?.queue ?? null) : null);
 /** El turno es de su Responsable. Los expedientes que no se reparten los atiende cualquiera del rol. */
-export const canReview = (c: CaseDetail, user: User) => {
+const canReview = (c: CaseDetail, user: User) => {
   const queue = queueOf(c);
   if (queue == null || !user.roles.includes(REVIEWERS[queue])) return false;
   const assignee = c.data.review?.assignee;
   return assignee === undefined || assignee?.sub === user.username;
 };
+
+/** Además del turno, un límite 0 en siniestros, pagos o primas no deja tocar nada. */
+export function useCanReview(c: CaseDetail) {
+  const { user } = useSession();
+  return useSharedQueue(c)?.limit !== 0 && canReview(c, user);
+}
 
 export function CaseHeader({ c }: { c: CaseDetail }) {
   return (
@@ -154,12 +161,12 @@ export function Fields({
   onFocus: (f: Focus) => void;
   reload: () => void;
 }) {
-  const { user, call } = useSession();
+  const { call } = useSession();
   const { busy, run } = useAction();
+  const canEdit = useCanReview(c);
   const [edits, setEdits] = useState<Record<string, string> | null>(null);
   const ex = c.data.extraction;
   if (!ex || c.field_specs.length === 0) return null;
-  const canEdit = canReview(c, user);
   const hidden = Object.values(ex.redacted).reduce((a, b) => a + b, 0);
 
   const save = () =>
@@ -308,6 +315,8 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
     setPremium("");
     setText("");
   }, [c.id]);
+  const able = useCanReview(c);
+  const shared = useSharedQueue(c);
   const queue = queueOf(c);
   if (!queue || (c.status !== "PENDING_REVIEW" && c.status !== "WAITING_BROKER")) return null;
 
@@ -316,11 +325,13 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
   const approvals = review?.approvals ?? [];
   const required = review?.required ?? 1;
   const signed = approvals.some((a) => a.sub === user.username);
-  const able = canReview(c, user);
+  const short = shared?.limit !== undefined && shared.limit < shared.amount;
   const assignee = review?.assignee;
   const next = users.filter((u) =>
     assignee === undefined
-      ? u.roles.includes(role) && !approvals.some((a) => a.sub === u.username)
+      ? shared
+        ? shared.able.some((m) => m.username === u.username)
+        : u.roles.includes(role) && !approvals.some((a) => a.sub === u.username)
       : u.username === assignee?.sub,
   );
   const underwriting = c.kind === "PROPERTY" || c.kind === "LIFE";
@@ -354,6 +365,11 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
         {review?.blocker && (
           <p className="rounded-md bg-bad-soft px-3 py-1.5 text-bad">No se puede aprobar: {review.blocker}</p>
         )}
+        {shared && shared.able.length + approvals.length < required && (
+          <p className="rounded-md bg-warn-soft px-3 py-1.5 text-warn">
+            No hay bastantes personas con límite para {eur(shared.amount)}. Gobierno IA tiene que ampliar alguno.
+          </p>
+        )}
         {!able || signed ? (
           <div>
             <p>
@@ -370,6 +386,21 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
           </div>
         ) : (
           <>
+            {short && (
+              <div className="rounded-md bg-warn-soft px-3 py-1.5 text-warn">
+                <p>
+                  Puedes aprobar hasta {eur(shared.limit)} y hace falta cubrir {eur(shared.amount)}.
+                  {next.length > 0 && " Puede aprobarlo:"}
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {next.map((u) => (
+                    <Button key={u.username} onClick={() => switchTo(u.username)}>
+                      {u.name}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
             {underwriting && approvals.length === 0 && (
               <label className="block">
                 <span className="text-muted">Ajuste de prima (opcional, EUR al año)</span>
@@ -394,7 +425,7 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
               />
             </label>
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" disabled={busy || !!review?.blocker} onClick={() => send("APPROVE")}>
+              <Button variant="primary" disabled={busy || short || !!review?.blocker} onClick={() => send("APPROVE")}>
                 {c.kind === "PAYOUT" ? "Firmar pago" : c.kind === "PREMIUM" ? "Aceptar y actualizar PAS" : "Aprobar"}
               </Button>
               <Button variant="danger" disabled={busy} onClick={() => send("REJECT")}>

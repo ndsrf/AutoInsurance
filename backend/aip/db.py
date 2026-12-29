@@ -55,13 +55,13 @@ class User(Base):
     available: Mapped[bool] = mapped_column(default=True)  # entra en el reparto
 
 
-class UnderwritingLimit(Base):
-    """Autorización de un suscriptor en un ramo. Sin fila, o con 0, no puede hacer nada en él."""
+class AuthorityLimit(Base):
+    """Autorización de una persona en un área: un ramo, siniestros, pagos o primas. Sin fila, o con 0, no puede hacer nada en él."""
 
-    __tablename__ = "underwriting_limits"
+    __tablename__ = "authority_limits"
     __table_args__ = {"schema": "core"}
     username: Mapped[str] = mapped_column(ForeignKey("core.users.username"), primary_key=True)
-    lob: Mapped[str] = mapped_column(primary_key=True)
+    area: Mapped[str] = mapped_column(primary_key=True)
     amount: Mapped[Decimal]
     changed_by: Mapped[str]
     changed_at: Mapped[datetime] = created()

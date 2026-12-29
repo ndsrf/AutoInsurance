@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, RoleGate, Table, Tabs } from "@/components/ui";
 import { Row } from "@/components/case";
-import { isSenior, useMyLimit, type Lob } from "@/components/team";
+import { isSenior, useMyLimit } from "@/components/team";
+import type { Lob } from "@/lib/types";
 import { ROUTE, eur, num, pct } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 

@@ -1,13 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { KIND, eur0, num } from "@/lib/format";
+import { eur0, num } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
-import type { CaseDetail, User } from "@/lib/types";
+import type { Area, CaseDetail, Lob, User } from "@/lib/types";
 import { Button, Panel } from "./ui";
 
-export type Lob = "PROPERTY" | "LIFE";
 export const LOBS: Lob[] = ["PROPERTY", "LIFE"];
+export const AREA: Record<Area, string> = {
+  PROPERTY: "Property",
+  LIFE: "Life",
+  CLAIM: "Siniestros",
+  PAYOUT: "Pagos",
+  PREMIUM: "Primas",
+};
 
 export interface Member {
   username: string;
@@ -15,7 +21,8 @@ export interface Member {
   title: string;
   senior: boolean;
   available: boolean;
-  limits: Record<Lob, number>;
+  /** Solo las áreas de su rol. */
+  limits: Partial<Record<Area, number>>;
   load: number;
   open_cases: number;
 }
@@ -28,13 +35,39 @@ export interface Team {
 export const isSenior = (user: User) => user.roles.includes("senior_underwriter");
 export const limitText = (v: number) => (v > 0 ? `Hasta ${eur0(v)}` : "Sin autorización");
 
+// Sin ramo conocido (póliza sin localizar) cuenta el mayor límite de la persona, como en el servidor.
+const limitIn = (m: Member, area: Area | null | undefined) =>
+  area ? (m.limits[area] ?? 0) : Math.max(...LOBS.map((l) => m.limits[l] ?? 0));
+
 /** Autorización de quien ha entrado, para no ofrecerle lo que el servidor va a negarle. */
-export function useMyLimit(lob: Lob | null | undefined) {
+export function useMyLimit(area: Area | null | undefined) {
   const { user } = useSession();
-  const team = useApi<Team>(user.roles.includes("underwriter") ? "/team" : null, 15000);
-  const mine = team.data?.members.find((m) => m.username === user.username)?.limits;
-  if (!mine) return 0;
-  return lob ? mine[lob] : Math.max(...LOBS.map((l) => mine[l]));
+  const team = useApi<Team>("/team", 15000);
+  const mine = team.data?.members.find((m) => m.username === user.username);
+  return mine ? limitIn(mine, area) : 0;
+}
+
+/** En las colas sin reparto, quién llega al importe. Sin datos si quien mira es de otra área. */
+export function useSharedQueue(c: CaseDetail) {
+  const { user } = useSession();
+  const review = c.data.review;
+  const shared = c.kind === "CLAIM" || c.kind === "PAYOUT" || c.kind === "PREMIUM";
+  const team = useApi<Team>(shared ? "/team" : null, 15000);
+  const area = c.kind as Area;
+  const people = shared ? team.data?.members.filter((m) => m.limits[area] !== undefined) : undefined;
+  if (!people?.length) return null;
+  const amount = review?.amount ?? c.amount ?? 0;
+  const mine = people.find((m) => m.username === user.username);
+  return {
+    amount,
+    limit: mine && limitIn(mine, area),
+    able: people.filter(
+      (m) =>
+        limitIn(m, area) > 0 &&
+        limitIn(m, area) >= amount &&
+        !review?.approvals.some((a) => a.action === "APPROVE" && a.sub === m.username),
+    ),
+  };
 }
 
 /** Quién lleva el expediente. Un sénior autorizado en el ramo puede pasárselo a otra persona. */
@@ -51,9 +84,8 @@ export function Assignment({ c, reload }: { c: CaseDetail; reload: () => void })
   const team = useApi<Team>(spread && senior ? "/team" : null, 5000);
   if (!spread) return null;
 
-  const { lob = null, amount = 0, assignee, approvals } = review;
-  // Sin ramo conocido (póliza sin localizar) cuenta el mayor límite de la persona, como en el servidor.
-  const limit = (m: Member) => (lob ? m.limits[lob] : Math.max(...LOBS.map((l) => m.limits[l])));
+  const { area = null, amount = 0, assignee, approvals } = review;
+  const limit = (m: Member) => limitIn(m, area);
   const mine = team.data?.members.find((m) => m.username === user.username);
   const others = (team.data?.members ?? []).filter(
     (m) =>
@@ -92,7 +124,7 @@ export function Assignment({ c, reload }: { c: CaseDetail; reload: () => void })
           {assignee?.name ?? "Sin asignar: nadie disponible tiene límite suficiente."}
         </p>
         <p className="text-xs text-muted">
-          Hace falta autorización {lob ? `en ${KIND[lob]}` : "de suscripción"} para {eur0(amount)}.
+          Hace falta autorización {area ? `en ${AREA[area]}` : "de suscripción"} para {eur0(amount)}.
         </p>
         {open && (
           <form

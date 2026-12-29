@@ -98,8 +98,8 @@ def test_invalid_products_are_rejected(bad):
 
 
 async def test_only_senior_underwriting_changes_the_product(monkeypatch):
-    async def authority(s, sub, lob):
-        return Authority(sub=sub, name=sub, limit={"PROPERTY": 1}.get(lob, 0))
+    async def authority(s, sub, area):
+        return Authority(sub=sub, name=sub, limit={"PROPERTY": 1}.get(area, 0))
 
     monkeypatch.setattr(staffing, "authority_of", authority)
     invalid = PROPERTY.terms.model_dump() | {"coverages": []}

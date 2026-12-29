@@ -158,8 +158,8 @@ class CaseWorkflow:
         return self.required
 
     def scope(self) -> tuple[str | None, float]:
-        """Ramo y suma asegurada que debe cubrir la autorización de quien decide."""
-        return None, 0
+        """Área e importe que debe cubrir la autorización de quien decide."""
+        raise NotImplementedError
 
     def responsibles(self) -> list[dict[str, Any]]:
         """Versiones que deciden sin intervención, con la persona que responde de cada una."""
@@ -331,7 +331,7 @@ class CaseWorkflow:
         outcome = self._outcome
         if outcome.action == Action.APPROVE:
             assert_signatures(self.approvals, self.required)
-            if self._by_authority():
+            if self.version >= 7:
                 authority.assert_limits(self.approvals, self.scope()[1])
         await self.project("REVIEW_COMPLETED", clear_queue=True, status="PROCESSING")
         return outcome
@@ -366,35 +366,36 @@ class CaseWorkflow:
         if self.version >= 5 and self.kind in SPECS:
             view["queue"] = self.review_queue
             view["gaps"] = requests.gaps(self.ex, self.needed())
-        if self._by_authority():
-            lob, amount = self.scope()
-            view["lob"], view["amount"] = lob, amount
+        if self.version >= 7:
+            view["area"], view["amount"] = self.scope()
+        if self._spread():
             view["assignee"] = self.assignee.model_dump(include={"sub", "name"}) if self.assignee else None
         return view
 
     # --- Reparto y autorizaciones (desde la versión 7) --------------------------
-    def _by_authority(self) -> bool:
+    def _spread(self) -> bool:
+        """Siniestros y Finanzas atienden su cola entre todos: tienen límite, pero no Responsable."""
         return self.version >= 7 and self.review_queue == Queue.UNDERWRITING
 
     def _signers(self) -> list[str]:
         return [a.sub for a in self.approvals if a.action == Action.APPROVE]
 
     def _assigned(self) -> dict[str, Any]:
-        if not self._by_authority():
+        if not self._spread():
             return {}
         return {"assigned_to": self.assignee.name if self.assignee else None}
 
     async def _assign(self) -> None:
         """Le busca Responsable. Quien ya lo tiene lo conserva si todavía puede llevarlo."""
-        if not self._by_authority():
+        if not self._spread():
             return
         async with self._assigning:
-            lob, amount = self.scope()
+            area, amount = self.scope()
             self.assignee = await run(
                 core_acts.assign_case,
                 AssignRequest(
                     case_id=self.case_id,
-                    lob=lob,
+                    area=area,
                     amount=amount,
                     exclude=self._signers(),
                     keep=self.assignee.sub if self.assignee else None,
@@ -403,7 +404,7 @@ class CaseWorkflow:
             )
 
     def _check_turn(self, sub: str) -> None:
-        if not self._by_authority():
+        if not self._spread():
             return
         if self.assignee is None:
             raise ValueError("El Expediente está sin asignar: tiene que asignarlo un sénior")
@@ -412,15 +413,15 @@ class CaseWorkflow:
 
     async def _authorize(self, recheck: Callable[[], None], approving: bool = False) -> Authority | None:
         """Lee la autorización de quien actúa y repite las comprobaciones: la lectura deja pasar a otros."""
-        if not self._by_authority():
+        if self.version < 7:
             return None
-        revision, (lob, _) = self._revision, self.scope()
-        who = await run(core_acts.load_authority, current_identity.get().sub, lob, queue=config.TQ_INGESTION)
+        revision, (area, _) = self._revision, self.scope()
+        who = await run(core_acts.load_authority, current_identity.get().sub, area, queue=config.TQ_INGESTION)
         try:
             if revision != self._revision:
                 raise ValueError("Los datos acaban de cambiar: revísalos antes de decidir")
             recheck()
-            if why := authority.denial(who, lob, self.scope()[1] if approving else None):
+            if why := authority.denial(who, area, self.scope()[1] if approving else None):
                 raise ValueError(why)
         except ValueError as e:
             raise ApplicationError(str(e), type="NotAuthorized", non_retryable=True) from e
@@ -432,11 +433,11 @@ class CaseWorkflow:
         async with self._assigning:
             before = self.assignee
             exclude = self._signers() + ([before.sub] if before else [])
-            lob, amount = self.scope()
+            area, amount = self.scope()
             found = await run(
                 core_acts.assign_case,
                 AssignRequest(
-                    case_id=self.case_id, lob=lob, amount=amount, exclude=exclude, to=req.to, manual=True
+                    case_id=self.case_id, area=area, amount=amount, exclude=exclude, to=req.to, manual=True
                 ),
                 queue=config.TQ_INGESTION,
             )
@@ -457,7 +458,7 @@ class CaseWorkflow:
 
     @reassign.validator
     def _check_reassign(self, req: ReassignRequest) -> None:
-        if not self._by_authority():
+        if not self._spread():
             raise ValueError("Este Expediente no se reparte entre suscriptores")
         if not self._reviewing or self._deciding:
             raise ValueError("El expediente no está pendiente de decisión")

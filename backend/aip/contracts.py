@@ -240,7 +240,7 @@ class AssignRequest(BaseModel):
     """A quién le toca un Expediente. `manual`: si nadie puede, se deja como estaba."""
 
     case_id: str
-    lob: str | None  # None: la póliza no se ha localizado
+    area: str | None  # None: la póliza no se ha localizado
     amount: float
     exclude: list[str] = []
     keep: str | None = None

@@ -65,7 +65,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/claims/spec.md](../openspec/specs/claims/spec.md)  
 **Pantalla:** `/operations`  
 **Workflow:** `ClaimsProcessingWorkflow`  
-**Código:** `backend/aip/workflows/claims.py`, `backend/aip/rules/claims.py`, `backend/aip/services/fraud.py`, `frontend/app/operations/page.tsx`
+**Código:** `backend/aip/rules/authority.py`, `backend/aip/workflows/claims.py`, `backend/aip/rules/claims.py`, `backend/aip/services/fraud.py`, `frontend/app/operations/page.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
@@ -80,14 +80,14 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/payouts/spec.md](../openspec/specs/payouts/spec.md)  
 **Pantalla:** `/operations`  
 **Workflow:** `LowValuePayoutWorkflow`  
-**Código:** `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/activities/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/gateway/treasury.py`
+**Código:** `backend/aip/rules/authority.py`, `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/activities/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/gateway/treasury.py`
 
 ## `premiums` · Conciliación de primas
 
 **Especificación:** [openspec/specs/premiums/spec.md](../openspec/specs/premiums/spec.md)  
 **Pantalla:** `/operations`  
 **Workflow:** `PremiumReconciliationWorkflow`  
-**Código:** `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/pas.py`
+**Código:** `backend/aip/rules/authority.py`, `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/pas.py`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |

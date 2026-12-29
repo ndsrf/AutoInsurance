@@ -26,6 +26,7 @@ from . import config, products, registry
 from .db import (
     SCHEMAS,
     AgentVersion,
+    AuthorityLimit,
     BankAccount,
     Broker,
     Case,
@@ -35,19 +36,18 @@ from .db import (
     ProductVersion,
     QaReview,
     Session,
-    UnderwritingLimit,
     User,
 )
 from .documents.variants import sample_pdf
 from .reference import (
     AGENT_RESPONSIBLE,
+    AUTHORITY_LIMITS,
     BENEFICIARIES,
     BLOCKED_BROKER,
     BROKERS,
     FRAUD_BENEFICIARY,
     PRODUCT_RESPONSIBLE,
     SEED_POLICIES,
-    UNDERWRITING_LIMITS,
     USERS,
 )
 from .samples import SAMPLE_FILES, SCENARIOS
@@ -119,11 +119,11 @@ async def seed() -> None:
         )
         await put(User, [{"username": u, "name": n, "title": t, "roles": r} for u, n, t, r in USERS])
         await put(
-            UnderwritingLimit,
+            AuthorityLimit,
             [
-                {"username": u, "lob": lob, "amount": amount, "changed_by": "bootstrap"}
-                for u, limits in UNDERWRITING_LIMITS.items()
-                for lob, amount in limits.items()
+                {"username": u, "area": area, "amount": amount, "changed_by": "bootstrap"}
+                for u, limits in AUTHORITY_LIMITS.items()
+                for area, amount in limits.items()
             ],
         )
         await put(

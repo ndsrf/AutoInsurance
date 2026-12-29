@@ -3,8 +3,8 @@
 import { useState, type ReactNode } from "react";
 import { KIND, ROUTE, show } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
-import type { CaseDetail } from "@/lib/types";
-import { isSenior, useMyLimit, type Lob } from "./team";
+import type { Area, CaseDetail } from "@/lib/types";
+import { isSenior, useMyLimit } from "./team";
 import { Badge, Button, Cell, Empty, ErrorNote, Panel, Table } from "./ui";
 
 interface Built {
@@ -69,7 +69,7 @@ export function SaveGoldenCase({ c }: { c: CaseDetail }) {
   const [word, setWord] = useState("");
   const [shown, setShown] = useState<Preview | null>(null);
   const [checked, setChecked] = useState(false);
-  const limit = useMyLimit((c.data.review?.lob ?? c.kind) as Lob);
+  const limit = useMyLimit((c.data.review?.area ?? c.kind) as Area);
 
   const possible = (c.kind === "PROPERTY" || c.kind === "LIFE") && !!c.document && !!c.data.decision;
   if (!possible || !isSenior(user) || limit <= 0) return null;

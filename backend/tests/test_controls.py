@@ -69,8 +69,37 @@ async def test_the_answer_cannot_exceed_what_is_left_of_the_budget():
     assert client.OUTPUT_LIMIT.get() == 2_500
 
 
-async def test_a_flawed_model_does_not_pass_the_golden_dataset(monkeypatch):
-    """Un modelo que afirma cifras que el documento no dice queda bloqueado."""
+def _inflates_amounts(field):
+    if field["name"] in ("suma_asegurada", "capital", "importe"):
+        field["value"] = "1"
+
+
+def _invents_quotes(field):
+    if field.get("quote"):
+        field["quote"] += " (según consta)"
+
+
+def _skips_fields(field):
+    if field["name"] in ("fumador", "cubierta", "iban", "fecha"):
+        field["value"], field["quote"] = "", ""
+
+
+def _hides_medical_history(field):
+    """Cita el renglón de verdad y afirma que no hay antecedentes."""
+    if field["name"] == "antecedentes" and field.get("value"):
+        field["value"] = "Ninguno"
+
+
+def _sure_and_wrong(field):
+    if field["name"] in ("tomador", "asegurado", "poliza") and field.get("value"):
+        field["value"], field["confidence"] = field["value"] + "-X", 1.0
+
+
+@pytest.mark.parametrize(
+    "fault", [_inflates_amounts, _invents_quotes, _skips_fields, _hides_medical_history, _sure_and_wrong]
+)
+async def test_a_flawed_model_does_not_pass_the_golden_dataset(monkeypatch, fault):
+    """Cada forma de fallar de un modelo tiene que bloquear la evaluación."""
     from aip.evals.runner import run_evals
 
     honest = client.PROVIDERS["mock"]
@@ -78,8 +107,7 @@ async def test_a_flawed_model_does_not_pass_the_golden_dataset(monkeypatch):
     async def flawed(*args):
         answer = await honest(*args)
         for field in answer.payload["fields"]:
-            if field["name"] in ("suma_asegurada", "capital", "importe"):
-                field["value"] = "1"
+            fault(field)
         return answer
 
     monkeypatch.setitem(client.PROVIDERS, "mock", flawed)

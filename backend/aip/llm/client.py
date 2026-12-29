@@ -373,7 +373,10 @@ FIGURE = re.compile(r"[A-Z]?\d[\d.,/-]*[A-Z]?")
 
 
 def _supported(value: Any, quote: str, kind: str) -> bool:
-    """Cifras, fechas y NIF tienen que leerse en la propia cita, no solo en la misma página."""
+    """El valor tiene que leerse en la propia cita, no solo en la misma página."""
+    if kind == "text":
+        # Sin esto, un modelo podía citar el renglón de los antecedentes y responder «Ninguno».
+        return contains_quote(quote, str(value))
     if kind not in ("money", "int", "number", "date", "nif"):
         return True
     return any(normalize(t.rstrip(".,/-"), kind) == value for t in FIGURE.findall(quote))

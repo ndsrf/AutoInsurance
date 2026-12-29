@@ -11,6 +11,8 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Agente de extracción | `backend/aip/activities/llm.py` | Componente que propone los datos de un documento con su cita. No decide ni tiene credenciales del PAS o del banco. |
 | Ingesta | `ingestion-agent`, `INGEST` en `backend/aip/llm/client.py` | Primer paso del Agente de extracción: localiza el fragmento literal donde está cada dato. Es la misma para todos los ramos. |
 | Interpretación | Agente de cada ramo, `INTERPRET` en `backend/aip/llm/client.py` | Segundo paso del Agente de extracción: dice qué vale cada dato a partir de los fragmentos de la Ingesta. |
+| Investigación | `research-agent`, `backend/aip/workflows/research.py` | Bucle en el que un agente elige Consultas cuando la tarifa de Property no reconoce la actividad. No clasifica ni pone precio: lo hace el Motor de reglas. |
+| Consulta | `backend/aip/lookups.py` | Pregunta a una fuente interna que la Investigación puede pedir. Solo se hace si está en la lista de su versión (`tool_allowlist`). |
 | Lectura | `backend/aip/llm/reading.py` | Paso de un PDF o un correo a datos con su página y su cita, antes de decidir nada con ellos. |
 | Formato conocido | `backend/aip/documents/formats.py` | Maquetación de PDF que el código sabe leer entera sin IA. Si un documento no encaja del todo, no lo es. |
 | Revisión de lectura | `core.reading_reviews` | Lo que una persona dice de una Lectura: correcta, o qué campos están mal. No aprueba el Expediente. |

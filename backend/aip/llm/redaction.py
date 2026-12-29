@@ -54,6 +54,11 @@ class Redactor:
                     self._token(kind, value)
         return [self.redact(p) for p in pages]
 
+    def hide(self, values: list[str]) -> None:
+        for value in values:
+            if len(value) >= MIN_NAME:
+                self._token("DATO", value)
+
     def redact(self, text: str) -> str:
         for tok, value in sorted(self.tokens.items(), key=lambda t: -len(t[1])):
             text = text.replace(value, tok)

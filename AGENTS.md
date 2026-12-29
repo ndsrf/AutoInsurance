@@ -32,7 +32,7 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el comando está mal escrito.
 
 ```bash
-./seguros verificar                      # los 26 escenarios contra su estado esperado
+./seguros verificar                      # los 28 escenarios contra su estado esperado
 ./seguros lanzar property_low_confidence # un caso, con motivos, citas y eventos
 ./seguros correo data/samples/06_claim_normal.pdf --de produccion@nortebrokers.example
 ./seguros correo --ejemplo PROPERTY           # una solicitud escrita en el correo, sin PDF
@@ -79,6 +79,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
 - **Quien decide necesita rol y Autorización en el área.** La comprueban la API y el workflow, y se vuelve a leer en cada acción
   ([ADR 007](docs/adr/007-reparto-y-autorizaciones.md)). `./seguros decidir` actúa por defecto como el Responsable.
 - **Las reglas son funciones puras** en `backend/aip/rules/`. Los workflows no hacen E/S: eso va en activities.
+- **Un agente elige Consultas, no conclusiones.** Una fuente nueva se añade a `backend/aip/lookups.py` y a la `tool_allowlist` de
+  una versión nueva. Lo que se concluye está en `backend/aip/rules/research.py`: si falta un requisito, decide una persona ([ADR 011](docs/adr/011-investigacion-con-lista-cerrada.md)).
 - **Los controles de dinero viven en el workflow y en el banco,** no en la pantalla: 4 ojos, tope diario,
   Kill Switch y Clave de idempotencia.
 - **Cambiar el comportamiento de un workflow** es añadir una versión en `backend/aip/workflow_versions.py` y ramificar

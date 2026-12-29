@@ -191,6 +191,23 @@ def extract(kind: str, pages: list[str]) -> dict[str, Any]:
     return _answer([_find(s, pages, names) for s in SPECS[kind]])
 
 
+def choose(kind: str, material: list[Any]) -> dict[str, Any]:
+    """La Investigación: recibe las Consultas permitidas y los pasos ya dados, y propone el siguiente."""
+    allowed, steps = material
+    done = {(s.tool, s.argument) for s in steps}
+    results = [(s.tool, s.result) for s in steps if s.result]
+    codes = [c["code"] for _, r in results for c in r.get("codes", [])]
+    wanted = [("evaluation.company", "", "Ver qué actividad tiene registrada la empresa")]
+    wanted.append(("evaluation.activities", "", "Buscar la actividad declarada en el catálogo"))
+    wanted += [("evaluation.cnae", c, f"Ver la clase de tarifa y los peligros de {c}") for c in codes]
+    if any(r.get("inspection_required") for _, r in results):
+        wanted.append(("evaluation.inspection", "", "Una ficha exige inspección"))
+    for tool, argument, why in wanted:
+        if tool in allowed and (tool, argument) not in done:
+            return {"action": "LOOKUP", "tool": tool, "argument": argument, "why": why}
+    return {"action": "FINISH", "tool": "", "argument": "", "why": "Ya no queda nada útil que consultar"}
+
+
 def _one_per_line(pages: list[str], names: str) -> list[str]:
     """«Edad: 41. Fumador: No», como se escribe en un correo, son dos datos."""
     return [re.sub(rf"(?i)[.;,][ \t\n]+(?=(?:{names}):)", "\n", page) for page in pages]

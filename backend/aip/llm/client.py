@@ -70,6 +70,7 @@ class Step:
     schema: dict[str, Any]
     # El lector simulado de este paso: recibe el tipo y el mismo material que el modelo.
     mock: Callable[[str, list[Any]], dict[str, Any]]
+    span: str = "llm.extract"
 
 
 INGEST = Step(LOCATE_SCHEMA, mock.locate)
@@ -142,7 +143,9 @@ async def _call_anthropic(
     if r.stop_reason != "end_turn":
         raise ProviderError(f"anthropic: respuesta no utilizable ({r.stop_reason})")
     text = "".join(b.text for b in r.content if b.type == "text")
-    return RawAnswer(_parse(text), "anthropic", r.model, r.usage.input_tokens, r.usage.output_tokens, 0)
+    return RawAnswer(
+        _parse(text, step.schema), "anthropic", r.model, r.usage.input_tokens, r.usage.output_tokens, 0
+    )
 
 
 async def _call_openai(
@@ -171,7 +174,7 @@ async def _call_openai(
         raise ProviderError(f"openai: respuesta no utilizable ({choice.finish_reason})")
     usage = r.usage
     return RawAnswer(
-        _parse(choice.message.content),
+        _parse(choice.message.content, step.schema),
         "openai",
         r.model,
         usage.prompt_tokens if usage else 0,
@@ -180,12 +183,15 @@ async def _call_openai(
     )
 
 
-def _parse(text: str) -> dict[str, Any]:
+def _parse(text: str, schema: dict[str, Any]) -> dict[str, Any]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise ProviderError("JSON no válido") from e
-    if not isinstance(data, dict) or not isinstance(data.get("fields"), list):
+    kinds = {"string": str, "array": list}
+    if not isinstance(data, dict) or not all(
+        isinstance(data.get(name), kinds[schema["properties"][name]["type"]]) for name in schema["required"]
+    ):
         raise ProviderError("La respuesta no cumple el esquema")
     return data
 
@@ -209,7 +215,7 @@ def _chain(cfg: AgentConfig) -> list[tuple[str, str]]:
     return chain
 
 
-async def _ask(
+async def ask_model(
     cfg: AgentConfig,
     step: Step,
     kind: str,
@@ -226,7 +232,7 @@ async def _ask(
         if reserve:
             await reserve(estimate_tokens(system + user))
         started = time.monotonic()
-        with tracer.start_as_current_span("llm.extract") as span:
+        with tracer.start_as_current_span(step.span) as span:
             span.set_attributes(
                 {
                     "gen_ai.system": provider,
@@ -297,7 +303,7 @@ async def extract(
     answers: list[tuple[AgentConfig, RawAnswer]] = []
 
     async def ask(who: AgentConfig, step: Step, prompt: tuple[str, str], material: list[Any]) -> RawAnswer:
-        raw = await _ask(who, step, kind, prompt, material, reserve, trace)
+        raw = await ask_model(who, step, kind, prompt, material, reserve, trace)
         answers.append((who, raw))
         return raw
 

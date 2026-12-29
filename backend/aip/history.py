@@ -38,7 +38,7 @@ AUTOMATIC = frozenset(
         "CLAIM_REJECTED", "REFERRED_TO_SIU", "PAYOUT_VALIDATED", "PAYOUT_BLOCKED", "PAYOUT_REJECTED",
         "TRANSFER_SETTLED", "PAYOUT_COMPLETED", "PREMIUM_LOCATED", "FUNDS_IN_TRANSIT", "BANK_CHECKED",
         "PREMIUM_POSTED_TO_PAS", "RECONCILIATION_REJECTED", "INFO_REQUESTED_AUTOMATICALLY",
-        "BROKER_DEADLINE_PASSED", "MAIL_MATCHED",
+        "BROKER_DEADLINE_PASSED", "MAIL_MATCHED", "ACTIVITY_RESEARCHED",
     }
 )  # fmt: skip
 
@@ -66,6 +66,8 @@ def describe(details: dict[str, Any]) -> str:
         parts.append(f"Lo deciden las reglas {r['rules']} {r['version']}, responsable: {owner}")
     if d.get("agent"):
         parts.append(f"{d['agent']} {d['version']}")
+    if "lookups" in d:
+        parts.append(f"Consultas: {', '.join(d['lookups']) or 'ninguna'}")
     if d.get("route"):
         parts.append(f"Resultado: {ROUTES.get(d['route'], d['route'])}")
     if d.get("correct_route"):

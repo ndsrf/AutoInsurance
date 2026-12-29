@@ -105,6 +105,7 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         }
         if review
         else None,
+        "investigacion": researched((d.get("enrichment") or {}).get("research")),
         "faltan": missing(c),
         "peticion": {
             "datos": d["request"]["fields"],
@@ -146,6 +147,23 @@ def missing(c: dict[str, Any]) -> dict[str, dict[str, str]] | None:
     fields = c["data"]["extraction"]["fields"]
     names = {"no_estan": gaps["ask"], "mirar_en_el_documento": gaps["look"]}
     return {k: {n: (fields.get(n) or {}).get("note") or "" for n in v} for k, v in names.items()}
+
+
+def researched(research: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Qué consultó el agente cuando la tarifa no reconoce la actividad."""
+    if not research:
+        return None
+    return {
+        "final": research["end"],
+        "consultas": [
+            {
+                "consulta": " ".join(filter(None, (s["tool"], s["argument"]))),
+                "motivo": s["why"],
+                "resultado": s["refused"] or s["result"],
+            }
+            for s in research["steps"]
+        ],
+    }
 
 
 def steps(extraction: dict[str, Any]) -> dict[str, str]:

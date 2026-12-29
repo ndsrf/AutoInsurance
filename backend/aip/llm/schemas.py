@@ -160,6 +160,20 @@ LOCATE_SCHEMA: dict[str, Any] = {
 }
 
 
+# Qué Consulta quiere la Investigación a continuación.
+CHOICE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["action", "tool", "argument", "why"],
+    "properties": {
+        "action": {"type": "string", "enum": ["LOOKUP", "FINISH"]},
+        "tool": {"type": "string"},
+        "argument": {"type": "string"},
+        "why": {"type": "string"},
+    },
+}
+
+
 def normalize(raw: str, type_: str) -> Any:
     """Convierte el texto propuesto por el modelo. Devuelve None si no es válido."""
     raw = raw.strip()

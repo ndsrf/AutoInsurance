@@ -134,6 +134,29 @@ export interface StepUse {
   prompt_version: string;
 }
 
+/** Lo que consultó el agente cuando la tarifa no reconoce la actividad. */
+export interface Research {
+  version: string;
+  end: string;
+  reasons: string[];
+  steps: {
+    tool: string;
+    argument: string;
+    why: string;
+    refused: string | null;
+    result: {
+      found: boolean;
+      codes?: { code: string; label: string }[];
+      label?: string;
+      tariff_class?: string | null;
+      hazards?: string[];
+      date?: string;
+      favourable?: boolean;
+      notes?: string;
+    } | null;
+  }[];
+}
+
 export interface CaseData {
   shredded?: boolean;
   extraction?: {
@@ -147,7 +170,10 @@ export interface CaseData {
     redacted: Record<string, number>;
     injection_flags: string[];
   };
-  enrichment?: Record<string, Record<string, unknown>>;
+  enrichment?: Record<string, Record<string, unknown>> & {
+    research?: Research;
+    activity?: { code: string; label: string; tariff_class: string };
+  };
   product?: { lob: string; version: string } | null;
   /** Nulo si falta un dato de la tarifa. */
   rating?: { premium: number; risk_profile: string; breakdown: { label: string; factor: number }[] } | null;

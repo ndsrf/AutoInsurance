@@ -78,6 +78,15 @@ def failure_type(e: ActivityError) -> str:
     return (e.cause.type or "") if isinstance(e.cause, ApplicationError) else ""
 
 
+def agent_responsible(cfg: AgentConfig) -> dict[str, Any]:
+    owner = cfg.responsible
+    return {
+        "rules": cfg.agent_id,
+        "version": cfg.version,
+        "responsible": owner.model_dump() if owner else None,
+    }
+
+
 def pinned_version(carried: int | None) -> int:
     """Versión de este Expediente. Se evalúa una sola vez, antes del primer comando."""
     if carried is not None:
@@ -164,14 +173,7 @@ class CaseWorkflow:
     def responsibles(self) -> list[dict[str, Any]]:
         """Versiones que deciden sin intervención, con la persona que responde de cada una."""
         assert self.cfg
-        owner = self.cfg.responsible
-        return [
-            {
-                "rules": self.cfg.agent_id,
-                "version": self.cfg.version,
-                "responsible": owner.model_dump() if owner else None,
-            }
-        ]
+        return [agent_responsible(self.cfg)]
 
     def blocker(self) -> str | None:
         return requests.conflict_blocker(self.kind, self.ex) or self.approval_blocker()

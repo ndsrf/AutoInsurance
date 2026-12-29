@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -218,8 +218,41 @@ class Decision(BaseModel):
 
 class Rating(BaseModel):
     premium: float
+    classified: bool = True  # False: la tarifa no tiene tasa para la actividad
     risk_profile: str
     breakdown: list[dict[str, Any]] = []
+
+
+class LookupChoice(BaseModel):
+    """Lo que propone el agente de Investigación en cada vuelta."""
+
+    action: Literal["LOOKUP", "FINISH"]
+    tool: str = ""
+    argument: str = ""
+    why: str = ""
+
+
+class LookupStep(BaseModel):
+    tool: str
+    argument: str = ""
+    why: str = ""
+    refused: str | None = None  # por qué no se hizo
+    result: dict[str, Any] | None = None
+
+
+class ResearchEnd(StrEnum):
+    DONE = "DONE"
+    MAX_LOOKUPS = "MAX_LOOKUPS"
+    MAX_TOKENS = "MAX_TOKENS"
+    MAX_TIME = "MAX_TIME"
+    PAUSED = "PAUSED"
+    FAILED = "FAILED"
+
+
+class Research(BaseModel):
+    version: str  # del agente que eligió las Consultas
+    steps: list[LookupStep] = []
+    end: ResearchEnd = ResearchEnd.FAILED
 
 
 class ReviewRequest(BaseModel):

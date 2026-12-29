@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from ..reference import find_site
+from ..reference import CNAES, INSPECTIONS, REGISTERED, find_site, site_key
 from .common import make_app
 
 app = make_app("Mock APIs de Evaluación", "Geolocalización, catastro, siniestralidad y actuarial.")
@@ -41,6 +41,56 @@ def mortality(age: int, smoker: bool) -> dict[str, Any]:
         return {"found": False}
     qx = 0.35 * 1.085 ** (age - 25) * (1.9 if smoker else 1)
     return {"found": True, "qx_per_mille": round(qx, 3), "table": "DEMO-2026"}
+
+
+def company(nif: str) -> dict[str, Any]:
+    codes = REGISTERED.get(nif, [])
+    return {"found": bool(codes), "codes": [{"code": c, "label": CNAES[c].label} for c in codes]}
+
+
+def activities(text: str) -> dict[str, Any]:
+    low = f"{text.lower()} "
+    hits = [c for c in CNAES.values() if any(w in low for w in c.words)]
+    return {"found": bool(hits), "codes": [{"code": c.code, "label": c.label} for c in hits]}
+
+
+def cnae(code: str) -> dict[str, Any]:
+    c = CNAES.get(code)
+    if c is None:
+        return {"found": False}
+    return {
+        "found": True,
+        "code": c.code,
+        "label": c.label,
+        "tariff_class": c.tariff_class,
+        "hazards": list(c.hazards),
+        "inspection_required": c.inspection_required,
+    }
+
+
+def inspection(address: str) -> dict[str, Any]:
+    found = INSPECTIONS.get(site_key(address) or "")
+    return {"found": True, **found} if found else {"found": False}
+
+
+@app.get("/company", tags=["Investigación"])
+async def get_company(nif: str) -> dict[str, Any]:
+    return company(nif)
+
+
+@app.get("/activities", tags=["Investigación"])
+async def get_activities(text: str) -> dict[str, Any]:
+    return activities(text)
+
+
+@app.get("/cnae", tags=["Investigación"])
+async def get_cnae(code: str) -> dict[str, Any]:
+    return cnae(code)
+
+
+@app.get("/inspection", tags=["Investigación"])
+async def get_inspection(address: str) -> dict[str, Any]:
+    return inspection(address)
 
 
 @app.get("/geo", tags=["Property"])

@@ -32,6 +32,9 @@ class LowValuePayoutWorkflow(CaseWorkflow):
     review_roles = (Role.FINANCE,)
     order: PayoutInput
 
+    def scope(self) -> tuple[str | None, float]:
+        return "PAYOUT", self.order.amount
+
     async def _close(self, status: str, event: str, claim_status: str, **details: Any) -> CaseResult:
         await self.project(event, status=status, closed=True, details=details)
         await self.project(event, case_id=self.order.claim_id, status=claim_status, details=details)
@@ -132,6 +135,11 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
         """El banco avisa de un movimiento: no hace falta esperar al temporizador."""
         self._wake = True
         self._refresh = self._reviewing
+
+    def scope(self) -> tuple[str | None, float]:
+        """La mayor de las dos: aceptar un cobro menor también es decidir sobre la prima que falta."""
+        expected = self.receivable["expected"] if self.receivable else 0
+        return "PREMIUM", float(max(self.bank["amount"] or 0, expected))
 
     def approval_blocker(self) -> str | None:
         if self.receivable is None:

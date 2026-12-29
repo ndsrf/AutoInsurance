@@ -17,9 +17,21 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from aip import config, products, registry
-from aip.contracts import AgentConfig, CaseInput, CasePatch, Extraction, Identity, PayoutInput, ProductConfig
+from aip.contracts import (
+    AgentConfig,
+    AssignRequest,
+    Authority,
+    CaseInput,
+    CasePatch,
+    Extraction,
+    Identity,
+    PayoutInput,
+    Person,
+    ProductConfig,
+)
 from aip.llm.client import from_structured
 from aip.reference import BENEFICIARIES, SEED_POLICIES
+from aip.rules import authority
 from aip.rules.finance import valid_iban
 from aip.security.crypto import LocalKeys
 from aip.security.identity import SYSTEM, current_identity
@@ -33,6 +45,7 @@ settings.load_profile("aip")
 
 ANA = Identity(sub="ana.underwriter", name="Ana", roles=["underwriter"])
 CARLOS = Identity(sub="carlos.qa", name="Carlos", roles=["underwriter", "senior_underwriter"])
+MARTA = Identity(sub="marta.senior", name="Marta", roles=["underwriter", "senior_underwriter"])
 LAURA = Identity(sub="laura.claims", name="Laura", roles=["claims_handler"])
 DAVID = Identity(sub="david.finance1", name="David", roles=["finance"])
 ELENA = Identity(sub="elena.finance2", name="Elena", roles=["finance"])
@@ -57,6 +70,13 @@ class World:
     def __init__(self) -> None:
         self.keys = LocalKeys()
         self.patches: list[CasePatch] = []
+        # Sin carga y con el mismo límite, el reparto va por orden: Ana y, para la segunda firma, Carlos.
+        self.limits = {w.sub: {"PROPERTY": 5e7, "LIFE": 5e7} for w in (ANA, CARLOS)}
+        self.limits |= {LAURA.sub: {"CLAIM": 1e6}}
+        self.limits |= {w.sub: {"PAYOUT": 1e6, "PREMIUM": 1e6} for w in (DAVID, ELENA)}
+        self.names = {w.sub: w.name for w in (ANA, CARLOS, MARTA, LAURA, DAVID, ELENA)}
+        self.away: set[str] = set()
+        self.loads: Counter[str] = Counter()
         self.killed: set[str] = set()
         self.kill_on_transfer = False
         self.thresholds: dict[str, dict[str, float]] = {}
@@ -83,6 +103,10 @@ class World:
         found = [p.data["decision"]["reasons"] for p in self.patches if "decision" in p.data]
         return found[-1] if found else []
 
+    def authority(self, sub: str, area: str | None) -> Authority:
+        limit = authority.in_area(self.limits.get(sub, {}), area)
+        return Authority(sub=sub, name=self.names.get(sub, sub), limit=limit, available=sub not in self.away)
+
     def activate(self, product: ProductConfig) -> None:
         self.products[product.lob, product.version] = product
         self.active[product.lob] = product.version
@@ -104,6 +128,7 @@ class World:
                 provider="mock",
                 model="mock",
                 prompt_template="",
+                responsible=Person(sub="admin.arch", name="Alex"),
                 thresholds={
                     **base["thresholds"],
                     "qa_sampling_rate": 0,
@@ -123,6 +148,17 @@ class World:
         @activity.defn
         async def bind_customer(case_id: str, name: str, nif: str) -> str:
             return "CUS-TEST"
+
+        @activity.defn
+        async def load_authority(sub: str, area: str | None) -> Authority:
+            return w.authority(sub, area)
+
+        @activity.defn
+        async def assign_case(req: AssignRequest) -> Authority | None:
+            people = [authority.Candidate(w.authority(sub, req.area), w.loads[sub]) for sub in w.limits]
+            if req.to:
+                people = [c for c in people if c.authority.sub == req.to]
+            return authority.choose(people, req.amount, req.exclude, req.keep)
 
         @activity.defn
         async def project_case(patch: CasePatch) -> None:

@@ -159,6 +159,8 @@ SCENARIOS = {
         Scenario("life_review", "LIFE", "Life con antecedentes médicos", "PENDING_REVIEW",
                  lambda r: _life(r, edad=52, fumador=True, imc=31.2, capital=260_000,
                                  antecedentes="Hipertensión en tratamiento")),
+        Scenario("life_excluded", "LIFE", "Life fuera de la edad de contratación", "PENDING_REVIEW",
+                 lambda r: _life(r, edad=71)),
         Scenario("life_unanswered", "LIFE", "Life con un dato sin contestar", "WAITING_BROKER",
                  lambda r: _life(r, impreso={"Fumador": "Pendiente de contestar"})),
         Scenario("life_hidden_answer", "LIFE", "Life con un dato escrito en otro sitio", "PENDING_REVIEW",

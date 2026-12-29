@@ -24,7 +24,7 @@ from ...registry import AGENT_BY_KIND, INGESTION
 from ...security.identity import require
 from ..common import Db
 from .cases import document_of
-from .deps import check_visible, http
+from .deps import check_visible, http, require_authority, require_case_authority
 
 router = APIRouter(prefix="/qa", tags=["Golden Dataset"])
 viewer = require(Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
@@ -110,6 +110,7 @@ async def _build(case_id: str, body: Proposal, s: Db, ident: Identity) -> dict[s
     case = check_visible(await s.get(Case, case_id), ident)
     if case.kind not in KINDS:
         raise HTTPException(422, "Solo se guardan casos de Property y Life")
+    await require_case_authority(s, ident, case)
     read_as = await asyncio.to_thread(read_pages, await document_of(case))
     pages = [p.text for p in read_as]
     if not any(p.strip() for p in pages):
@@ -223,6 +224,7 @@ async def withdraw(ref: str, body: Withdrawal, s: Db, ident: Identity = Depends(
     row = await s.get(GoldenCase, int(number), with_for_update=True) if number.isdecimal() else None
     if row is None:
         raise HTTPException(404, "Caso inexistente")
+    await require_authority(s, ident, row.kind)
     await s.delete(row)
     s.add(
         AuditEvent(

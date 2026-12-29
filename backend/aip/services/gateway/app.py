@@ -12,6 +12,7 @@ from . import (
     quality,
     readings,
     simulator,
+    team,
     treasury,
 )
 
@@ -26,6 +27,7 @@ for module in (
     readings,
     treasury,
     product,
+    team,
     governance,
     simulator,
 ):

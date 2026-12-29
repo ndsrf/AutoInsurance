@@ -12,7 +12,7 @@ from ...db import AuditEvent, Case, GoldenCandidate, QaReview, dump
 from ...rules.alerts import OVERRIDE_LIMIT as OVERRIDE_ALERT
 from ...security.identity import require
 from ..common import Db
-from .deps import case_view
+from .deps import case_view, require_case_authority
 
 router = APIRouter(prefix="/qa", tags=["QA Sampling"])
 viewer = require(Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
@@ -91,6 +91,7 @@ async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(re
     case = await s.get(Case, case_id, with_for_update=True)
     if case is None or not case.qa_sampled:
         raise HTTPException(404, "El expediente no está en la muestra")
+    await require_case_authority(s, ident, case)
     if await s.get(QaReview, case_id):
         raise HTTPException(409, "El expediente ya está auditado")
     if body.verdict == "DISAGREE":

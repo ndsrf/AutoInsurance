@@ -37,6 +37,9 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
         self.cover: dict[str, Any] = {}
         self.fraud: dict[str, Any] = {"level": "UNKNOWN", "alerts": []}
 
+    def scope(self) -> tuple[str | None, float]:
+        return "CLAIM", float(self.cover.get("payable") or 0)
+
     def approval_blocker(self) -> str | None:
         if self.gate:
             return self.gate.reasons[0]

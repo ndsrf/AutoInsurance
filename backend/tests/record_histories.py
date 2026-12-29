@@ -15,11 +15,19 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from conftest import ANA, DAVID, LAURA, Harness, World, case_input, running
+from conftest import ANA, CARLOS, DAVID, LAURA, MARTA, Harness, World, case_input, running
 from temporalio.testing import WorkflowEnvironment
 from test_workflows import APPROVE, payout, premium, result, reviewing, scenario, start_payout, status
 
-from aip.contracts import Action, BrokerReply, DocumentRef, ReadFormat, Reading, ReviewRequest
+from aip.contracts import (
+    Action,
+    BrokerReply,
+    DocumentRef,
+    ReadFormat,
+    Reading,
+    ReassignRequest,
+    ReviewRequest,
+)
 from aip.llm.client import from_structured
 from aip.temporal import SEARCH_ATTRIBUTES
 from aip.workflow_versions import CURRENT
@@ -66,6 +74,16 @@ async def property_one_signature_open(h):
     handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
     await reviewing(h, handle)
     await h.update(handle, ANA, "submit_decision", APPROVE)
+    return handle
+
+
+async def property_reassigned_open(h):
+    """La lleva Ana, un sénior se la pasa a Carlos, que firma, y vuelve a Ana para la segunda firma."""
+    h.world.limits[MARTA.sub] = {"PROPERTY": 6e7}
+    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
+    await reviewing(h, handle)
+    await h.update(handle, MARTA, "reassign", ReassignRequest(reason="Ana está de visita"))
+    await h.update(handle, CARLOS, "submit_decision", APPROVE)
     return handle
 
 
@@ -216,6 +234,7 @@ async def premium_mismatch_open(h):
 SITUATIONS = [
     property_auto,
     property_one_signature_open,
+    property_reassigned_open,
     property_corrected,
     property_other_format_open,
     life_waiting_broker_open,

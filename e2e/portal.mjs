@@ -51,6 +51,22 @@ const mail = async (sample, sender) => {
   await simulator.getByLabel("PDF adjunto").selectOption(sample);
   await simulator.getByRole("button", { name: "Enviar correo" }).click();
 };
+// Abre un expediente como la persona que lo lleva. El propio portal dice quién es.
+const openAsResponsible = async (id) => {
+  const mine = main.getByRole("tab", { name: /^Mi cola/ });
+  await main.getByRole("tab", { name: /^Equipo/ }).click();
+  await item(id).click();
+  await main.getByText(`${id} · `).waitFor(); // el detalle, no la fila de la lista
+  const decision = main.locator("section", { has: page.getByRole("heading", { name: /^Decisión/ }) });
+  await decision.waitFor();
+  const other = decision.getByText(/no puede decidir aquí|Ya has firmado/);
+  if (await other.count()) {
+    await decision.getByRole("button").first().click();
+    await other.waitFor({ state: "detached" });
+  }
+  await mine.click();
+  await item(id).click();
+};
 const gone = (locator) => locator.waitFor({ state: "detached" });
 
 async function step(name, run) {
@@ -93,10 +109,9 @@ await step("Un correo suplantado y un remitente desconocido se rechazan", async 
 });
 
 await step("Confianza baja: la suscriptora corrige y aprueba", async () => {
-  await main.getByText(/^Mi cola/).first().click();
   await mail("02_property_baja_confianza.pdf");
   const id = await caseId("Correo aceptado");
-  await item(id).click();
+  await openAsResponsible(id);
   await button("Corregir datos").waitFor();
   await shot("02-confianza-baja");
   await button("Corregir datos").click();
@@ -107,7 +122,7 @@ await step("Confianza baja: la suscriptora corrige y aprueba", async () => {
   await gone(item(id));
 });
 
-await step("Solicitud escrita en el correo, sin PDF: se lee en dos pasos y la confirma Ana", async () => {
+await step("Solicitud escrita en el correo, sin PDF: se lee en dos pasos y la confirma su responsable", async () => {
   await simulator.getByLabel("Rellenar con un ejemplo").selectOption("PROPERTY");
   const body = simulator.getByLabel("Texto del correo");
   await body.fill(`${await body.inputValue()}\n\nGracias por la rapidez.`);
@@ -115,7 +130,7 @@ await step("Solicitud escrita en el correo, sin PDF: se lee en dos pasos y la co
   await shot("18-correo-sin-pdf");
   await simulator.getByRole("button", { name: "Enviar correo" }).click();
   const id = await caseId("Correo aceptado");
-  await item(id).click();
+  await openAsResponsible(id);
   await main.getByText(/Llegó solo por correo, sin PDF/).first().waitFor();
   await main.getByText(/Ingesta: .*Interpretación: /).waitFor();
   await shot("19-lectura-de-un-correo");
@@ -125,11 +140,11 @@ await step("Solicitud escrita en el correo, sin PDF: se lee en dos pasos y la co
 
 await step("Alta suma: dos firmas de personas distintas", async () => {
   const id = await launch("Property de alta suma (4 ojos)");
-  await item(id).click();
+  await openAsResponsible(id);
   await button("Aprobar").click();
+  await gone(item(id)); // pasa a la cola de otra persona
   await main.getByText("Ya has firmado").waitFor();
-  await button("Carlos Ruiz").click();
-  await item(id).click();
+  await openAsResponsible(id);
   await button("Aprobar").click();
   await gone(item(id));
 });
@@ -153,6 +168,7 @@ await step("Golden Dataset: Carlos guarda un caso raro sin datos personales y lu
   await as("carlos.qa");
   await module("Underwriter Workbench");
   const id = await launch("Property con confianza baja");
+  await main.getByRole("tab", { name: /^Equipo/ }).click();
   await item(id).click();
   await button("Guardar en el Golden Dataset").click();
   const form = main.getByRole("form", { name: "Guardar en el Golden Dataset" });
@@ -186,8 +202,7 @@ await step("Falta un dato: se pide solo, el bróker contesta y Ana confirma", as
   await simulator.getByLabel("Texto del correo").fill("Fumador: No");
   await simulator.getByRole("button", { name: "Enviar correo" }).click();
   await caseId("Correo aceptado");
-  await main.getByText(/^Mi cola/).first().click();
-  await item(id).click();
+  await openAsResponsible(id);
   await main.getByText(/Respuesta del bróker: confirma/).first().waitFor();
   await shot("14-respuesta-del-broker");
   await button("Aprobar").click();
@@ -196,7 +211,7 @@ await step("Falta un dato: se pide solo, el bróker contesta y Ana confirma", as
 
 await step("El dato está con otras palabras: Ana lo ve en el documento", async () => {
   const id = await launch("Life con un dato escrito en otro sitio");
-  await item(id).click();
+  await openAsResponsible(id);
   await main.getByRole("heading", { name: "Datos que faltan" }).waitFor();
   await button("Ver en el documento").click();
   await shot("15-dato-en-otro-sitio");
@@ -205,6 +220,50 @@ await step("El dato está con otras palabras: Ana lo ve en el documento", async 
   await gone(main.getByRole("heading", { name: "Datos que faltan" }));
   await button("Aprobar").click();
   await gone(item(id));
+});
+
+await step("Equipo: Life no llega a quien no tiene límite, y un sénior lo reasigna", async () => {
+  await as("carlos.qa");
+  await module("Equipo");
+  await main.locator("tr", { hasText: "Carlos Ruiz" }).getByText("Sin autorización").waitFor();
+  await shot("18-equipo");
+  await module("Underwriter Workbench");
+  const id = await launch("Life fuera de la edad de contratación");
+  await main.getByRole("tab", { name: /^Equipo/ }).click();
+  await item(id).click();
+  await main.getByText(/Propuesta de rechazo/).first().waitFor();
+  await main.getByText("Carlos Ruiz no puede decidir aquí").waitFor();
+  if (await main.getByRole("button", { name: "Reasignar" }).count()) throw new Error("Carlos puede reasignar en Life");
+  await as("marta.senior");
+  await button("Reasignar").click();
+  const form = main.getByRole("form", { name: "Reasignar expediente" });
+  await form.getByLabel("Motivo").fill("Prueba del recorrido");
+  await shot("19-reasignar");
+  await form.getByRole("button", { name: "Guardar" }).click();
+  await toast("reasignado").waitFor();
+  await main.getByText("Reasignado a otra persona").waitFor();
+  await openAsResponsible(id);
+  await main.locator("textarea").last().fill("Edad fuera de contratación");
+  await button("Rechazar").click();
+  await gone(item(id));
+});
+
+await step("Gobierno IA quita y devuelve un límite", async () => {
+  await as("admin.arch");
+  await module("Equipo");
+  const form = main.getByRole("form", { name: "Cambiar un límite" });
+  const set = async (amount, reason) => {
+    await form.getByLabel("Persona").selectOption("ana.underwriter");
+    await form.getByLabel("Área").selectOption("LIFE");
+    await form.getByLabel("Límite").fill(amount);
+    await form.getByLabel("Motivo").fill(reason);
+    await form.getByRole("button", { name: "Guardar límite" }).click();
+  };
+  const ana = main.locator("tr", { hasText: "Ana García" });
+  await set("0", "Prueba del recorrido");
+  await ana.getByText("Sin autorización").waitFor();
+  await set("500.000", "Vuelta al límite anterior");
+  await gone(ana.getByText("Sin autorización"));
 });
 
 await step("Siniestro de bajo importe pagado sin intervención", async () => {
@@ -222,6 +281,17 @@ await step("Factura duplicada a SIU y póliza sin firmar rechazada", async () =>
   await button(`Abrir ${fraud}`).click();
   await main.getByText(/ya presentada|duplicada/i).first().waitFor();
   await shot("04-siniestro-siu");
+});
+
+await step("Siniestro por encima del límite: Laura no lo aprueba, Hugo sí", async () => {
+  const id = await launch("Siniestro a tramitador");
+  await button(`Abrir ${id}`).click();
+  await main.getByText(/Puedes aprobar hasta 5.000,00/).waitFor();
+  if (await button("Aprobar").isEnabled()) throw new Error("Laura puede aprobar por encima de su límite");
+  await shot("19-limite-siniestros");
+  await button("Hugo Rivas").click();
+  await button("Aprobar").click();
+  await row(id).getByText(/Pago en curso|Pagado/).waitFor();
 });
 
 await step("Pago a 4 ojos con dos firmantes de Finanzas", async () => {
@@ -286,6 +356,7 @@ await step("Kill Switch: Property pasa a cola humana al instante", async () => {
   await as("ana.underwriter");
   await as("carlos.qa");
   await module("Underwriter Workbench");
+  await main.getByRole("tab", { name: /^Equipo/ }).click();
   await item(id).getByText(/Kill Switch/).waitFor();
   await as("nuria.gov");
   await module("Gobierno IA");
@@ -370,7 +441,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 
 await step("Las pantallas caben en un móvil", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/underwriting", "/policies", "/readings", "/qa", "/operations", "/product", "/governance"]) {
+  for (const path of ["/underwriting", "/team", "/policies", "/readings", "/qa", "/operations", "/product", "/governance"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

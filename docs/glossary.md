@@ -16,6 +16,10 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Revisión de lectura | `core.reading_reviews` | Lo que una persona dice de una Lectura: correcta, o qué campos están mal. No aprueba el Expediente. |
 | Cita verificada | `backend/aip/llm/client.py` | Texto que aparece literalmente en la página indicada y, para cifras, fechas y NIF, contiene el valor propuesto. |
 | Cola humana | `Queue` en `backend/aip/contracts.py` | Expedientes en `PENDING_REVIEW` que esperan la decisión de una persona (suscripción, siniestros o finanzas). |
+| Autorización | `core.authority_limits`, `backend/aip/rules/authority.py` | Importe máximo que una persona puede aprobar en un área: Property, Life, siniestros, pagos o primas. Con 0 no puede hacer nada en ella. No es el rol. |
+| Responsable | `assigned_to` en `core.cases` | Persona a la que se ha asignado un Expediente de suscripción. Es la única que lo decide, corrige o pide datos. |
+| Carga | `effort` en `backend/aip/rules/authority.py` | Suma de lo que pesan los Expedientes pendientes de una persona, según su dificultad y su plazo. |
+| Responsable de las reglas | `responsible` en `core.agent_versions` y `core.product_versions` | Persona que responde de una versión de reglas o de tarifa: quien la promocionó. Aparece en lo que esa versión decide sin intervención. |
 | Petición al bróker | `backend/aip/rules/requests.py` | Mensaje con todos los datos que faltan en un Expediente y su referencia. Sale sola si no hay otra duda; si la hay, la envía una persona. |
 | Respuesta del bróker | `broker_reply` en `backend/aip/workflows/base.py` | Texto o PDF que llega con la referencia de un Expediente y se une a él. Propone datos; los confirma una persona. |
 | Esperando al bróker | Estado `WAITING_BROKER` | Expediente con una Petición al bróker sin contestar. Está fuera de la Cola humana hasta que llega la respuesta o vence el plazo. |

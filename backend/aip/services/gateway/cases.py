@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from ... import config, workflow_versions
-from ...contracts import DocumentRef, Identity, ReviewAck, ReviewRequest
+from ...contracts import Action, DocumentRef, Identity, ReassignRequest, ReviewAck, ReviewRequest
 from ...db import AuditEvent, Case, LlmCall, Notification, dump
 from ...documents.reader import InvalidDocument, render_page
 from ...llm.schemas import SPECS
@@ -17,7 +17,7 @@ from ...security.crypto import KeyDestroyed
 from ...security.identity import STAFF, Role, require
 from ...storage import load_document, load_sealed
 from ..common import Db
-from .deps import case_view, check_visible, http, visible_kinds, workflow_update
+from .deps import case_view, check_visible, http, require_case_authority, visible_kinds, workflow_update
 
 router = APIRouter(tags=["Expedientes"])
 staff = require(*STAFF)
@@ -124,8 +124,9 @@ async def page(
 
 @router.post("/cases/{case_id}/decision")
 async def decide(case_id: str, body: ReviewRequest, s: Db, ident: Identity = Depends(staff)) -> ReviewAck:
-    """El workflow valida rol, 4 ojos y justificación; aquí solo se transporta la petición."""
+    """El workflow valida turno, rol, autorización, 4 ojos y justificación con sus propios datos."""
     case = check_visible(await s.get(Case, case_id), ident)
+    await require_case_authority(s, ident, case, approving=body.action == Action.APPROVE)
     return await workflow_update(case, "submit_decision", body, ReviewAck)
 
 
@@ -136,8 +137,18 @@ class Corrections(BaseModel):
 @router.post("/cases/{case_id}/corrections", status_code=202)
 async def correct(case_id: str, body: Corrections, s: Db, ident: Identity = Depends(staff)) -> dict[str, str]:
     case = check_visible(await s.get(Case, case_id), ident)
+    await require_case_authority(s, ident, case)
     await workflow_update(case, "correct_fields", body.fields)
     return {"status": "recalculando"}
+
+
+@router.post("/cases/{case_id}/assignee")
+async def reassign(
+    case_id: str, body: ReassignRequest, s: Db, ident: Identity = Depends(require(Role.SENIOR_UNDERWRITER))
+) -> dict[str, str]:
+    case = check_visible(await s.get(Case, case_id), ident)
+    await require_case_authority(s, ident, case)
+    return {"assigned_to": await workflow_update(case, "reassign", body, str)}
 
 
 @router.get("/workflows/versions")

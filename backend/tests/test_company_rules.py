@@ -159,3 +159,38 @@ async def test_a_premium_follows_the_tolerance_of_the_company(harness):
     await reviewing(harness, case)
     assert harness.world.reasons() == ["Descuadre de -1,00 EUR respecto a la prima del PAS"]
     await case.terminate()
+
+
+# --- Coberturas que se añaden con un Suplemento -----------------------------------------------------------
+async def add_cover(h, pid: str, cover: str, pinned: bool, **terms):
+    mine = policy(pid)
+    mine["terms"] = mine["terms"] | terms
+    if pinned:
+        mine["rules_version"] = "v1"
+    h.world.policies[pid] = mine
+    data = scenario("endorsement_auto") | {
+        "poliza": pid, "tomador": mine["holder_name"], "nif": mine["holder_nif"],
+        "suma_asegurada": None, "cobertura": cover,
+    }  # fmt: skip
+    inp = case_input("ENDORSEMENT", "SUP", data)
+    return await h.start("EndorsementWorkflow", inp, inp.case_id)
+
+
+@live
+@pytest.mark.parametrize("pinned", [True, False], ids=["con-reglas", "anterior-a-las-reglas"])
+@pytest.mark.parametrize("pid", ["POL-2026-1002", "POL-2026-1005"], ids=["property", "life"])
+async def test_a_coverage_that_the_line_does_not_offer_needs_a_person(harness, pid, pinned):
+    handle = await add_cover(harness, pid, "Terremoto", pinned)
+    await reviewing(harness, handle)
+    assert "El ramo no tiene la cobertura Terremoto" in harness.world.reasons()
+    assert "endorsement" not in harness.world.pas
+
+
+@live
+@pytest.mark.parametrize("pinned", [True, False], ids=["con-reglas", "anterior-a-las-reglas"])
+async def test_a_coverage_of_the_line_is_added_however_it_is_written(harness, pinned):
+    """Una póliza conserva las coberturas que ya tenía, aunque el ramo no las ofrezca."""
+    held = ["Incendio", "Agua", "Terremoto"]
+    handle = await add_cover(harness, "POL-2026-1002", "robo", pinned, coberturas=held)
+    assert (await result(handle)).status == "PENDING_SIGNATURE"
+    assert harness.world.pas["endorsement"]["changes"]["coberturas"] == [*held, "Robo"]

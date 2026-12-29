@@ -447,7 +447,9 @@ class EndorsementWorkflow(CaseWorkflow):
                 self.missing = rules.missing_policy_facts(needed, facts)
             if self.tariff and as_line:
                 package = self.tariff.package
-                self.changes, unsupported = company.line_changes(lob, self.changes, package)
+                self.changes, unsupported = company.line_changes(
+                    lob, self.changes, package, terms if self.version >= 13 else None
+                )
                 skip = company.unmoved(package, lob) if self.version >= 12 else ()
                 enrichment = await ask_lookups(package, lob, facts, skip)
                 if "direccion" in self.changes:
@@ -468,6 +470,10 @@ class EndorsementWorkflow(CaseWorkflow):
                 if "direccion" in self.changes:
                     new_geo, new_building = await locate(self.changes["direccion"])
                     enrichment = {"before": enrichment, "geo": new_geo, "building": new_building}
+            if self.version >= 13 and not self.tariff and product:
+                self.changes, unsupported = rules.offered_coverages(
+                    self.changes, terms, product.terms.coverages
+                )
             rating = None
             self.delta = None
             if not self.missing:
@@ -510,7 +516,9 @@ class EndorsementWorkflow(CaseWorkflow):
             )
         if self.missing and self.decision.route != Route.AUTO_REJECT:
             self.to_human(f"Prima sin calcular: la póliza no guarda {', '.join(self.missing)}")
-        if self.decision.route != Route.AUTO_REJECT:
+        # Con la póliza sin vigencia no hay nada que añadir: basta con ese motivo.
+        idle = self.version >= 13 and self.policy is not None and not self.policy["in_force"]
+        if self.decision.route != Route.AUTO_REJECT and not idle:
             for reason in unsupported:
                 self.to_human(reason)
         key = rules.sum_key(self.policy["terms"]) if self.policy else ""

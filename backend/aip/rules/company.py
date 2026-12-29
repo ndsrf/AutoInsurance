@@ -19,6 +19,7 @@ from .form import fields
 from .underwriting import (
     activity_rate,
     critical_doubts,
+    offered_coverages,
     risk_values,
     sum_key,
     sure,
@@ -263,12 +264,20 @@ def unmoved(package: Package, lob: str) -> list[str]:
     return [u.consulta for u in uses if {f.name for f in LOOKUP_FACTS[u.consulta].values()} <= set(NEUTRAL)]
 
 
-def line_changes(lob: str, changes: dict[str, Any], package: Package) -> tuple[dict[str, Any], list[str]]:
-    """Cambian la suma, las coberturas y, si el Ramo la tiene, la dirección. De lo demás decide una persona."""
+def line_changes(
+    lob: str, changes: dict[str, Any], package: Package, terms: dict[str, Any] | None = None
+) -> tuple[dict[str, Any], list[str]]:
+    """Cambian la suma, las coberturas y, si el Ramo la tiene, la dirección. De lo demás decide una persona.
+
+    `terms`: la póliza, desde la versión 13. Antes, solo un Ramo con siniestros propios miraba sus coberturas.
+    """
     out, why, line = dict(changes), [], package.section(section_of(lob))
     if "direccion" in out and not any(f.id == "direccion" for f in line.campos):
         del out["direccion"]
         why.append("Pide cambiar la dirección, que la póliza de este ramo no guarda")
+    if terms is not None:
+        out, unknown = offered_coverages(out, terms, line.condiciones.coberturas)
+        return out, [*why, *unknown]
     if line.siniestros is None:
         return out, why  # sus coberturas son las comunes a varios ramos
     known = line.condiciones.coberturas

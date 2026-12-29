@@ -89,6 +89,21 @@ await page.goto(PORTAL);
 await as("ana.underwriter");
 let issued;
 
+// Un cuestionario que llama «Cifra de negocio» a la facturación, para probar cómo se lee.
+const cyberPdf = async () => {
+  const lines = [
+    "Cuestionario de ciberriesgo", "Tomador: Talleres Ficticios SL", "NIF/CIF: B12345674", "Suma asegurada: 300.000 EUR",
+    "Sector de actividad: Comercio", "Cifra de negocio: 1.200.000 EUR", "Facturación prevista: 1.500.000 EUR",
+    "Dominio web: ficticia.example", "Doble factor de autenticación: Sí", "Copias de seguridad: diarias",
+  ];
+  const sheet = await context.newPage();
+  await sheet.setContent(`<body style="font: 14px sans-serif">${lines.map((x) => `<p>${x}</p>`).join("")}</body>`);
+  const buffer = await sheet.pdf({ format: "A4" });
+  await sheet.close();
+  await page.bringToFront();
+  return { name: "cuestionario.pdf", mimeType: "application/pdf", buffer };
+};
+
 await step("Correo de un bróker: auto-aprobado, emitido y firmado", async () => {
   await mail("01_property_auto_aprobable.pdf", "Norte Brokers");
   issued = await caseId("Correo aceptado");
@@ -517,6 +532,34 @@ await step("Reglas: se cambian con formularios, se prueban y las aprueba otra pe
   await main.getByRole("tab", { name: "Reglas", exact: true }).click();
   await main.getByRole("tab", { name: "Property", exact: true }).click();
   await shot("29-reglas");
+});
+
+await step("Reglas: se explica cómo se lee un campo, se prueba con un PDF y se evalúa", async () => {
+  await as("carlos.qa");
+  await module("Reglas");
+  await main.getByRole("tab", { name: "Reglas", exact: true }).click();
+  await button("Cambiar las reglas").click();
+  const editor = main.getByRole("form", { name: "Editor de reglas" });
+  await editor.getByRole("tab", { name: "Ciber", exact: true }).click();
+  const field = editor.getByRole("listitem", { name: "Campo propio 2", exact: true });
+  await field.getByText("Cómo lee la IA el campo 2").click();
+  await field.getByLabel("También aparece como").fill("cifra de negocio");
+  await field.getByLabel("Cómo leerlo").fill("La del último ejercicio cerrado.");
+  const trial = editor.locator("section", { has: page.getByRole("heading", { name: "Probar lectura" }) }).last();
+  await trial.getByLabel("Solicitud para probar (PDF)").setInputFiles(await cyberPdf());
+  await trial.getByRole("button", { name: "Probar lectura" }).click();
+  await trial.locator("tr", { hasText: "Facturación anual" }).getByText("1.200.000,00").waitFor();
+  await trial.getByText("El lector simulado no tiene en cuenta: cómo leerlo en Facturación anual").waitFor();
+  await shot("36-probar-lectura");
+  await editor.getByLabel("Notas del cambio").fill("Cómo se lee la facturación");
+  await editor.getByRole("button", { name: "Guardar borrador" }).click();
+  // Por las notas y no por el aviso: puede quedar a la vista el del borrador del recorrido anterior.
+  await main.getByRole("tab", { name: "Versiones", exact: true }).click();
+  await main.locator("tr", { hasText: "Cómo se lee la facturación" }).first().getByRole("button", { name: /^Ver v\d+$/ }).click();
+  await button("Evaluar").click();
+  await main.getByText("Sin medir: cómo leerlo").waitFor();
+  await main.getByText("el lector simulado no lee las indicaciones de Facturación anual").first().waitFor();
+  await shot("37-indicaciones-evaluadas");
 });
 
 await step("Ciber: se aprueba solo con sus consultas, y el siniestro se paga sin la franquicia", async () => {

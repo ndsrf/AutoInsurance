@@ -162,7 +162,18 @@ Property, Life y Ciber están hechos así.
 | **Se evalúan antes de aplicarse**. Decisiones y primas, antes y después, y qué expedientes cambiarían. | **La IA puede leer un manual y proponer**. Cada propuesta lleva su cita, y elige una persona. |
 | ![Evaluación de unas reglas nuevas frente a las que rigen](docs/capturas/reglas-evaluacion.webp) | ![Dos reglas propuestas a partir de un manual, cada una con su cita](docs/capturas/reglas-manual.webp) |
 
+**Cada campo dice cómo se lee.** Con qué otros nombres aparece, qué cuenta y qué no. Se prueba con un PDF antes de guardar, y no se aprueba si
+el Golden Dataset se lee peor o si no ha podido probarlo.
+
+| **Se explica en el propio campo**. Solo afecta a ese ramo. | **Se prueba al momento**. Lo que se leía, lo que se lee ahora y de qué frase sale. |
+| --- | --- |
+| ![Indicaciones de lectura de la facturación anual en el editor de Ciber](docs/capturas/reglas-indicaciones.webp) | ![Probar lectura: la facturación, que antes no se encontraba, con su cita](docs/capturas/reglas-probar-lectura.webp) |
+
 ### La IA, bajo control
+
+**El prompt y el modelo de cada agente se cambian en el portal.** Cada cambio es un borrador que se evalúa y promociona otra persona.
+
+![Formulario de un borrador en Gobierno IA, con el modelo, los umbrales y el prompt](docs/capturas/gobierno-prompt.webp)
 
 **Inspección aleatoria.** Una persona revisa una muestra de lo que se decidió solo, y se vigila la tasa de desacuerdo.
 

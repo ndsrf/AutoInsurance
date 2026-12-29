@@ -40,6 +40,11 @@ class FieldSpec:
     prose: tuple[str, ...] = ()
     question: str = ""  # cómo se le pregunta al bróker; sin ella, por su etiqueta
     options: tuple[str, ...] = ()
+    # Indicaciones de lectura de la Compañía (ADR 017).
+    how: str = ""
+    also: tuple[str, ...] = ()  # otros nombres con los que aparece
+    unlike: tuple[str, ...] = ()  # datos parecidos que no son este
+    example: str = ""
 
 
 F = FieldSpec

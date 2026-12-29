@@ -53,6 +53,8 @@
 | Reglas en modo Shadow, o en solo una parte de los Expedientes | Una Versión de reglas se aplica a todos los que empiezan desde que rige. Antes, la evaluación dice cuáles de los recientes cambiarían, sin contar los Suplementos. |
 | Trasladar las tarifas cambiadas en el Registro de producto | Quien las cambió las vuelve a poner en Reglas. El arranque avisa de que las había. |
 | Golden Dataset de la Redacción de reglas | No lo tiene, así que no se puede promocionar una versión nueva de ese agente. Con el modelo simulado solo reconoce unas pocas frases. |
+| Indicaciones de lectura en cualquier dato | Las llevan los campos de un Ramo y su importe asegurado. El tomador, el NIF, la fecha de efecto y los datos de siniestros, Suplementos y primas los fija el producto ([ADR 017](adr/017-indicaciones-de-lectura.md)). |
+| Añadir desde el portal casos de lectura para un campo nuevo | Sus indicaciones no se pueden aprobar hasta que un caso lo traiga. Se añade a mano al Golden Dataset de lectura o, en Property y Life, guardando un Expediente. |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Cualquier otro Ramo se examina con los casos de su definición. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
 | Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life, Ciber y siniestros. Investigación y Clasificación tienen su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

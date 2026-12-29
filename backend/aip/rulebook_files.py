@@ -271,6 +271,7 @@ def dump(p: Package) -> dict[str, str]:
     for line in raw.get("ramos", []):
         folder = f"ramos/{line['id']}"
         card = {k: line[k] for k in ("nombre", "descripcion", "titulos", "palabras", "suma", "rechazo")}
+        card["suma"] = _given(card["suma"])
         card["consultas"] = {u["consulta"]: u["con"] for u in line["consultas"]}
         card["investigacion"] = _given(line["investigacion"] or {})
         card["calculados"] = [_given(d) for d in line["calculados"]]

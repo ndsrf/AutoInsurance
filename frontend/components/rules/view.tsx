@@ -10,6 +10,7 @@ import {
   conditionText,
   decimal,
   factsOf,
+  hintsText,
   premiumText,
   ruleText,
   termLabel,
@@ -71,7 +72,7 @@ export function SectionView({
                 "Actividad que se investiga si la tarifa no la reconoce",
                 line.investigacion ? [line.investigacion.actividad, line.investigacion.direccion].flatMap((n) => (n ? [named(n)] : [])).join(", con ") : "Ninguna",
               ],
-              ["Importe asegurado", line.suma.etiqueta],
+              ["Importe asegurado", [line.suma.etiqueta, ...hintsText(line.suma)].join(". ")],
               ["Un rechazo", REJECTION[line.rechazo].toLowerCase()],
               ["Reglas de sus siniestros", line.siniestros ? "Propias" : "Las comunes de la compañía"],
             ].map(([label, value]) => (
@@ -151,6 +152,11 @@ export function SectionView({
                     </p>
                   )}
                   {f.pregunta && <p className="text-muted">Pregunta al bróker: {f.pregunta}</p>}
+                  {hintsText(f).map((x) => (
+                    <p key={x} className="text-muted">
+                      {x}
+                    </p>
+                  ))}
                 </li>
               ))}
             </ul>

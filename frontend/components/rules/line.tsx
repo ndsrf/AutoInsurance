@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button, Panel } from "../ui";
+import { HintsEditor } from "./hints";
 import { INPUT, Labelled, ListInput } from "./inputs";
 import {
   REJECTION,
@@ -73,7 +74,7 @@ export function LineEditor({
               update((l) => {
                 const campo = e.target.value as SumName;
                 renameFact(l, l.suma.campo, campo);
-                l.suma = { campo, etiqueta: SUM[campo] };
+                l.suma = { ...l.suma, campo, etiqueta: SUM[campo] };
               })
             }
             className={INPUT}
@@ -107,6 +108,7 @@ export function LineEditor({
             <option value="propias">Propias de este ramo</option>
           </select>
         </Labelled>
+        <HintsEditor name="importe asegurado" value={line.suma} onChange={(change) => update((l) => void Object.assign(l.suma, change))} />
       </div>
       <fieldset className="space-y-3 border-t border-line p-4">
         <legend className="float-left mb-2 w-full text-sm font-semibold">Qué se consulta fuera</legend>

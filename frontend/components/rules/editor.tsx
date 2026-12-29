@@ -27,6 +27,7 @@ import {
 } from "./model";
 import { FieldsEditor } from "./own-fields";
 import { PriceEditor } from "./price";
+import { ReadingTrial } from "./reading";
 import { TermsEditor } from "./terms";
 
 /** Desde dónde se edita. Con `draft`, se guarda sobre ese borrador; sin él, se crea otro. */
@@ -188,6 +189,7 @@ export function Editor({
         {line && !isLineClaims(key) && (
           <>
             <FieldsEditor line={line} info={info} update={updateLine} />
+            <ReadingTrial content={content} section={key} />
             <DerivedEditor line={line} facts={facts} update={updateLine} />
           </>
         )}

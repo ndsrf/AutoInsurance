@@ -96,8 +96,20 @@ Tracer = Callable[[Attempt], Awaitable[None]]
 
 def _wanted(specs: Sequence[FieldSpec]) -> str:
     return "\n".join(
-        f"- {s.name}: {s.label} ({f'opción: {expected(s)}' if s.options else s.type})" for s in specs
+        f"- {s.name}: {s.label} ({f'opción: {expected(s)}' if s.options else s.type}){_hints(s)}"
+        for s in specs
     )
+
+
+def _hints(s: FieldSpec) -> str:
+    """Lo que la Compañía explica de un campo, debajo de su nombre. Vacío si no explica nada."""
+    told = {
+        "Cómo leerlo": s.how,
+        "También aparece como": ", ".join(s.also),
+        "No confundir con": ", ".join(s.unlike),
+        "Ejemplo": s.example,
+    }
+    return "".join(f"\n  {name}: {text}" for name, text in told.items() if text)
 
 
 def build_prompt(

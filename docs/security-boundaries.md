@@ -42,6 +42,9 @@ La Clasificación recibe las 4 primeras páginas de todo documento sin Formato c
 - Las Consultas de un ramo salen de una lista cerrada y son de lectura. Al analizar un dominio solo se envía ese dominio, tal como lo escribe el bróker: es un
   tercero y puede poner el de otra empresa. En la demo la fuente es ficticia; con una real habría que limitarla a análisis que no toquen los sistemas ajenos.
 - La descripción de un ramo llega al prompt de la Clasificación. La escribe un sénior o Gobierno IA y la aprueba otra persona; ocupa un renglón y 200 caracteres como mucho.
+- Las Indicaciones de lectura llegan al prompt de la Ingesta y de la Interpretación tal como se escriben, sin ocultar datos personales: los ejemplos tienen que ser inventados.
+  Ocupan un renglón, tienen un máximo de letras y las aprueba otra persona. No quitan la Cita verificada ni ninguna otra comprobación del código.
+- «Probar lectura» no guarda el PDF. Con un modelo real, su texto se le envía con la misma redacción que el de un envío, y el consumo queda anotado.
 - Los Expedientes de cualquier Ramo los ve suscripción. No hay permisos distintos por ramo: lo que se limita es quién puede aprobar.
 
 ## Casos guardados en el Golden Dataset

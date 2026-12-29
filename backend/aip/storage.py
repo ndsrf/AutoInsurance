@@ -11,7 +11,7 @@ from minio.commonconfig import COMPLIANCE
 from minio.retention import Retention
 
 from . import config
-from .contracts import DocType, DocumentRef
+from .contracts import DocType, DocumentRef, Sorting
 from .security.crypto import KeyProvider, KmsKeys, seal, unseal
 
 _keys: KeyProvider = KmsKeys()
@@ -31,7 +31,12 @@ def client() -> Minio:
 
 
 async def store_document(
-    case_id: str, filename: str, data: bytes, pages: int, type: DocType | None = None
+    case_id: str,
+    filename: str,
+    data: bytes,
+    pages: int,
+    type: DocType | None = None,
+    sorting: Sorting | None = None,
 ) -> DocumentRef:
     digest = hashlib.sha256(data).hexdigest()
     blob = seal(await _keys.get(case_id, create=True), case_id, data)
@@ -43,6 +48,7 @@ async def store_document(
         filename=filename,
         pages=pages,
         type=type,
+        sorting=sorting,
     )
 
 

@@ -10,6 +10,8 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - Un correo sin PDF pasa los mismos controles de remitente y nunca sigue solo. Su texto se guarda como documento cifrado.
 - La Interpretación solo recibe fragmentos que el código ha encontrado en la página. Una instrucción escondida fuera de ellos
   no le llega, pero sí a la Ingesta, que ve el documento entero ya redactado.
+- La Clasificación solo propone un tipo de una lista cerrada. Un documento que intenta dar instrucciones, o cuyo título es médico, no se libra de una persona por
+  lo que ella diga. Si puede ser médico, solo lo ve suscripción.
 - En una página cubierta por una imagen se lee lo que se ve, con OCR, y no la capa de texto que traiga. El OCR es local y va antes de la redacción de datos personales. No se detecta texto oculto, por ejemplo blanco sobre blanco, en páginas sin escanear.
 - La salida del modelo se valida: esquema JSON, conversión de tipos y Cita verificada. Lo que no se verifica queda con confianza 0.
 - Una respuesta del bróker solo se une a un Expediente abierto de ese mismo bróker; con la referencia de otro se contesta como si no existiera. Pasa los mismos controles que un envío nuevo, no sustituye un dato fiable sin que alguien elija y nunca termina en una decisión automática.
@@ -20,7 +22,9 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 
 ## Redacción de datos personales
 
-`backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. También oculta los nombres y domicilios que el documento identifica con un rótulo («Tomador:», «Dirección del riesgo:»), en todos los sitios donde se repitan. Un nombre sin rótulo, la edad y los antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`.
+`backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. También oculta los nombres y domicilios que el documento identifica con un rótulo («Tomador:», «Dirección del riesgo:»), en todos los sitios donde se repitan. Un nombre sin rótulo, la edad y los antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`. Los rótulos son en español: en un documento en otro idioma el nombre puede no ocultarse.
+
+La Clasificación recibe las 4 primeras páginas de todo documento sin Formato conocido, con la misma redacción. Lo hace al entrar, también si después no se abre ningún Expediente.
 
 ## Lo que puede consultar un agente
 
@@ -47,7 +51,7 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - Los tokens de servicio (`KMS_TOKEN`, `PAS_API_KEY`, `BANK_API_KEY`, `INGEST_TOKEN`) y las contraseñas están escritos en `docker-compose.yml`. Son solo de desarrollo.
 - Solo `worker-finance` recibe la clave del banco y solo `worker-pas` la de escritura del PAS (además de los propios mocks que las verifican).
 - `KMS_TOKEN` lo comparten los workers y el gateway, y permite pedir el material de cualquier clave.
-- Las claves de Anthropic y OpenAI llegan por variables de entorno a `worker-llm` y al gateway (para evaluar borradores).
+- Las claves de Anthropic y OpenAI llegan por variables de entorno a `worker-llm` y al gateway (para clasificar lo que llega, probar un PDF y evaluar borradores).
 
 ## Identidad y 4 ojos
 
@@ -80,7 +84,7 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
   un usuario que no puede quitar esos disparadores. Quien tenga el usuario dueño sí puede: lo delataría la cadena
   o los tramos ya copiados a WORM.
 - La traza de cada llamada al modelo se cifra con la clave del Expediente, así que el Crypto-shredding también la
-  borra. Solo la leen Gobierno IA y el superusuario. Las trazas OpenTelemetry no llevan texto de documentos.
+  borra. Solo la leen Gobierno IA y el superusuario. Una clasificación cuyo Envío no abre ningún Expediente no deja traza, solo su consumo. Las trazas OpenTelemetry no llevan texto de documentos.
 - El Codec Server solo descifra datos del namespace que se le pide. El usuario sigue necesitando el rol de acceso, y Gobierno IA no lo tiene.
 
 ## Atajos de demo que no deben llegar a producción

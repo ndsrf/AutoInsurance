@@ -16,6 +16,7 @@ from ...alerting import CHAIN_CHECK
 from ...contracts import AgentConfig, Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
 from ...evals import reading
+from ...evals.classification import run_classification
 from ...evals.research import run_research
 from ...evals.runner import cases_for, run_evals
 from ...llm.client import ProviderError
@@ -82,7 +83,9 @@ async def set_switch(
 
 
 def step_of(agent_id: str) -> str | None:
-    """Qué hace con la IA: localizar los datos de un documento, interpretarlos, investigar o nada."""
+    """Qué hace con la IA: clasificar un documento, localizar sus datos, interpretarlos, investigar o nada."""
+    if agent_id == registry.CLASSIFICATION:
+        return "classification"
     if agent_id == registry.INGESTION:
         return "ingestion"
     if agent_id == registry.RESEARCH:
@@ -238,10 +241,16 @@ def _with_draft(active: dict[str, AgentConfig], draft: AgentConfig) -> dict[str,
     return {a: draft.model_copy(update={"ingestion": c.ingestion}) for a, c in active.items()}
 
 
-async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]], package: Package) -> dict[str, Any]:
+async def _evaluate(
+    draft: AgentConfig, saved: list[dict[str, Any]], package: Package | None
+) -> dict[str, Any]:
     """Primero, si decide bien; después, si lee al menos tan bien como la versión activa."""
     if draft.agent_id == registry.RESEARCH:
         return await run_research(draft)
+    if draft.agent_id == registry.CLASSIFICATION:
+        current = await load_agent_config(draft.agent_id)
+        report = await run_classification(draft, current, saved)
+        return report | {"evaluated_with": {current.agent_id: current.version}}
     active = await _active_readers(draft.agent_id)
     candidate = _with_draft(active, draft) or {draft.agent_id: draft}
     report = await run_evals(
@@ -267,8 +276,13 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
     """Puerta de calidad: los dos Golden Datasets con los umbrales, el prompt y el modelo del borrador."""
     row = await _version(s, agent_id, version)
     try:
-        package = rulebook_store.package_of(await rulebook_store.active(s))
+        package, rules = None, None
+        if agent_id in (registry.INGESTION, *registry.READERS):
+            rules = await rulebook_store.active(s)
+            package = rulebook_store.package_of(rules)
         report = await _evaluate(config_of(row), await saved_cases(s, agent_id), package)
+        if rules:
+            report["evaluated_with"]["las reglas"] = rules.version
     except ProviderError as e:
         raise HTTPException(503, f"No se ha podido evaluar: {e}") from e
     row.evaluation = report
@@ -279,9 +293,15 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
     return _version_view(row)
 
 
-async def _stale_blocker(agent_id: str, report: dict[str, Any]) -> str | None:
+async def _stale_blocker(s: AsyncSession, agent_id: str, report: dict[str, Any]) -> str | None:
     """La evaluación solo vale para las versiones con las que se hizo: el otro paso pudo cambiar."""
-    now, then = _versions(await _active_readers(agent_id)), report.get("evaluated_with") or {}
+    if agent_id == registry.CLASSIFICATION:
+        now = {agent_id: (await load_agent_config(agent_id)).version}
+    else:
+        now = _versions(await _active_readers(agent_id))
+        if now:
+            now["las reglas"] = (await rulebook_store.active(s)).version
+    then = report.get("evaluated_with") or {}
     if changed := sorted(a for a, v in now.items() if then.get(a) != v):
         return f"Ha cambiado la versión activa de {', '.join(changed)} después de evaluar: evalúala de nuevo"
     return None
@@ -297,7 +317,7 @@ async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, w
         raise HTTPException(409, "Bloqueado: la versión no ha superado el Golden Dataset")
     if blocker := await new_cases_blocker(s, agent_id, row.evaluation):
         raise HTTPException(409, blocker)
-    if blocker := await _stale_blocker(agent_id, row.evaluation):
+    if blocker := await _stale_blocker(s, agent_id, row.evaluation):
         raise HTTPException(409, blocker)
     if status == "active":
         if row.created_by == who.sub:
@@ -436,6 +456,8 @@ async def shred(ref: str, request: Request, s: Db, ident: Identity = Depends(adm
     for c in cases:
         c.title = "[Cliente borrado]"
         c.data = {"shredded": True}
+        if c.document:
+            c.document = {k: v for k, v in c.document.items() if k != "sorting"}
     customer.display_name = "[Cliente borrado]"
     customer.shredded_at, customer.shredded_by = datetime.now(UTC), ident.sub
     await _audit(s, ident, "CRYPTO_SHREDDING", {"customer": ref, "keys": result["destroyed"]})

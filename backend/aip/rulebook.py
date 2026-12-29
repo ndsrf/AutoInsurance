@@ -1,4 +1,4 @@
-"""Paquete de reglas de una Compañía: qué puede contener y cuándo es válido (ADR 013).
+"""Paquete de reglas de una Compañía: qué puede contener y cuándo es válido (ADR 014).
 
 El paquete son datos. Aquí está su forma, no su contenido: ningún criterio, tarifa o límite de una
 Compañía se escribe en este repositorio fuera de `companias/`. Los nombres de los campos son los de los

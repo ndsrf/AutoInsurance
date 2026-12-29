@@ -292,6 +292,23 @@ def invoice(d: dict[str, Any]) -> bytes:
     )
 
 
+def english_form(d: dict[str, Any]) -> bytes:
+    """Un cuestionario médico cuyo título no conoce el código: solo lo reconoce la IA."""
+    return _pdf(
+        "Health questionnaire",
+        d,
+        "Fictional International Broker",
+        [
+            [
+                ("kv", ("Applicant", d["tomador"])),
+                ("kv", ("ID number", d["nif"])),
+                ("p", "Have you ever been treated for high blood pressure? No."),
+                ("p", "Are you waiting for the result of any medical test? No."),
+            ]
+        ],
+    )
+
+
 def conditions(d: dict[str, Any]) -> bytes:
     text = (
         "Este documento describe las coberturas, las exclusiones y los plazos de comunicación del contrato."
@@ -315,6 +332,7 @@ def logo(d: dict[str, Any] | None = None) -> bytes:
 EXTRAS: dict[str, tuple[str, Callable[[dict[str, Any]], bytes]]] = {
     "medical_form": ("cuestionario_medico.pdf", medical_form),
     "invoice": ("factura.pdf", invoice),
+    "english_form": ("health_questionnaire.pdf", english_form),
     "conditions": ("condiciones_generales.pdf", conditions),
     "logo": ("logo.png", logo),
 }

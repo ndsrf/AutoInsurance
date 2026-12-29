@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CHANNEL, DOCUMENT, FORMAT, KIND, ROUTE, STEP, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
+import { CHANNEL, DOCUMENT, FORMAT, KIND, RIGHT_TYPE, ROUTE, STEP, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
-import type { CaseDetail, Enclosure, Evidence, FieldSpec, StepUse, User } from "@/lib/types";
+import type { CaseDetail, Enclosure, Evidence, FieldSpec, Sorting, StepUse, User } from "@/lib/types";
 import { useSharedQueue } from "./team";
 import { Badge, Button, Panel, StatusBadge } from "./ui";
 
@@ -111,6 +111,26 @@ function Enclosures({ c, source, onFocus }: { c: CaseDetail; source: number; onF
   );
 }
 
+const SORTED_BY = { CODE: "Clasificado por el código", AI: "Clasificado por la IA", RESERVE: "Clasificado por sus palabras, sin IA" };
+
+/** Quién dijo qué es un documento y, si se duda, por qué. */
+export function SortedBy({ s }: { s: Sorting }) {
+  const seemed = s.proposed_kind ? RIGHT_TYPE[s.proposed_kind] : s.proposed && DOCUMENT[s.proposed];
+  return (
+    <p className="text-xs text-muted">
+      {SORTED_BY[s.by]}
+      {s.step && ` (versión ${s.step.version}${s.confidence === null ? "" : `, confianza ${pct(s.confidence)}`})`}
+      {s.why && `: ${s.why.replace(/\.$/, "")}`}.
+      {s.doubt && (
+        <span className="text-warn">
+          {" "}
+          {s.doubt}.{seemed && s.proposed !== "OTHER" && ` Parecía: ${seemed}.`}
+        </span>
+      )}
+    </p>
+  );
+}
+
 /** Página del PDF con la cita del agente resaltada. */
 export function DocumentViewer({ c, focus, onFocus }: { c: CaseDetail; focus: Focus; onFocus: (f: Focus) => void }) {
   const { user } = useSession();
@@ -183,6 +203,11 @@ export function DocumentViewer({ c, focus, onFocus }: { c: CaseDetail; focus: Fo
         <img src={src} alt={`Página ${focus.page} de ${shown.filename}`} className="w-full" onError={() => setFailed(true)} />
       )}
       <Enclosures c={c} source={source} onFocus={onFocus} />
+      {shown.sorting && (
+        <div className="border-t border-line px-4 py-2">
+          <SortedBy s={shown.sorting} />
+        </div>
+      )}
       <p className="border-t border-line px-4 py-2 text-xs break-all text-muted">
         SHA-256 verificado: {shown.sha256}
       </p>

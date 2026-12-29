@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada.
+Aceptada. El tipo de cada documento lo propone ahora la IA ([ADR 013](013-clasificacion-con-ia.md)). El reparto sigue siendo del código.
 
 ## Contexto
 

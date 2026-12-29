@@ -1,4 +1,4 @@
-"""Versiones del paquete de reglas guardadas en PostgreSQL y cuál rige en cada momento (ADR 013).
+"""Versiones del paquete de reglas guardadas en PostgreSQL y cuál rige en cada momento (ADR 014).
 
 Una versión publicada no se edita ni se borra: lo impide un disparador de la base de datos. El estado no se
 guarda, se deduce de las fechas, así que una activación programada no depende de ningún proceso que despierte.

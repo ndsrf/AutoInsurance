@@ -2,18 +2,23 @@
 
 import { useState } from "react";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Table, Tabs } from "@/components/ui";
-import { EVENT, LOOKUP, RESEARCH_END, ROUTE, STEP, num, pct, show, when } from "@/lib/format";
+import { EVENT, LOOKUP, RESEARCH_END, RIGHT_TYPE, ROUTE, STEP, num, pct, show, when } from "@/lib/format";
 import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
 
 interface Evaluation {
   /** En la Investigación, `field_accuracy` son las Consultas necesarias que se hicieron. */
-  kind?: "research";
+  kind?: "research" | "classification";
   cases: number;
   field_accuracy: number;
   route_accuracy: number;
   unsafe_approvals: string[];
   passed: boolean;
   note?: string;
+  /** Solo en la Clasificación: aciertos por tipo, los de la versión activa y los tipos que empeoran. */
+  types?: Record<string, { cases: number; right: number }>;
+  active?: Record<string, number>;
+  worse?: string[];
+  medical_missed?: string[];
   /** Solo en los agentes que leen: acierto por formato frente a la versión activa. */
   reading?: {
     cases: number;
@@ -60,7 +65,7 @@ interface Version {
 interface Agent {
   shadow: { compared: number; differ: number } | null;
   agent_id: string;
-  step: "ingestion" | "interpretation" | "research" | null;
+  step: "classification" | "ingestion" | "interpretation" | "research" | null;
   label: string;
   kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
   versions: Version[];
@@ -101,7 +106,7 @@ interface WormObject {
 }
 
 const THRESHOLD: Record<string, string> = {
-  min_confidence: "Confianza mínima de extracción (0 a 1)",
+  min_confidence: "Confianza mínima (0 a 1)",
   max_sum_auto: "Suma máxima automática (EUR)",
   max_premium_auto: "Prima máxima automática (EUR)",
   max_losses: "Máximo de siniestros previos",
@@ -111,7 +116,7 @@ const THRESHOLD: Record<string, string> = {
   broker_wait_seconds: "Espera al bróker (segundos)",
   token_budget: "Presupuesto de tokens",
   max_lookups: "Máximo de Consultas",
-  max_seconds: "Tiempo máximo de la Investigación (segundos)",
+  max_seconds: "Tiempo máximo (segundos)",
   max_age: "Edad máxima (años)",
   max_increase: "Incremento máximo (proporción)",
   max_auto_amount: "Importe máximo automático de siniestro (EUR)",
@@ -133,11 +138,17 @@ const lookupName = (text: string) => {
   const [tool, argument] = text.split(" ");
   return [LOOKUP[tool] ?? tool, argument].filter(Boolean).join(" ");
 };
+const result = (name: string) => ROUTE[name] ?? RIGHT_TYPE[name] ?? name;
 const longDate = (iso: string | null) =>
   iso ? new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "–";
 const field = "mt-1 w-full rounded-md border border-line bg-surface px-2 py-1.5";
 
 const STEPS = [
+  {
+    step: "classification",
+    title: "Clasificación",
+    text: "Dice qué es cada documento que llega sin un formato conocido. Si duda, lo mira una persona.",
+  },
   {
     step: "ingestion",
     title: "Paso 1: Ingesta",
@@ -354,10 +365,14 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
                 ) : (
                   <>
                     <Badge tone={e.passed ? "ok" : "bad"}>{e.passed ? "Superada" : "No superada"}</Badge>
-                    <span className="mt-1 block text-xs text-muted">
-                      {e.kind === "research" ? "Consultas necesarias" : "Campos"} {pct(e.field_accuracy, 1)}, decisiones{" "}
-                      {pct(e.route_accuracy, 1)}, aprobaciones indebidas {e.unsafe_approvals.length}
-                    </span>
+                    {e.types ? (
+                      <TypesReport e={e} types={e.types} />
+                    ) : (
+                      <span className="mt-1 block text-xs text-muted">
+                        {e.kind === "research" ? "Consultas necesarias" : "Campos"} {pct(e.field_accuracy, 1)}, decisiones{" "}
+                        {pct(e.route_accuracy, 1)}, aprobaciones indebidas {e.unsafe_approvals.length}
+                      </span>
+                    )}
                     {e.reading && <ReadingReport r={e.reading} />}
                     {e.note && <span className="mt-1 block text-xs text-bad">{e.note}. No se puede promocionar.</span>}
                     {!e.passed && (
@@ -369,7 +384,7 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
                               <span className="font-semibold">{r.title}</span>
                               {r.expected !== r.got && (
                                 <span className="block">
-                                Se esperaba {ROUTE[r.expected] ?? r.expected}, se obtuvo {ROUTE[r.got] ?? r.got}
+                                Se esperaba {result(r.expected)}, se obtuvo {result(r.got)}
                               </span>
                               )}
                               {Object.keys(r.wrong_fields).length > 0 && (
@@ -409,6 +424,41 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
           );
         })}
       </Table>
+    </div>
+  );
+}
+
+/** Acierto por tipo. En rojo, los que bloquean: peor que la versión activa o un documento médico fallado. */
+function TypesReport({ e, types }: { e: Evaluation; types: NonNullable<Evaluation["types"]> }) {
+  const worse = e.worse ?? [];
+  const missed = e.medical_missed ?? [];
+  return (
+    <div className="mt-1 text-xs text-muted">
+      <p className="font-medium">
+        Tipos: {pct(e.field_accuracy, 1)} en {num(e.cases)} documentos
+      </p>
+      <ul className="mt-1">
+        {Object.entries(types).map(([name, g]) => (
+          <li
+            key={name}
+            className={worse.includes(name) || (name === "MEDICAL" && missed.length) ? "font-semibold text-bad" : ""}
+          >
+            {result(name)}: {num(g.right)} de {num(g.cases)}
+            {e.active?.[name] !== undefined && ` (la activa, ${num(e.active[name])})`}
+          </li>
+        ))}
+      </ul>
+      {worse.length + missed.length > 0 && (
+        <p className="mt-1 font-medium text-bad">
+          {[
+            worse.length > 0 && "Acierta menos que la versión activa en algún tipo",
+            missed.length > 0 && "Falla un documento médico",
+          ]
+            .filter(Boolean)
+            .join(". ")}
+          . No se puede promocionar.
+        </p>
+      )}
     </div>
   );
 }

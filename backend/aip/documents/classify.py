@@ -1,9 +1,15 @@
-"""Tipo de documento a partir de su texto."""
+"""Tipo de documento a partir de su texto, sin IA.
+
+Con seguridad solo dice lo que es un Formato conocido. Las palabras son la reserva de la Clasificación.
+"""
 
 import re
+from collections.abc import Mapping, Sequence
 
 from ..contracts import DocType, Kind
-from ..llm.schemas import SPECS
+from ..llm.schemas import SPECS, FieldSpec
+from .formats import match
+from .reader import Page
 
 # Primero, cómo se titula. El orden importa: un suplemento o un justificante también mencionan la póliza.
 TITLES = [
@@ -66,10 +72,24 @@ IDENTITY = {
 }
 
 
+def known_kind(pages: list[Page], forms: Mapping[str, Sequence[FieldSpec]] = SPECS) -> Kind | None:
+    """El trámite, si es un Formato conocido que encaja entero. Con OCR nunca lo es.
+
+    `forms`: los campos de la Compañía. Sus casillas propias no hacen desconocido al formulario."""
+    if any(p.ocr for p in pages):
+        return None
+    texts = [p.text for p in pages]
+    return next((Kind(kind) for kind, specs in forms.items() if match(kind, texts, specs).exact), None)
+
+
+def nothing_to_read(pages: list[str]) -> bool:
+    return len("".join("".join(pages).split())) < MIN_TEXT
+
+
 def classify_document(pages: list[str], unread: bool = False) -> tuple[DocType, Kind | None]:
     """Qué es cada documento de un envío y, si es una solicitud, de qué trámite."""
     text = " ".join(pages)
-    if len("".join(text.split())) < MIN_TEXT:
+    if nothing_to_read(pages):
         return (DocType.OTHER if unread else DocType.NO_DATA), None
     lines = [" ".join(line.split()).lower() for line in text.splitlines() if line.strip()]
     for line in lines[:TITLE_LINES]:

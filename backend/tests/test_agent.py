@@ -7,10 +7,11 @@ import pytest
 from aip import config
 from aip.documents.generator import GENERATORS
 from aip.documents.reader import InvalidDocument, inspect, pages_text, render_page
-from aip.evals.runner import agent_config, run_evals
+from aip.evals.runner import agent_config, company_package, run_evals
 from aip.llm import client
 from aip.llm.redaction import Redactor
 from aip.llm.schemas import normalize
+from aip.rulebook_files import check
 from aip.samples import SCENARIOS
 
 CFG = agent_config("property-uw-agent", {})
@@ -162,8 +163,11 @@ def test_quote_is_highlighted():
 async def test_golden_dataset_passes_and_blocks_unsafe_thresholds():
     good = await run_evals()
     assert good["passed"] and good["cases"] == 15
-    t = {**CFG.thresholds, "min_confidence": 0.5, "max_sum_auto": 9e6, "max_premium_auto": 9e6}
-    bad = await run_evals({"property-uw-agent": (t, CFG.prompt_template)})
+    t = {**CFG.thresholds, "min_confidence": 0.5}
+    raw = company_package("compania-a").model_dump(mode="json")
+    raw["property"]["condiciones"] |= {"automatico_hasta": 9e6}
+    raw["property"]["criterios"] = [r for r in raw["property"]["criterios"] if r["id"] != "prima-alta"]
+    bad = await run_evals({"property-uw-agent": (t, CFG.prompt_template)}, package=check(raw))
     assert not bad["passed"] and bad["unsafe_approvals"] == ["G02", "G11"]
 
 

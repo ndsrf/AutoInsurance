@@ -233,4 +233,5 @@ EXTRA_FILES = {
     "20b_factura.pdf": ("20_claim_con_factura.pdf", "invoice"),
     "90_condiciones_generales.pdf": ("19_life_con_cuestionario.pdf", "conditions"),
     "91_logo.png": ("20_claim_con_factura.pdf", "logo"),
+    "92_health_questionnaire.pdf": ("04_life_auto_aprobable.pdf", "english_form"),
 }

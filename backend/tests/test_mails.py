@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
-from test_model_support import Database
+from test_model_support import Database, with_classifier
 
 from aip.contracts import DocumentRef, Identity, Kind
 from aip.db import AuditEvent, Broker, Case, Mail
@@ -69,9 +69,10 @@ def world(monkeypatch):
             raise HTTPException(409, w.refuse)
         w.joined.append((case.id, reply, id))
 
-    async def store_document(case_id, filename, data, pages, type=None):
-        sealed[f"{case_id}/{filename}"] = data
-        return DocumentRef(uri=f"{case_id}/{filename}", sha256="0", filename=filename, pages=pages, type=type)
+    async def store_document(case_id, filename, data, pages, type=None, sorting=None):
+        uri = f"{case_id}/{filename}"
+        sealed[uri] = data
+        return DocumentRef(uri=uri, sha256="0", filename=filename, pages=pages, type=type, sorting=sorting)
 
     async def store_record(key, folder, record):
         sealed[key] = json.dumps(record).encode()
@@ -88,6 +89,7 @@ def world(monkeypatch):
 
     for module in (ingest, placement, mails):
         monkeypatch.setattr(module, "Session", db.session)
+    with_classifier(db, monkeypatch)
     monkeypatch.setattr(ingest, "_start", start)
     monkeypatch.setattr(ingest, "idempotent", once)
     monkeypatch.setattr(ingest, "workflow_update", update)

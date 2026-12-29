@@ -176,8 +176,9 @@ def readings() -> None:
     check("Otro formato: leído con IA y a una persona", "no estándar" in reasons(c), reasons(c))
     used = [s["agent_id"] for s in c["data"]["extraction"]["steps"]]
     check(
-        "...en dos pasos, cada uno con su versión anotada",
-        len(c["llm_calls"]) == 2 and used == ["ingestion-agent", "claims-agent"],
+        "...clasificado y leído en dos pasos, cada uno con su versión anotada",
+        [x["agent_id"] for x in c["llm_calls"]] == ["classification-agent", *used]
+        and used == ["ingestion-agent", "claims-agent"],
         used,
     )
     path = f"/readings/{c['id']}/review"
@@ -258,6 +259,32 @@ def envelopes() -> None:
     page = api(who, "GET", f"/cases/{c['id']}/pages/1.png", params={"source": 1, "quote": imc["quote"]})
     check("...con su página", page.content[:4] == b"\x89PNG", page.status_code)
     ok(decide(who, c["id"], "REJECT", justification="Prueba de varios documentos"))
+
+    def with_form() -> tuple[dict[str, Any], dict[str, Any]]:
+        files = [sample("04_life_auto_aprobable.pdf"), sample("92_health_questionnaire.pdf")]
+        sent = ok(send_email("produccion@nortebrokers.example", uuid.uuid4().hex, files))
+        c = wait(opened(sent), "PENDING_REVIEW")
+        return c, c["data"]["replies"][0]["document"]
+
+    c, form = with_form()
+    how = form["sorting"]
+    check(
+        "Un cuestionario médico en inglés lo reconoce la IA",
+        form["type"] == "MEDICAL" and how["by"] == "AI" and how["step"]["version"] == "v1",
+        form,
+    )
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de la Clasificación"))
+    try:
+        switch("classification-agent", True)
+        c, form = with_form()
+    finally:
+        switch("classification-agent", False)
+    check(
+        "Clasificación en pausa: se usan las palabras y lo mira una persona",
+        form["type"] == "OTHER" and form["sorting"]["by"] == "RESERVE",
+        form,
+    )
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de la Clasificación"))
 
     names = (
         "19_life_con_cuestionario.pdf",

@@ -1,4 +1,4 @@
-"""La Redacción de reglas: el modelo propone y este módulo comprueba cada propuesta (ADR 013).
+"""La Redacción de reglas: el modelo propone y este módulo comprueba cada propuesta (ADR 014).
 
 Una propuesta sin cita literal se descarta. Una que no encaja en el paquete se enseña con el motivo, y una cifra
 que no está en la cita se avisa. Nada de lo que sale de aquí decide: acaba en un borrador.

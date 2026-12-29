@@ -9,6 +9,8 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Expediente | `core.cases`, `backend/aip/db.py` | Unidad de trabajo de la plataforma: una solicitud, Suplemento, siniestro, pago o cobro, con su identificador y su workflow. |
 | Motor de reglas | `backend/aip/rules/` | Funciones deterministas que calculan primas y coberturas y deciden la ruta de un Expediente. |
 | Agente de extracción | `backend/aip/activities/llm.py` | Componente que propone los datos de un documento con su cita. No decide ni tiene credenciales del PAS o del banco. |
+| Clasificación | `classification-agent`, `backend/aip/llm/classify.py` | Agente que propone, de una lista cerrada, qué es un documento que no lleva un Formato conocido. Si duda, lo mira una persona. |
+| Reserva de la Clasificación | `fall_back` en `backend/aip/rules/sorting.py` | Las palabras del documento, que dicen su tipo cuando la IA no responde. Con ella nada sigue sin una persona. |
 | Ingesta | `ingestion-agent`, `INGEST` en `backend/aip/llm/client.py` | Primer paso del Agente de extracción: localiza el fragmento literal donde está cada dato. Es la misma para todos los ramos. |
 | Interpretación | Agente de cada ramo, `INTERPRET` en `backend/aip/llm/client.py` | Segundo paso del Agente de extracción: dice qué vale cada dato a partir de los fragmentos de la Ingesta. |
 | Investigación | `research-agent`, `backend/aip/workflows/research.py` | Bucle en el que un agente elige Consultas cuando la tarifa de Property no reconoce la actividad. No clasifica ni pone precio: lo hace el Motor de reglas. |
@@ -25,7 +27,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Petición al bróker | `backend/aip/rules/requests.py` | Mensaje con todos los datos que faltan en un Expediente y su referencia. Sale sola si no hay otra duda; si la hay, la envía una persona. |
 | Respuesta del bróker | `broker_reply` en `backend/aip/workflows/base.py` | Texto, o uno o varios documentos, que se unen a un Expediente por su referencia, por las pistas que trae o a mano. Propone datos; los confirma una persona. |
 | Envío | `backend/aip/rules/envelope.py` | Todo lo que un bróker manda junto: los adjuntos de un correo, los ficheros de una llamada a la API o una carpeta en SFTP. |
-| Tipo de documento | `DocType` en `backend/aip/contracts.py` | Qué es cada documento de un Envío: solicitud, documento médico, informe, factura, Sin datos o sin reconocer. |
+| Tipo de documento | `DocType` en `backend/aip/contracts.py` | Qué es cada documento de un Envío: solicitud, documento médico, informe, factura, Sin datos o sin reconocer. Lo dice el código si es un Formato conocido, y si no lo propone la Clasificación. |
 | Sin datos | `NO_DATA` en `backend/aip/contracts.py` | Documento que se guarda y no se lee, como un logotipo o unas condiciones generales. |
 | Correo sin asignar | `core.mails`, `backend/aip/services/gateway/mails.py` | Envío de un bróker que no se ha podido unir con seguridad a un Expediente, o que trae varias solicitudes. Una persona lo une, lo reparte, abre uno nuevo o lo descarta. |
 | Referencia del bróker | `broker_reference` en `core.cases` | La que usa el bróker para su operación. Es una pista entre sus Expedientes; no sustituye a la nuestra. |
@@ -43,7 +45,8 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Golden Dataset | `backend/aip/evals/golden_dataset.json` | Quince casos con resultado esperado que una versión de agente debe superar, más los Casos guardados. |
 | Golden Dataset de lectura | `backend/aip/evals/reading_dataset/` | Documentos y correos con los datos que hay que sacar de cada uno. Una versión que los lea peor que la activa no se promociona. |
 | Golden Dataset de Investigación | `backend/aip/evals/research_dataset.json` | Once actividades raras, con lo que contesta cada fuente y las Consultas que hay que hacer. Una versión de la Investigación debe superarlo para promocionarse. |
-| Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto. Se suma al Golden Dataset. |
+| Golden Dataset de Clasificación | `backend/aip/evals/classification_dataset.json` | Treinta y nueve documentos ficticios con su tipo. Una versión que acierte menos que la activa en un tipo, o que falle un documento médico, no se promociona. |
+| Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto: la decisión y los datos, o el tipo de un documento. Se suma al Golden Dataset de ese agente. |
 | Superusuario | `super.lectura`, rol `superuser` | Usuario que consulta todo y gestiona los usuarios. No puede aprobar ni cambiar nada más. Maneja el simulador. |
 | Perfil | `PROFILES` en `backend/aip/security/access.py` | Lo que se elige al dar de alta a una persona: suscripción, suscripción sénior, siniestros, Finanzas, Gobierno IA o Superusuario. Lleva sus roles, no sus límites. |
 | QA Sampling | `backend/aip/services/gateway/quality.py` | Revisión a posteriori de una muestra de decisiones automáticas. |

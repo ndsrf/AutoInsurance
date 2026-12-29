@@ -16,7 +16,6 @@ from ...activities.budget import reservation
 from ...activities.core import load_agent_config
 from ...contracts import Identity, Kind, Role
 from ...db import AuditEvent, Case, ReadingReview, dump
-from ...documents.classify import classify
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError
 from ...llm.reading import interpret
@@ -35,6 +34,7 @@ from .deps import (
     visible_kinds,
     workflow_update,
 )
+from .sorting import Calls, sort
 
 router = APIRouter(prefix="/readings", tags=["Lecturas"])
 caseworker = require(*CASEWORK)
@@ -181,11 +181,14 @@ async def preview(
     except InvalidDocument as e:
         raise HTTPException(422, str(e)) from e
     pages = await asyncio.to_thread(read_pages, data)
-    kind = kind or classify([p.text for p in pages])
-    if kind not in SPECS:
-        raise HTTPException(422, "No se reconoce el tipo de documento. Indícalo")
-    cfg = await load_agent_config(AGENT_BY_KIND[kind])
     digest = hashlib.sha256(data).hexdigest()
+    sorting = None
+    if kind is None:
+        _, kind, sorting = await sort(pages, digest, Calls(f"preview:{ident.sub}"))
+    if kind not in SPECS:
+        why = f" {sorting.doubt}." if sorting and sorting.doubt else ""
+        raise HTTPException(422, f"No se reconoce el tipo de documento.{why} Indícalo")
+    cfg = await load_agent_config(AGENT_BY_KIND[kind])
 
     count = counter(s, f"preview:{ident.sub}", digest)
     specs = await fields_now(s, kind)
@@ -196,4 +199,9 @@ async def preview(
     except ApplicationError as e:
         raise HTTPException(409, e.message) from e
     reason = confirmation_reason(ex.reading)
-    return {"kind": kind, "needs_person": reason, "extraction": ex.model_dump(mode="json")}
+    return {
+        "kind": kind,
+        "sorting": sorting.model_dump(mode="json") if sorting else None,
+        "needs_person": reason,
+        "extraction": ex.model_dump(mode="json"),
+    }

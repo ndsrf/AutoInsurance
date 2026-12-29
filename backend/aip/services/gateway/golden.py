@@ -18,10 +18,12 @@ from ...contracts import Identity, Role
 from ...db import AuditEvent, Broker, Case, GoldenCase, dump
 from ...documents.anonymize import anonymize, printed
 from ...documents.reader import read_pages
+from ...evals import classification
 from ...evals.runner import run_case
+from ...llm.classify import LABELS, MAX_PAGE_TEXT, MAX_PAGES
 from ...llm.client import ProviderError
 from ...llm.schemas import FieldSpec, read_value
-from ...registry import AGENT_BY_KIND, INGESTION
+from ...registry import AGENT_BY_KIND, CLASSIFICATION, INGESTION
 from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
@@ -48,10 +50,9 @@ def _runnable(row: GoldenCase) -> dict[str, Any]:
 
 
 async def saved_cases(s: AsyncSession, agent_id: str) -> list[dict[str, Any]]:
-    """Solo los del agente que se evalúa: un caso de Property no frena a siniestros. A la Ingesta, todos."""
-    query = select(GoldenCase).order_by(GoldenCase.id)
-    if agent_id != INGESTION:
-        query = query.where(GoldenCase.agent == agent_id)
+    """Solo los del agente que se evalúa: un caso de Property no frena a siniestros. A la Ingesta, todos los que se leen."""
+    wanted = GoldenCase.agent != CLASSIFICATION if agent_id == INGESTION else GoldenCase.agent == agent_id
+    query = select(GoldenCase).where(wanted).order_by(GoldenCase.id)
     return [_runnable(r) for r in await s.scalars(query)]
 
 
@@ -73,6 +74,19 @@ class Proposal(BaseModel):
 
 class Confirmed(Proposal):
     seen: str  # huella de la vista previa que la persona ha revisado
+
+
+class RightType(BaseModel):
+    """Qué es de verdad un documento del Expediente, para que la Clasificación lo aprenda."""
+
+    title: str = Field(min_length=1, max_length=120)
+    source: int = Field(0, ge=0)  # 0, la solicitud; n, el documento n de los que se le han unido
+    label: str
+    hide: list[str] = []
+
+
+class ConfirmedType(RightType):
+    seen: str
 
 
 def _correct(fields: Sequence[FieldSpec], given: dict[str, str]) -> dict[str, Any]:
@@ -116,12 +130,22 @@ def _researched(case: Case) -> dict[str, Any]:
     return kept
 
 
-async def _build(case_id: str, body: Proposal, s: Db, ident: Identity) -> dict[str, Any]:
-    """Caso anonimizado y lo que la persona necesita para juzgarlo. No guarda nada."""
+async def _owned(case_id: str, s: Db, ident: Identity) -> Case:
     case = check_visible(await s.get(Case, case_id), ident)
     if case.kind not in KINDS:
         raise HTTPException(422, "Solo se guardan casos de Property y Life")
     await require_case_authority(s, ident, case)
+    return case
+
+
+async def _broker_names(s: Db, case: Case) -> list[str]:
+    broker = await s.get(Broker, case.broker_id)
+    return [broker.name, broker.email_domain] if broker else []
+
+
+async def _build(case_id: str, body: Proposal, s: Db, ident: Identity) -> dict[str, Any]:
+    """Caso anonimizado y lo que la persona necesita para juzgarlo. No guarda nada."""
+    case = await _owned(case_id, s, ident)
     read_as = await asyncio.to_thread(read_pages, await document_of(case))
     pages = [p.text for p in read_as]
     if not any(p.strip() for p in pages):
@@ -130,14 +154,13 @@ async def _build(case_id: str, body: Proposal, s: Db, ident: Identity) -> dict[s
     read = {k: f["value"] for k, f in fields.items() if f["value"] is not None}
     specs = await fields_of(s, case)
     correct = _correct(specs, body.fields)
-    broker = await s.get(Broker, case.broker_id)
     anon = anonymize(
         case.kind,
         pages,
         body.title,
         read,
         correct,
-        known=[broker.name, broker.email_domain] if broker else [],
+        known=await _broker_names(s, case),
         hide=body.hide,
         specs=specs,
     )
@@ -191,16 +214,71 @@ async def preview(case_id: str, body: Proposal, s: Db, ident: Identity = Depends
 
 @router.post("/cases/{case_id}/golden", status_code=201)
 async def save(case_id: str, body: Confirmed, s: Db, ident: Identity = Depends(senior)) -> dict[str, Any]:
-    out = await _build(case_id, body, s, ident)
-    if out["seen"] != body.seen:
+    return await _keep(case_id, await _build(case_id, body, s, ident), body.seen, s, ident)
+
+
+async def _build_type(case_id: str, body: RightType, s: Db, ident: Identity) -> dict[str, Any]:
+    """El principio del documento, anonimizado, con su tipo correcto. No guarda nada."""
+    if body.label not in LABELS:
+        raise HTTPException(422, f"Tipo desconocido. Los admitidos son: {', '.join(LABELS)}")
+    case = await _owned(case_id, s, ident)
+    read_as = await asyncio.to_thread(read_pages, await document_of(case, body.source), MAX_PAGES)
+    pages = [p.text[:MAX_PAGE_TEXT] for p in read_as[:MAX_PAGES]]
+    if not any(p.strip() for p in pages):
+        raise HTTPException(422, "No se ha podido leer ninguna página del documento")
+    fields = ((case.data or {}).get("extraction") or {}).get("fields", {})
+    read = {k: f["value"] for k, f in fields.items() if f["value"] is not None}
+    known = await _broker_names(s, case)
+    anon = anonymize(case.kind, pages, body.title, read, {}, known=known, hide=body.hide)
+    built = {
+        "agent": CLASSIFICATION,
+        "kind": case.kind,
+        "title": anon.title,
+        "pages": anon.pages,
+        "expected": {"label": body.label},
+    }
+    warnings = []
+    if not read.get("tomador"):
+        warnings.append("No consta el tomador: comprueba que su nombre no sigue en el texto")
+    if not read.get("nif"):
+        warnings.append("No consta el NIF: comprueba que no sigue en el texto")
+    return {"case": built, "doubts": anon.doubts, "warnings": warnings, "seen": _hash(built)}
+
+
+@router.post("/cases/{case_id}/golden-type/preview")
+async def preview_type(
+    case_id: str, body: RightType, s: Db, ident: Identity = Depends(senior)
+) -> dict[str, Any]:
+    """El texto que se guardaría y qué dice hoy la Clasificación."""
+    out = await _build_type(case_id, body, s, ident)
+    try:
+        cfg = await load_agent_config(CLASSIFICATION)
+        result = await classification.run_case(out["case"] | {"id": "nuevo"}, cfg)
+    except ProviderError as e:
+        raise HTTPException(503, str(e)) from e
+    return out | {"today": result}
+
+
+@router.post("/cases/{case_id}/golden-type", status_code=201)
+async def save_type(
+    case_id: str, body: ConfirmedType, s: Db, ident: Identity = Depends(senior)
+) -> dict[str, Any]:
+    """Guarda la corrección como caso de evaluación. El Expediente no cambia."""
+    return await _keep(case_id, await _build_type(case_id, body, s, ident), body.seen, s, ident)
+
+
+async def _keep(case_id: str, out: dict[str, Any], seen: str, s: Db, ident: Identity) -> dict[str, Any]:
+    if out["seen"] != seen:
         raise HTTPException(
             409, "El texto ha cambiado desde que lo revisaste: vuelve a verlo antes de guardar"
         )
     built = out["case"]
+    # El mismo texto puede servir para dos exámenes distintos, pero no dos veces para el mismo.
+    same = [built["agent"]] if built["agent"] == CLASSIFICATION else []
     row = GoldenCase(
         **{k: built[k] for k in ("agent", "kind", "title", "pages", "expected")},
         enrichment=built.get("enrichment"),
-        fingerprint=_hash([built["kind"], built["pages"]]),
+        fingerprint=_hash([*same, built["kind"], built["pages"]]),
         saved_by=ident.sub,
     )
     s.add(row)

@@ -153,6 +153,21 @@ OUTPUT_SCHEMA: dict[str, Any] = {
 }
 
 
+# Lo que devuelve la Clasificación. Los tipos admitidos están en `classify.LABELS`.
+TYPE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["type", "confidence", "page", "quote", "why"],
+    "properties": {
+        "type": {"type": "string"},
+        "confidence": {"type": "number"},
+        "page": {"type": "integer"},
+        "quote": {"type": "string"},
+        "why": {"type": "string"},
+    },
+}
+
+
 # Lo que devuelve la Ingesta: dónde se habla de cada campo, sin decir qué significa.
 LOCATE_SCHEMA: dict[str, Any] = {
     "type": "object",

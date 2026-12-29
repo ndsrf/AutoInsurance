@@ -21,7 +21,7 @@ def _slug(text: str) -> str:
 
 def _stem(word: str) -> str:
     """Restaurantes -> restaurante: la regla busca el texto dentro de la actividad declarada."""
-    return re.sub(r"(?<=[aeiouáéó])s$", "", word.strip().lower())
+    return re.sub(r"(?<=[lnrd])es$|(?<=[aeiou])s$", "", word.strip().lower())
 
 
 def _excluded(m: re.Match[str]) -> dict[str, Any]:

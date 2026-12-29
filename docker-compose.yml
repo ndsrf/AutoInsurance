@@ -221,7 +221,7 @@ services:
     command: uvicorn aip.services.gateway.app:app --host 0.0.0.0 --port 8000 --no-access-log
     environment:
       <<: [*env, *kms, *llm]
-      # Solo para evaluar borradores desde Gobierno IA cuando MOCK_LLM=false.
+      # Con MOCK_LLM=false, para clasificar los documentos que llegan, probar un PDF y evaluar borradores.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       INGEST_TOKEN: dev-ingest-token

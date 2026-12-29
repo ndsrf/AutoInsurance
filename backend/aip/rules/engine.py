@@ -1,4 +1,4 @@
-"""Motor que aplica el paquete de reglas de una Compañía a los datos de un Expediente (ADR 013).
+"""Motor que aplica el paquete de reglas de una Compañía a los datos de un Expediente (ADR 014).
 
 No conoce ninguna Compañía. Recibe datos ya comprobados y dice qué criterios saltan y qué precio sale. Los
 controles que ningún paquete puede quitar están en `company.py`, por encima de esto.

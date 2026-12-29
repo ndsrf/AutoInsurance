@@ -1,4 +1,4 @@
-"""Paquete de reglas en ficheros YAML: una carpeta por Compañía, una por sección (ADR 013)."""
+"""Paquete de reglas en ficheros YAML: una carpeta por Compañía, una por sección (ADR 014)."""
 
 import io
 import re
@@ -27,7 +27,7 @@ class _Loader(yaml.SafeLoader):
     """Una clave repetida es un error, no la última que gana. `no` y `on` siguen siendo texto."""
 
 
-def _unique(loader: _Loader, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+def _unique(loader: _Loader, node: yaml.MappingNode) -> dict[Any, Any]:
     out: dict[Any, Any] = {}
     for key_node, value_node in node.value:
         key = loader.construct_object(key_node, deep=True)
@@ -132,7 +132,7 @@ def parse(files: dict[str, str]) -> Package:
 
 # --- Escritura --------------------------------------------------------------------------------------------------
 class _Dumper(yaml.SafeDumper):
-    def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
+    def increase_indent(self, flow: bool = False, **_: bool) -> None:
         return super().increase_indent(flow, False)
 
 

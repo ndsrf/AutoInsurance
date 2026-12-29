@@ -1,4 +1,4 @@
-"""Decisión de cada tipo de Expediente: el paquete de la Compañía más los controles del producto (ADR 013).
+"""Decisión de cada tipo de Expediente: el paquete de la Compañía más los controles del producto (ADR 014).
 
 Los controles van aquí, en código, y ningún paquete los quita: solo se decide sin una persona con datos
 verificados, una posible prompt injection se revisa, en Life no se rechaza solo, el Semáforo de fraude en rojo va

@@ -13,7 +13,7 @@ from ... import rulebook_store, staffing, workflow_versions
 from ...contracts import Identity
 from ...db import Case, LlmCall, dump
 from ...llm.client import Attempt, Tracer
-from ...llm.schemas import FieldSpec
+from ...llm.schemas import SPECS, FieldSpec
 from ...rules import authority
 from ...rules.form import fields
 from ...security.access import kinds_for
@@ -60,6 +60,11 @@ async def require_case_authority(
 async def fields_now(s: AsyncSession, kind: str) -> tuple[FieldSpec, ...]:
     """Los que pide hoy la Compañía en una solicitud nueva."""
     return fields(kind, rulebook_store.package_of(await rulebook_store.active(s)))
+
+
+async def forms_now(s: AsyncSession) -> dict[str, tuple[FieldSpec, ...]]:
+    package = rulebook_store.package_of(await rulebook_store.active(s))
+    return {kind: fields(kind, package) for kind in SPECS}
 
 
 async def fields_of(s: AsyncSession, case: Case) -> tuple[FieldSpec, ...]:

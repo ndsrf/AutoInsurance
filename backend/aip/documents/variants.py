@@ -5,20 +5,21 @@ import random
 from collections.abc import Callable
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from pypdfium2 import PdfDocument
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
+from reportlab.platypus import Image as Picture
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 
 from ..llm.mock import ALIASES
 from ..llm.schemas import SPECS
 from ..money import euros
 from ..samples import SAMPLE_FILES, SCENARIOS
-from .generator import BODY, GENERATORS, H1, fecha
+from .generator import ACCENT, BODY, GENERATORS, H1, fecha, letter, mail_pdf
 from .reader import PDFIUM
 
 TITLES = {
@@ -40,7 +41,23 @@ def _printed(value: Any, type_: str) -> str:
     return str(value).replace(".", ",") if type_ == "number" else str(value)
 
 
-def table(kind: str, d: dict[str, Any]) -> bytes:
+def _logo() -> Picture:
+    """Un logotipo ficticio, como imagen: su texto no se puede leer como texto del PDF."""
+    img = Image.new("RGB", (520, 150), "white")
+    draw = ImageDraw.Draw(img)
+    draw.ellipse([10, 15, 130, 135], fill="#0f5c63")
+    draw.polygon([(70, 35), (110, 110), (30, 110)], fill="#ffe45c")
+    draw.rectangle([160, 45, 500, 65], fill="#0f5c63")
+    draw.rectangle([160, 85, 400, 97], fill="#6b7780")
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    out.seek(0)
+    picture = Picture(out, width=5.2 * cm, height=1.5 * cm)
+    picture.hAlign = "LEFT"
+    return picture
+
+
+def table(kind: str, d: dict[str, Any], logo: bool = False) -> bytes:
     """Una tabla en una sola página, con otros nombres para los datos."""
     rows = [
         [Paragraph(ALIASES[s.name][0], BODY), Paragraph(_printed(d[s.name], s.type), BODY)]
@@ -49,9 +66,14 @@ def table(kind: str, d: dict[str, Any]) -> bytes:
     ]
     grid = Table(rows, colWidths=[5.5 * cm, 11 * cm])
     grid.setStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP")])
+    if logo:
+        grid.setStyle(
+            [("BACKGROUND", (0, 0), (0, -1), colors.whitesmoke), ("LINEABOVE", (0, 0), (-1, 0), 2, ACCENT)]
+        )
     out = io.BytesIO()
     SimpleDocTemplate(out, pagesize=A4, title=TITLES[kind], invariant=1).build(
         [
+            *([_logo(), Spacer(1, 14)] if logo else []),
             Paragraph(TITLES[kind], H1),
             Paragraph("Documento ficticio de demostración.", BODY),
             Spacer(1, 10),
@@ -59,6 +81,55 @@ def table(kind: str, d: dict[str, Any]) -> bytes:
         ]
     )
     return out.getvalue()
+
+
+def prose(kind: str, d: dict[str, Any]) -> tuple[str, str]:
+    """Asunto y texto con los datos en frases, sin casillas ni tablas."""
+    p = {s.name: _printed(d[s.name], s.type) for s in SPECS[kind] if d.get(s.name) is not None}
+    if kind == "PROPERTY":
+        return "Solicitud de seguro multirriesgo", (
+            f"Buenos días:\n\nQuiero asegurar el local de la empresa {p['tomador']}, CIF {p['nif']}, que se dedica "
+            f"a {p['actividad'].lower()}. El edificio está situado en {p['direccion']}. Fue construido en "
+            f"{p['anio_construccion']} y ocupa {p['superficie']} metros cuadrados. La cubierta es de "
+            f"{p['cubierta'].lower()} y cuenta con {p['proteccion'].lower()}.\n\nLa suma asegurada sería de "
+            f"{p['suma_asegurada']}, con efecto desde el {p['efecto']}.\n\nUn saludo."
+        )
+    if kind == "LIFE":
+        smokes = "Sí, fuma" if d["fumador"] else "No fuma"
+        return "Alta de un seguro de vida", (
+            f"Hola:\n\nOs paso los datos para un seguro de vida a nombre de {p['tomador']}, DNI {p['nif']}. Tiene "
+            f"{p['edad']} años y trabaja como {p['profesion'].lower()}. {smokes}, su índice de masa corporal es "
+            f"{p['imc']} y, en cuanto a antecedentes médicos, {p['antecedentes'].lower()}.\n\nEl capital que necesita "
+            f"es de {p['capital']}, a partir del {p['efecto']}.\n\nGracias."
+        )
+    if kind == "CLAIM":
+        account = " ".join(d["iban"][i : i + 4] for i in range(0, 24, 4))
+        return "Declaración de siniestro", (
+            f"Buenas tardes:\n\nOs comunico un siniestro de la póliza {p['poliza']}, a nombre de {p['asegurado']}, "
+            f"CIF {p['nif']}. Fueron {p['tipo'].lower()} y ocurrió el {p['fecha']}. {p['descripcion']}\n\n"
+            f"La factura {p['factura']} asciende a {p['importe']}. Hay que pagar a {p['beneficiario']}, en la "
+            f"cuenta {account}.\n\nQuedo a la espera."
+        )
+    if kind == "ENDORSEMENT":
+        extra = f" y añadir la cobertura de {p['cobertura'].lower()}" if d.get("cobertura") else ""
+        return "Suplemento de póliza", (
+            f"Hola:\n\nLa empresa {p['tomador']}, CIF {p['nif']}, quiere modificar la póliza {p['poliza']}: subir la "
+            f"suma asegurada hasta {p['suma_asegurada']}{extra}, con efecto desde el {p['efecto']}.\n\nGracias."
+        )
+    return "Justificante de transferencia de la prima", (
+        f"Buenos días:\n\nLa transferencia de la prima de {p['referencia']} fue ordenada por {p['ordenante']} con "
+        f"fecha {p['fecha']}. Se han transferido {p['importe']}, operación {p['ref_banco']}.\n\nUn saludo."
+    )
+
+
+def written_letter(kind: str, d: dict[str, Any]) -> bytes:
+    """Una carta: los datos van en párrafos."""
+    return letter(*prose(kind, d))
+
+
+def email(kind: str, d: dict[str, Any]) -> bytes:
+    """Un correo sin adjuntos, tal como lo guarda la entrada."""
+    return mail_pdf(*prose(kind, d))
 
 
 def changed(kind: str, d: dict[str, Any]) -> bytes:
@@ -88,6 +159,9 @@ LAYOUTS: dict[str, Callable[[str, dict[str, Any]], bytes]] = {
     "changed": changed,
     "table": table,
     "scanned": scanned,
+    "logo_table": lambda kind, d: table(kind, d, logo=True),
+    "letter": written_letter,
+    "email": email,
 }
 
 

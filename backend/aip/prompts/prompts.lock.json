@@ -11,6 +11,9 @@
   "guardrails": {
     "1": "3767139371ddb5f6117334f9e781e3d7d53e6ae05f27ae28eec82a01b31024af"
   },
+  "ingestion-agent": {
+    "1": "27655f2c41b3a2320f759fbf9a2c87896325bc9f3649b5851c939f3a7cccc7f0"
+  },
   "life-uw-agent": {
     "1": "d110afd4e5a5b138af9cebcff7126574c6272f8a39ca3d2b213885b75dcd80a3"
   },

@@ -126,11 +126,13 @@ class LifecycleMachine(RuleBasedStateMachine):
         v = self.agent.choose(n, self.agent.open())
         assert self.call(governance.evaluate, AGENT, v) == 200
         self.agent.passed[v] = self.agent.quality[v] == "good"
+        self.agent.against[v] = self.agent.holder("active")
 
     @rule(n=pick, to=st.sampled_from(["shadow", "promote"]))
     def activate_agent(self, n: int, to: str) -> None:
         m, v = self.agent, self.agent.choose(n, self.agent.ready())
         ok = m.status[v] in ("draft", "shadow") and m.passed.get(v, False)
+        ok = ok and m.against[v] == m.holder("active")
         fn = governance.shadow if to == "shadow" else governance.promote
         if to == "promote" and ok:
             assert self.call(fn, AGENT, v) == 409, "Quien crea la versión no puede promocionarla"

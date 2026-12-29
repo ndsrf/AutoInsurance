@@ -23,7 +23,13 @@ def _agent(agent_id: str, label: str, tools: list[str], thresholds: dict[str, fl
     }
 
 
+# Primer paso de toda lectura con IA, común a todos los ramos. El segundo, la Interpretación, es del
+# agente de cada ramo.
+INGESTION = "ingestion-agent"
+
 AGENTS = [
+    # Sin umbrales: no decide. Sus llamadas cuentan en el presupuesto del agente del ramo.
+    _agent(INGESTION, "Ingesta", [], {}),
     _agent(
         "property-uw-agent",
         "Property",
@@ -111,3 +117,5 @@ AGENT_BY_KIND = {
     "PAYOUT": "finance-payout-agent",
     "PREMIUM": "premium-recon-agent",
 }
+# Los que interpretan documentos: todos menos el de pagos.
+READERS = [agent for kind, agent in AGENT_BY_KIND.items() if kind != "PAYOUT"]

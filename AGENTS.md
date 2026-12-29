@@ -32,9 +32,10 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el comando está mal escrito.
 
 ```bash
-./seguros verificar                      # los 22 escenarios contra su estado esperado
+./seguros verificar                      # los 25 escenarios contra su estado esperado
 ./seguros lanzar property_low_confidence # un caso, con motivos, citas y eventos
 ./seguros correo data/samples/06_claim_normal.pdf --de produccion@nortebrokers.example
+./seguros correo --ejemplo PROPERTY           # una solicitud escrita en el correo, sin PDF
 ./seguros leer data/samples/12_claim_otro_formato.pdf   # qué se entiende de un PDF, sin abrir nada
 ./seguros cola                           # lo que espera a una persona
 ./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter
@@ -85,6 +86,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en
   `backend/`. Una base de datos ya sembrada conserva la versión anterior hasta `make reset` o hasta que se
   promocione un borrador.
+- **La lectura tiene dos pasos,** Ingesta e Interpretación, con versiones independientes ([ADR 008](docs/adr/008-lectura-en-dos-pasos.md)).
+  Un documento que se lea mal se añade a `backend/aip/evals/reading_dataset/` con datos ficticios, si una persona lo autoriza.
 - **Una discrepancia de QA se convierte en prueba.** `./seguros cosechar <expediente>` escribe el borrador del
   caso, sin datos personales. Una persona confirma el resultado esperado y lo añade al Golden Dataset.
 - **Un caso guardado lo revisa una persona.** `./seguros guardar-caso` sin `--visto` solo enseña el texto anonimizado. Un

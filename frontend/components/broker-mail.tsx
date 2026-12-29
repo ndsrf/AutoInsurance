@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { STATUS } from "@/lib/format";
+import { KIND, STATUS } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 import { Button } from "./ui";
 
 interface Mailbox {
   senders: { address: string; name: string }[];
   samples: { name: string; label: string; expected: string }[];
+  emails: { kind: string; subject: string; body: string }[];
   requests: { case_id: string; sender: string; text: string; labels: string[]; can_complete: boolean }[];
 }
 
@@ -26,20 +27,31 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
   const [own, setOwn] = useState<File | null>(null);
   const [spoofed, setSpoofed] = useState(false);
   const [replyTo, setReplyTo] = useState("");
+  const [subject, setSubject] = useState("");
   const [text, setText] = useState("");
   if (error) return <p className="mt-1.5 text-bad">{error}</p>;
   if (!data) return null;
 
   const request = data.requests.find((r) => r.case_id === replyTo);
   const from = request?.sender ?? (sender || data.senders[0].address);
-  const chosen = attachment || (request ? NONE : data.samples[0].name);
+  // Quien escribe el correo sin elegir un PDF quiere enviar solo el texto.
+  const chosen = attachment || (request || subject.trim() || text.trim() ? NONE : data.samples[0].name);
   const sample = data.samples.find((s) => s.name === chosen);
 
   const answer = (id: string) => {
     const next = data.requests.find((r) => r.case_id === id);
     setReplyTo(id);
     setAttachment("");
+    setSubject("");
     setText(next ? next.labels.map((l) => `${l}: `).join("\n") : "");
+  };
+
+  const example = (kind: string) => {
+    const next = data.emails.find((e) => e.kind === kind);
+    if (!next) return;
+    setAttachment(NONE);
+    setSubject(next.subject);
+    setText(next.body);
   };
 
   const pdf = async () => {
@@ -52,7 +64,8 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
   const send = () =>
     run(async () => {
       const file = sample || chosen === COMPLETE ? await pdf() : chosen === UPLOAD ? own : null;
-      if (!file && !request) throw new Error("Adjunta un PDF");
+      if (!file && chosen === UPLOAD) throw new Error("Elige el PDF que quieres subir");
+      if (!file && !text.trim()) throw new Error("Escribe el texto del correo o adjunta un PDF");
       const form = new FormData();
       form.set("sender", from);
       form.set("message_id", crypto.randomUUID());
@@ -60,12 +73,10 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
       form.set("dkim", "pass");
       form.set("dmarc", spoofed ? "fail" : "pass");
       if (file) form.set("file", file);
-      if (request) {
-        form.set("subject", `RE: ${request.case_id}: necesitamos información`);
-        form.set("body", text);
-      }
+      form.set("subject", request ? `RE: ${request.case_id}: necesitamos información` : subject);
+      form.set("body", text);
       const r = await call<{ case_id: string }>("/ingest/email", "POST", form);
-      if (request) answer("");
+      answer("");
       onSent(r.case_id);
     });
 
@@ -109,21 +120,38 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
         <span className="mt-0.5 block text-xs text-muted">{from}</span>
       </label>
       {request && (
+        <details className="text-xs">
+          <summary className="cursor-pointer font-medium text-brand">Lo que ha recibido el bróker</summary>
+          <p className="mt-1 whitespace-pre-line">{request.text}</p>
+        </details>
+      )}
+      {!request && (
         <>
-          <details className="text-xs">
-            <summary className="cursor-pointer font-medium text-brand">Lo que ha recibido el bróker</summary>
-            <p className="mt-1 whitespace-pre-line">{request.text}</p>
-          </details>
           <label className="block">
-            <span className="text-muted">Texto del correo</span>
-            <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} className={FIELD} />
+            <span className="text-muted">Rellenar con un ejemplo</span>
+            <select value="" onChange={(e) => example(e.target.value)} className={FIELD}>
+              <option value="">Elige el tipo de solicitud</option>
+              {data.emails.map((e) => (
+                <option key={e.kind} value={e.kind}>
+                  {KIND[e.kind]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-muted">Asunto</span>
+            <input value={subject} onChange={(e) => setSubject(e.target.value)} className={FIELD} />
           </label>
         </>
       )}
       <label className="block">
+        <span className="text-muted">Texto del correo</span>
+        <textarea rows={request ? 3 : 8} value={text} onChange={(e) => setText(e.target.value)} className={FIELD} />
+      </label>
+      <label className="block">
         <span className="text-muted">PDF adjunto</span>
         <select value={chosen} onChange={(e) => setAttachment(e.target.value)} className={FIELD}>
-          {request && <option value={NONE}>Sin adjunto</option>}
+          <option value={NONE}>Sin adjunto</option>
           {request?.can_complete && <option value={COMPLETE}>La solicitud completa</option>}
           {data.samples.map((s) => (
             <option key={s.name} value={s.name}>
@@ -133,6 +161,12 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
           <option value={UPLOAD}>Subir un PDF mío</option>
         </select>
       </label>
+      {!request && chosen === NONE && (
+        <p className="text-xs text-muted">Los datos se leen del texto y una persona los confirma antes de decidir.</p>
+      )}
+      {!request && chosen !== NONE && text.trim() && (
+        <p className="text-xs text-warn">Con un PDF, la solicitud se lee del PDF. El texto del correo no se tiene en cuenta.</p>
+      )}
       {sample ? (
         <p className="text-xs text-muted">
           {!request && `La primera vez termina en «${STATUS[sample.expected]?.[0] ?? sample.expected}». `}

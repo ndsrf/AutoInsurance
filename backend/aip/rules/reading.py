@@ -14,6 +14,8 @@ def confirmation_reason(reading: Reading | None) -> str | None:
         return f"Páginas sin leer: {pages}. Completa los datos con el PDF"
     if reading.format == ReadFormat.SCANNED:
         return "Documento escaneado, leído con OCR e IA: confirma los datos con el PDF"
+    if reading.format == ReadFormat.EMAIL:
+        return "Llegó solo por correo, sin PDF, y se leyó con IA: confirma los datos con el texto"
     if reading.format == ReadFormat.CHANGED:
         found = "; ".join(reading.differences[:SHOWN])
         more = len(reading.differences) - SHOWN

@@ -1,0 +1,368 @@
+[
+  {
+    "id": "L01",
+    "title": "Oficinas, solicitud estándar",
+    "kind": "PROPERTY",
+    "layout": "Formato conocido",
+    "format": "STANDARD",
+    "file": "L01.pdf",
+    "expected": {
+      "tomador": "Ferretería Ebro SL",
+      "nif": "B50220028",
+      "actividad": "Oficinas",
+      "direccion": "Paseo de la Castellana 210, Madrid",
+      "anio_construccion": 2012,
+      "cubierta": "Hormigón",
+      "proteccion": "Rociadores automáticos",
+      "superficie": 900,
+      "suma_asegurada": 1030000,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L02",
+    "title": "Daños por agua, parte estándar",
+    "kind": "CLAIM",
+    "layout": "Formato conocido",
+    "format": "STANDARD",
+    "file": "L02.pdf",
+    "expected": {
+      "poliza": "POL-2026-1001",
+      "asegurado": "Logística Guadalhorce SL",
+      "nif": "B29000011",
+      "fecha": "2026-12-14",
+      "tipo": "Daños por agua",
+      "descripcion": "Rotura de una tubería en el aseo de la planta baja. El agua dañó el falso techo y parte del suelo laminado. Se cortó el suministro y se reparó en el mismo día.",
+      "factura": "F-2026-40274",
+      "importe": 650.0,
+      "beneficiario": "Talleres Sur SL",
+      "iban": "ES5299990001460000004821"
+    }
+  },
+  {
+    "id": "L03",
+    "title": "La suma asegurada se llama de otra forma",
+    "kind": "PROPERTY",
+    "layout": "Formato cambiado",
+    "format": "CHANGED",
+    "file": "L03.pdf",
+    "expected": {
+      "tomador": "Ferretería Ebro SL",
+      "nif": "B50220028",
+      "actividad": "Oficinas",
+      "direccion": "Paseo de la Castellana 210, Madrid",
+      "anio_construccion": 2012,
+      "cubierta": "Hormigón",
+      "proteccion": "Rociadores automáticos",
+      "superficie": 900,
+      "suma_asegurada": 1030000,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L04",
+    "title": "El capital se llama de otra forma",
+    "kind": "LIFE",
+    "layout": "Formato cambiado",
+    "format": "CHANGED",
+    "file": "L04.pdf",
+    "expected": {
+      "tomador": "Lucía Vega Marín",
+      "nif": "23456789D",
+      "edad": 36,
+      "profesion": "Docente",
+      "fumador": false,
+      "imc": 23.4,
+      "antecedentes": "Ninguno",
+      "capital": 180000,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L05",
+    "title": "Property con logotipo y tabla",
+    "kind": "PROPERTY",
+    "layout": "Logo y tabla",
+    "format": "OTHER",
+    "file": "L05.pdf",
+    "expected": {
+      "tomador": "Asesoría Prado SL",
+      "nif": "B28550051",
+      "actividad": "Oficinas",
+      "direccion": "Paseo de la Castellana 210, Madrid",
+      "anio_construccion": 2012,
+      "cubierta": "Hormigón",
+      "proteccion": "Rociadores automáticos",
+      "superficie": 900,
+      "suma_asegurada": 930000,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L06",
+    "title": "Siniestro con logotipo y tabla",
+    "kind": "CLAIM",
+    "layout": "Logo y tabla",
+    "format": "OTHER",
+    "file": "L06.pdf",
+    "expected": {
+      "poliza": "POL-2026-1001",
+      "asegurado": "Logística Guadalhorce SL",
+      "nif": "B29000011",
+      "fecha": "2026-12-14",
+      "tipo": "Daños por agua",
+      "descripcion": "Rotura de una tubería en el aseo de la planta baja. El agua dañó el falso techo y parte del suelo laminado. Se cortó el suministro y se reparó en el mismo día.",
+      "factura": "F-2026-40822",
+      "importe": 870.0,
+      "beneficiario": "Talleres Sur SL",
+      "iban": "ES5299990001460000004821"
+    }
+  },
+  {
+    "id": "L07",
+    "title": "Life con logotipo y tabla",
+    "kind": "LIFE",
+    "layout": "Logo y tabla",
+    "format": "OTHER",
+    "file": "L07.pdf",
+    "expected": {
+      "tomador": "Jorge Sanz Ortega",
+      "nif": "34567890V",
+      "edad": 52,
+      "profesion": "Docente",
+      "fumador": true,
+      "imc": 31.2,
+      "antecedentes": "Hipertensión en tratamiento",
+      "capital": 260000,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L08",
+    "title": "Justificante con logotipo y tabla",
+    "kind": "PREMIUM",
+    "layout": "Logo y tabla",
+    "format": "OTHER",
+    "file": "L08.pdf",
+    "expected": {
+      "referencia": "POL-2026-1004",
+      "ordenante": "Muebles Zuera SL",
+      "importe": 3200.0,
+      "fecha": "2026-12-14",
+      "ref_banco": "TRF-337718"
+    }
+  },
+  {
+    "id": "L09",
+    "title": "Property redactada en párrafos",
+    "kind": "PROPERTY",
+    "layout": "Carta",
+    "format": "OTHER",
+    "file": "L09.pdf",
+    "expected": {
+      "tomador": "Textil Moncayo SA",
+      "nif": "A50440040",
+      "actividad": "Oficinas",
+      "direccion": "Paseo de la Castellana 210, Madrid",
+      "anio_construccion": 2012,
+      "cubierta": "Hormigón",
+      "proteccion": "Rociadores automáticos",
+      "superficie": 900,
+      "suma_asegurada": 1040000,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L10",
+    "title": "Life redactada en párrafos",
+    "kind": "LIFE",
+    "layout": "Carta",
+    "format": "OTHER",
+    "file": "L10.pdf",
+    "expected": {
+      "tomador": "Lucía Vega Marín",
+      "nif": "23456789D",
+      "edad": 36,
+      "profesion": "Docente",
+      "fumador": false,
+      "imc": 23.4,
+      "antecedentes": "Ninguno",
+      "capital": 180000,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L11",
+    "title": "Siniestro contado en una carta",
+    "kind": "CLAIM",
+    "layout": "Carta",
+    "format": "OTHER",
+    "file": "L11.pdf",
+    "expected": {
+      "poliza": "POL-2026-1001",
+      "asegurado": "Logística Guadalhorce SL",
+      "nif": "B29000011",
+      "fecha": "2026-12-14",
+      "tipo": "Daños por agua",
+      "factura": "F-2026-41507",
+      "importe": 900.0,
+      "beneficiario": "Cristalería Moderna SL",
+      "iban": "ES3499990004810000003377"
+    }
+  },
+  {
+    "id": "L12",
+    "title": "Suplemento pedido por carta",
+    "kind": "ENDORSEMENT",
+    "layout": "Carta",
+    "format": "OTHER",
+    "file": "L12.pdf",
+    "expected": {
+      "poliza": "POL-2026-1002",
+      "tomador": "Oficinas Castellana SA",
+      "nif": "A28000022",
+      "suma_asegurada": 2350000,
+      "cobertura": "Robo",
+      "direccion": null,
+      "edad": null,
+      "fumador": null,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L13",
+    "title": "Property impresa y escaneada",
+    "kind": "PROPERTY",
+    "layout": "Escaneado",
+    "format": "SCANNED",
+    "file": "L13.pdf",
+    "expected": {
+      "tomador": "Clínica Dental Arenal SL",
+      "nif": "B48330039",
+      "actividad": "Oficinas",
+      "direccion": "Paseo de la Castellana 210, Madrid",
+      "anio_construccion": 2012,
+      "cubierta": "Hormigón",
+      "proteccion": "Rociadores automáticos",
+      "superficie": 900,
+      "suma_asegurada": 940000,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L14",
+    "title": "Parte impreso y escaneado",
+    "kind": "CLAIM",
+    "layout": "Escaneado",
+    "format": "SCANNED",
+    "file": "L14.pdf",
+    "expected": {
+      "poliza": "POL-2026-1001",
+      "asegurado": "Logística Guadalhorce SL",
+      "nif": "B29000011",
+      "fecha": "2026-12-14",
+      "tipo": "Daños por agua",
+      "descripcion": "Rotura de una tubería en el aseo de la planta baja. El agua dañó el falso techo y parte del suelo laminado. Se cortó el suministro y se reparó en el mismo día.",
+      "factura": "F-2026-41918",
+      "importe": 850.0,
+      "beneficiario": "Talleres Sur SL",
+      "iban": "ES5299990001460000004821"
+    }
+  },
+  {
+    "id": "L15",
+    "title": "Life contada en un correo",
+    "kind": "LIFE",
+    "layout": "Correo sin PDF",
+    "format": "EMAIL",
+    "file": "L15.txt",
+    "expected": {
+      "tomador": "Lucía Vega Marín",
+      "nif": "23456789D",
+      "edad": 36,
+      "profesion": "Docente",
+      "fumador": false,
+      "imc": 23.4,
+      "antecedentes": "Ninguno",
+      "capital": 180000,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L16",
+    "title": "Siniestro contado en un correo",
+    "kind": "CLAIM",
+    "layout": "Correo sin PDF",
+    "format": "EMAIL",
+    "file": "L16.txt",
+    "expected": {
+      "poliza": "POL-2026-1001",
+      "asegurado": "Logística Guadalhorce SL",
+      "nif": "B29000011",
+      "fecha": "2026-12-14",
+      "tipo": "Daños por agua",
+      "factura": "F-2026-42192",
+      "importe": 780.0,
+      "beneficiario": "Fontanería Levante SL",
+      "iban": "ES0699990003340000009920"
+    }
+  },
+  {
+    "id": "L17",
+    "title": "Suplemento pedido por correo",
+    "kind": "ENDORSEMENT",
+    "layout": "Correo sin PDF",
+    "format": "EMAIL",
+    "file": "L17.txt",
+    "expected": {
+      "poliza": "POL-2026-1002",
+      "tomador": "Oficinas Castellana SA",
+      "nif": "A28000022",
+      "suma_asegurada": 2350000,
+      "cobertura": "Robo",
+      "direccion": null,
+      "edad": null,
+      "fumador": null,
+      "efecto": "2027-02-01"
+    }
+  },
+  {
+    "id": "L18",
+    "title": "Correo con los datos en renglones",
+    "kind": "PROPERTY",
+    "layout": "Correo sin PDF",
+    "format": "EMAIL",
+    "file": "L18.txt",
+    "expected": {
+      "tomador": "Textil Moncayo SA",
+      "nif": "A50440040",
+      "actividad": "Comercio textil",
+      "direccion": "Gran Vía 45, Bilbao",
+      "anio_construccion": 2009,
+      "cubierta": "Teja",
+      "proteccion": "Extintores",
+      "superficie": null,
+      "suma_asegurada": 640000.0,
+      "efecto": null
+    }
+  },
+  {
+    "id": "L19",
+    "title": "Correo al que le faltan datos",
+    "kind": "LIFE",
+    "layout": "Correo sin PDF",
+    "format": "EMAIL",
+    "file": "L19.txt",
+    "expected": {
+      "tomador": "Jorge Sanz Ortega",
+      "nif": "34567890V",
+      "edad": 41,
+      "profesion": "carpintero",
+      "fumador": null,
+      "imc": null,
+      "antecedentes": null,
+      "capital": 120000.0,
+      "efecto": null
+    }
+  }
+]

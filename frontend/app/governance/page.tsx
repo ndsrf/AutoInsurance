@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, RoleGate, Table, Tabs } from "@/components/ui";
-import { EVENT, ROUTE, num, pct, show, when } from "@/lib/format";
+import { EVENT, ROUTE, STEP, num, pct, show, when } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 
 interface Evaluation {
@@ -12,6 +12,22 @@ interface Evaluation {
   unsafe_approvals: string[];
   passed: boolean;
   note?: string;
+  /** Solo en los agentes que leen: acierto por formato frente a la versión activa. */
+  reading?: {
+    cases: number;
+    field_accuracy: number;
+    layouts: Record<string, { cases: number; fields: number; right: number }>;
+    active: Record<string, number>;
+    worse: string[];
+    newly_invented: string[];
+    passed: boolean;
+    results: {
+      id: string;
+      title: string;
+      layout: string;
+      wrong: Record<string, { step: string; invented: boolean }>;
+    }[];
+  };
   results: {
     id: string;
     title: string;
@@ -38,6 +54,7 @@ interface Version {
 interface Agent {
   shadow: { compared: number; differ: number } | null;
   agent_id: string;
+  step: "ingestion" | "interpretation" | null;
   label: string;
   kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
   versions: Version[];
@@ -107,6 +124,20 @@ const longDate = (iso: string | null) =>
   iso ? new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "–";
 const field = "mt-1 w-full rounded-md border border-line bg-surface px-2 py-1.5";
 
+const STEPS = [
+  {
+    step: "ingestion",
+    title: "Paso 1: Ingesta",
+    text: "Localiza en el documento o en el correo el fragmento donde está cada dato. Es la misma para todos los ramos.",
+  },
+  {
+    step: "interpretation",
+    title: "Paso 2: Interpretación",
+    text: "Dice qué vale cada dato a partir de esos fragmentos. Hay una por tipo de solicitud.",
+  },
+  { step: null, title: "Sin lectura", text: "No leen documentos." },
+] as const;
+
 type Tab = "agents" | "privacy" | "audit";
 
 export default function Page() {
@@ -161,11 +192,22 @@ function Agents() {
       {agents.error && <ErrorNote>{agents.error}</ErrorNote>}
       {!agents.data && !agents.error && <Empty>Cargando…</Empty>}
       {agents.data?.length === 0 && <Empty>No hay agentes registrados.</Empty>}
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-        {agents.data?.map((a) => (
-          <AgentPanel key={a.agent_id} agent={a} mock={mock} reload={agents.reload} />
-        ))}
-      </div>
+      {agents.data &&
+        STEPS.map(({ step, title, text }) => {
+          const mine = agents.data?.filter((a) => a.step === step) ?? [];
+          if (!mine.length) return null;
+          return (
+            <section key={title} aria-label={title} className="space-y-2">
+              <h2 className="text-base font-semibold">{title}</h2>
+              <p className="text-sm text-muted">{text}</p>
+              <div className={`grid items-start gap-4 ${mine.length > 1 ? "xl:grid-cols-2" : ""}`}>
+                {mine.map((a) => (
+                  <AgentPanel key={a.agent_id} agent={a} mock={mock} reload={agents.reload} />
+                ))}
+              </div>
+            </section>
+          );
+        })}
     </div>
   );
 }
@@ -296,6 +338,7 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
                       Campos {pct(e.field_accuracy, 1)}, decisiones {pct(e.route_accuracy, 1)}, aprobaciones indebidas{" "}
                       {e.unsafe_approvals.length}
                     </span>
+                    {e.reading && <ReadingReport r={e.reading} />}
                     {e.note && <span className="mt-1 block text-xs text-bad">{e.note}. No se puede promocionar.</span>}
                     {!e.passed && (
                       <ul className="mt-2 space-y-1 text-xs">
@@ -344,6 +387,52 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
   );
 }
 
+/** Acierto por formato. En rojo, los que bloquean: leen peor que la versión activa o inventan un valor. */
+function ReadingReport({ r }: { r: NonNullable<Evaluation["reading"]> }) {
+  const failed = r.results.filter((x) => Object.keys(x.wrong).length > 0);
+  return (
+    <div className="mt-2 text-xs">
+      <p className="font-medium">
+        Lectura: {pct(r.field_accuracy, 1)} en {num(r.cases)} documentos
+      </p>
+      <ul className="mt-1 text-muted">
+        {Object.entries(r.layouts).map(([name, g]) => (
+          <li key={name} className={r.worse.includes(name) ? "font-semibold text-bad" : ""}>
+            {name}: {num(g.right)} de {num(g.fields)} datos (la activa, {num(r.active[name])})
+          </li>
+        ))}
+      </ul>
+      {!r.passed && (
+        <p className="mt-1 font-medium text-bad">
+          {[
+            r.worse.length > 0 && "Lee peor que la versión activa",
+            r.newly_invented.length > 0 && "Da valores que no están en el documento",
+          ]
+            .filter(Boolean)
+            .join(". ")}
+          . No se puede promocionar.
+        </p>
+      )}
+      {failed.length > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer font-medium text-brand">Datos mal leídos</summary>
+          <ul className="mt-1 space-y-1">
+            {failed.map((x) => (
+              <li key={x.id}>
+                <span className="font-medium">{x.title}</span>
+                {": "}
+                {Object.entries(x.wrong)
+                  .map(([name, w]) => `${name} (${STEP[w.step]})`)
+                  .join(", ")}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 /** El estado inicial se copia al abrir: el refresco periódico no pisa lo que se escribe. */
 function DraftForm({ agentId, active, onDone }: { agentId: string; active: Version; onDone: () => Promise<void> }) {
   const { call } = useSession();
@@ -377,7 +466,7 @@ function DraftForm({ agentId, active, onDone }: { agentId: string; active: Versi
         save();
       }}
     >
-      <div className="grid items-end gap-3 sm:grid-cols-2">
+      <div className="grid items-end gap-3 empty:hidden sm:grid-cols-2">
         {Object.entries(thresholds).map(([key, value]) => (
           <label key={key} className="block">
             <span className="text-muted">{THRESHOLD[key] ?? key}</span>

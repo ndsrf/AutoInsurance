@@ -75,6 +75,13 @@ export const FORMAT: Record<string, [string, Tone]> = {
   CHANGED: ["Ha cambiado", "warn"],
   OTHER: ["No estándar", "warn"],
   SCANNED: ["Escaneado", "info"],
+  EMAIL: ["Correo sin PDF", "info"],
+};
+
+/** Los dos pasos de la lectura con IA. */
+export const STEP: Record<string, string> = {
+  ingestion: "Ingesta",
+  interpretation: "Interpretación",
 };
 
 export const EVENT: Record<string, string> = {

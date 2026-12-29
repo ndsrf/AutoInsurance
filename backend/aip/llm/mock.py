@@ -1,10 +1,12 @@
 """Sustituto determinista del modelo, para la demo sin claves.
 
 Lee el texto real del PDF y gradúa la confianza según cómo está escrito. Entiende los formatos
-de `documents/variants.py`; con otros deja datos sin encontrar.
+de `documents/variants.py`; con otros deja datos sin encontrar. Hace los dos pasos por separado:
+`locate` es la Ingesta e `interpret`, la Interpretación.
 """
 
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from .schemas import HEDGES, SPECS, FieldSpec, normalize
@@ -43,6 +45,47 @@ ALIASES = {
 }
 
 
+# Frases con las que una carta o un correo dan cada dato. `v` es el valor y `q` la cita.
+_NAME = r"(?-i:[A-ZÁÉÍÓÚÑ][\w&-]*(?: (?:(?:de|del|la|las|los|y) )*[A-ZÁÉÍÓÚÑ][\w&-]*)*)"
+_MONEY = r"\d{1,3}(?:\.\d{3})+(?:,\d{2})? ?(?:€|EUR|euros)|\d+(?:,\d{2})? ?(?:€|EUR|euros)"
+_DATE = r"\d{2}/\d{2}/\d{4}"
+_WHO = (
+    rf"(?P<q>\b(?:a nombre de|la empresa) (?P<v>{_NAME}))",
+    rf"(?P<q>\b(?:mi|nuestr[oa]|el|la) client[ea],? (?P<v>{_NAME}))",
+)
+PROSE = {
+    "tomador": _WHO,
+    "asegurado": _WHO,
+    "nif": (r"(?P<q>\b(?:NIF|CIF|DNI):? (?P<v>\[\[NIF_\d+\]\]|[A-Z]?\d{7,8}[A-Z]?))",),
+    "actividad": (r"(?P<q>\bse dedica a (?P<v>[^,.;]+))", r"(?P<q>\bdestinad[oa] a (?P<v>[^,.;]+))"),
+    "direccion": (r"(?P<q>\b(?:situad|ubicad)[oa] en (?P<v>[^.;]+?))(?=[.;]| y (?:fue )?construid|$)",),
+    "anio_construccion": (r"(?P<q>\bconstruid[oa] en (?:el año )?(?P<v>\d{4}))",),
+    "proteccion": (r"(?P<q>\b(?:dispone de|cuenta con|protegid[oa] con) (?P<v>[^,.;]+))",),
+    "superficie": (r"(?P<q>(?P<v>\d[\d.]*) (?:m2|m²|metros cuadrados))",),
+    "suma_asegurada": (rf"(?P<q>\b(?:suma asegurada|asegurar\w*|capital)[^.;]{{0,40}}? (?P<v>{_MONEY}))",),
+    "efecto": (rf"(?P<q>\b(?:efecto|a partir del|desde el)(?: (?:el|del|desde el))? (?P<v>{_DATE}))",),
+    "edad": (r"(?P<q>\b(?:tiene|de) (?P<v>\d{2}) años)(?! de)",),
+    "profesion": (r"(?P<q>\btrabaja (?:como|de) (?P<v>[^,.;]+?))(?=[,.;]| y |$)",),
+    "fumador": (r"(?P<q>\b(?P<v>no) (?:fuma|es fumador|es fumadora)\b)", r"(?P<q>\b(?P<v>sí),? fuma\b)"),
+    "imc": (r"(?P<q>\b(?:IMC|índice de masa corporal)(?: es)?(?: de)? (?P<v>\d{2}(?:,\d+)?))",),
+    "antecedentes": (r"(?P<q>\bantecedentes médicos,? (?P<v>ninguno|[^,.;]+))",),
+    "capital": (rf"(?P<q>\bcapital[^.;]{{0,40}}? (?P<v>{_MONEY}))",),
+    "poliza": (r"(?P<q>\b(?P<v>POL-\d{4}-\d+))",),
+    "referencia": (r"(?P<q>\b(?P<v>(?:POL|END)-\d{4}-\d+))",),
+    "cobertura": (
+        r"(?P<q>\b(?:añadir|incluir) la (?:cobertura|garantía) de (?P<v>[^,.;]+?))(?=[,.;]| y |$)",
+    ),
+    "fecha": (rf"(?P<q>\b(?:ocurrió|ocurrido|pasado|día|fecha)(?: el)?(?: día)? (?P<v>{_DATE}))",),
+    "tipo": (r"(?P<q>\b(?P<v>daños por agua|incendio|robo|rotura de cristales)\b)",),
+    "factura": (r"(?P<q>\bfactura (?:n\.º |número )?(?P<v>F-\d{4}-\d+))",),
+    "importe": (rf"(?P<q>\b(?:importe|asciende|reclama\w*|transferid\w*)[^.;]{{0,30}}? (?P<v>{_MONEY}))",),
+    "beneficiario": (rf"(?P<q>\b(?:abon|pag|ingres)\w+ a (?P<v>{_NAME}))",),
+    "iban": (r"(?P<q>\b(?:IBAN|cuenta):? (?P<v>\[\[IBAN_\d+\]\]|ES\d{2}[ \d]{20,24}))",),
+    "ordenante": (rf"(?P<q>\bordenad[oa] por (?P<v>{_NAME}))",),
+    "ref_banco": (r"(?P<q>\b(?P<v>TRF-\d+))",),
+}
+
+
 LONG = {"descripcion"}  # ocupa varios renglones
 
 
@@ -62,14 +105,15 @@ def _find(spec: FieldSpec, pages: list[str], others: str) -> dict[str, Any]:
     # El pie de cada página repite el título.
     title = re.escape(next(iter(pages[0].strip().splitlines()), "") or "\0")
     for number, page in enumerate(pages, 1):
-        m = re.search(rf"(?m)^[ \t]*{re.escape(spec.label)}:[ \t]*(\S.*?)?[ \t]*$", page)
+        m = re.search(rf"(?mi)^[ \t]*{re.escape(spec.label)}:[ \t]*(\S.*?)?[ \t]*$", page)
         if m and m.group(1) is None and not _continues(spec, page[m.end() :], rf"{others}|{title}"):
             return _field(spec, "", 0, "", 0.0)
         if m and m.group(1):
             conf = 0.98 if spec.type in ("money", "date", "nif", "iban") else 0.96
             if HEDGES.search(m.group(1)):
                 conf -= 0.18
-            return _field(spec, m.group(1), number, m.group().strip(), conf)
+            value = m.group(1) if spec.type == "text" else m.group(1).rstrip(".")
+            return _field(spec, value, number, m.group().strip(), conf)
     for number, page in enumerate(pages, 1):
         # Tablas y escaneados: sin dos puntos fiables y, a veces, con el valor en otro renglón.
         # El valor llega hasta el siguiente dato conocido, el siguiente apartado o el final.
@@ -81,7 +125,7 @@ def _find(spec: FieldSpec, pages: list[str], others: str) -> dict[str, Any]:
             return _field(spec, value, number, m.group().strip(), conf)
     for number, page in enumerate(pages, 1):
         flat = " ".join(page.split())
-        for pattern in spec.prose:
+        for pattern in (*spec.prose, *PROSE.get(spec.name, ())):
             if m := re.search(pattern, flat, re.IGNORECASE):
                 quote = m["q"]
                 conf = 0.94 - (0.16 if HEDGES.search(quote) else 0)
@@ -99,9 +143,52 @@ def _field(spec: FieldSpec, value: str, page: int, quote: str, conf: float) -> d
     }
 
 
+@dataclass(frozen=True)
+class Passage:
+    """Un trozo literal del documento y el campo del que habla."""
+
+    name: str
+    page: int
+    quote: str
+
+
+def locate(kind: str, pages: list[str]) -> dict[str, Any]:
+    names = _all_names(kind)
+    pages = _one_per_line(pages, names)
+    found = [_find(s, pages, names) for s in SPECS[kind]]
+    return {"fields": [{k: f[k] for k in ("name", "page", "quote")} for f in found if f["quote"]]}
+
+
+def interpret(kind: str, passages: list[Passage]) -> dict[str, Any]:
+    names = _all_names(kind)
+    fields = []
+    for spec in SPECS[kind]:
+        mine = [p for p in passages if p.name == spec.name]
+        read = [_find(spec, [p.quote], names) | {"page": p.page} for p in mine]
+        if spec.name in LONG and mine and not any(f["value"] for f in read):
+            # El apartado entero es el dato: la cita ya no lleva su título.
+            read = [_field(spec, p.quote, p.page, p.quote, 0.94) for p in mine]
+        fields.append(next((f for f in read if f["value"]), _field(spec, "", 0, "", 0.0)))
+    return _answer(fields)
+
+
 def extract(kind: str, pages: list[str]) -> dict[str, Any]:
-    names = "|".join(_names(s) for s in SPECS[kind])
-    fields = [_find(s, pages, names) for s in SPECS[kind]]
+    """Los dos pasos en uno, como antes de separarlos."""
+    names = _all_names(kind)
+    pages = _one_per_line(pages, names)
+    return _answer([_find(s, pages, names) for s in SPECS[kind]])
+
+
+def _one_per_line(pages: list[str], names: str) -> list[str]:
+    """«Edad: 41. Fumador: No», como se escribe en un correo, son dos datos."""
+    return [re.sub(rf"(?i)[.;,][ \t\n]+(?=(?:{names}):)", "\n", page) for page in pages]
+
+
+def _all_names(kind: str) -> str:
+    return "|".join(_names(s) for s in SPECS[kind])
+
+
+def _answer(fields: list[dict[str, Any]]) -> dict[str, Any]:
     found = [f for f in fields if f["value"]]
     doubts = [f["name"] for f in found if f["confidence"] < 0.9]
     summary = f"{len(found)} de {len(fields)} campos localizados."

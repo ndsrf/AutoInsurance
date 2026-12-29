@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { CaseHeader, Confidence, display, DocumentViewer, useFocus, type Focus } from "@/components/case";
+import { CaseHeader, Confidence, display, DocumentViewer, readBy, useFocus, type Focus } from "@/components/case";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Table, Tabs } from "@/components/ui";
 import { FORMAT, KIND, num, pct, show, when } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
-import type { CaseDetail, Evidence, Kind, Reading } from "@/lib/types";
+import type { CaseDetail, Evidence, Kind, Reading, StepUse } from "@/lib/types";
 
 interface Row {
   id: string;
@@ -35,7 +35,7 @@ interface Group {
 interface Preview {
   kind: Kind;
   needs_person: string | null;
-  extraction: { fields: Record<string, Evidence>; reading: Reading; summary: string };
+  extraction: { fields: Record<string, Evidence>; reading: Reading; summary: string; model: string; steps?: StepUse[] };
 }
 
 type Filter = "pending" | "reviewed" | "all";
@@ -58,7 +58,7 @@ export default function Page() {
     <div className="space-y-4">
       <PageTitle title="Lecturas" />
       <p className="max-w-3xl text-sm text-muted">
-        Qué se ha entendido de cada PDF. Un formato conocido se lee sin IA. Los demás se leen con IA y una persona los
+        Qué se ha entendido de cada PDF o correo. Un formato conocido se lee sin IA. Los demás se leen con IA y una persona los
         confirma antes de decidir.
       </p>
       {(rows.error || groups.error) && <ErrorNote>{rows.error ?? groups.error}</ErrorNote>}
@@ -354,6 +354,7 @@ function TryPdf() {
           </p>
           <p className="px-4 py-2 text-sm text-muted">
             {found.needs_person ?? "Se lee sin IA y sin que nadie lo confirme."} {found.extraction.summary}
+            {readBy(found.extraction)}
           </p>
           <Table head={["Dato", "Valor", "Página", "Confianza"]}>
             {Object.entries(found.extraction.fields).map(([name, e]) => (

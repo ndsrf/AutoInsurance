@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -11,6 +12,7 @@ from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 from .. import config
 from ..contracts import AgentConfig, CasePatch, PayoutInput, ProductConfig
 from ..db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, Notification, ProductVersion, Session
+from ..registry import INGESTION, READERS
 from ..security.crypto import customer_ref, key_id_for
 from ..security.identity import current_identity
 from ..temporal import connect
@@ -20,30 +22,40 @@ from .http import call
 @activity.defn
 async def load_agent_config(agent_id: str) -> AgentConfig:
     """Fija la versión activa. El workflow la conserva aunque después se promocione otra."""
+    wanted = [agent_id, INGESTION] if agent_id in READERS else [agent_id]
     async with Session() as s:
-        rows = list(
+        found = list(
             await s.scalars(
                 select(AgentVersion).where(
-                    AgentVersion.agent_id == agent_id,
+                    AgentVersion.agent_id.in_(wanted),
                     AgentVersion.status.in_(["active", "shadow"]),
                 )
             )
         )
-    active = next(r for r in rows if r.status == "active")
+    rows = [r for r in found if r.agent_id == agent_id]
     shadow = next((r for r in rows if r.status == "shadow"), None)
-    return AgentConfig(
-        agent_id=agent_id,
-        version=active.version,
-        prompt_version=active.prompt_version,
-        provider=active.provider,
-        model=active.model,
-        fallback_provider=active.fallback_provider,
-        fallback_model=active.fallback_model,
-        prompt_template=active.prompt_template,
-        tool_allowlist=active.tool_allowlist,
-        thresholds=active.thresholds,
+    ingestion = next((r for r in found if r.agent_id == INGESTION and r.status == "active"), None)
+    return config_of(
+        next(r for r in rows if r.status == "active"),
         shadow_version=shadow.version if shadow else None,
         shadow_thresholds=shadow.thresholds if shadow else None,
+        ingestion=config_of(ingestion) if ingestion and agent_id != INGESTION else None,
+    )
+
+
+def config_of(row: AgentVersion, **extra: Any) -> AgentConfig:
+    return AgentConfig(
+        agent_id=row.agent_id,
+        version=row.version,
+        prompt_version=row.prompt_version,
+        provider=row.provider,
+        model=row.model,
+        fallback_provider=row.fallback_provider,
+        fallback_model=row.fallback_model,
+        prompt_template=row.prompt_template,
+        tool_allowlist=row.tool_allowlist,
+        thresholds=row.thresholds,
+        **extra,
     )
 
 

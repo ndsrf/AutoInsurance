@@ -1,5 +1,8 @@
 """Cliente del agente de extracción.
 
+Son dos pasos, cada uno con su versión, su prompt y su modelo: la Ingesta localiza los fragmentos que
+hablan de cada dato y la Interpretación dice qué valor tienen.
+
 El modelo propone valores con cita. Este módulo (código determinista) comprueba que
 cada cita existe en la página indicada y convierte los tipos; lo que no se verifica
 queda con confianza 0.
@@ -16,11 +19,11 @@ from typing import Any
 from opentelemetry import trace as otel
 
 from .. import config
-from ..contracts import AgentConfig, Evidence, Extraction, Gap
+from ..contracts import AgentConfig, Evidence, Extraction, Gap, StepUse
 from ..documents.reader import contains_quote
 from . import mock, traces
 from .redaction import Redactor, injection_flags
-from .schemas import EXPECTED, OUTPUT_SCHEMA, SPECS, is_blank, normalize
+from .schemas import EXPECTED, LOCATE_SCHEMA, OUTPUT_SCHEMA, SPECS, is_blank, normalize
 
 MAX_OUTPUT_TOKENS = 8000
 tracer = otel.get_tracer("aip.llm")
@@ -55,15 +58,45 @@ class Attempt:
     tokens_in: int
     tokens_out: int
     latency_ms: int
+    agent_id: str
+    config_version: str
+    prompt_version: str
 
+
+@dataclass(frozen=True)
+class Step:
+    """Qué se le pide al modelo en una llamada."""
+
+    schema: dict[str, Any]
+    # El lector simulado de este paso: recibe el tipo y el mismo material que el modelo.
+    mock: Callable[[str, list[Any]], dict[str, Any]]
+
+
+INGEST = Step(LOCATE_SCHEMA, mock.locate)
+INTERPRET = Step(OUTPUT_SCHEMA, mock.interpret)
+READ = Step(OUTPUT_SCHEMA, mock.extract)  # los dos a la vez: Expedientes anteriores a la separación
 
 Tracer = Callable[[Attempt], Awaitable[None]]
 
 
+def _wanted(kind: str) -> str:
+    return "\n".join(f"- {s.name}: {s.label} ({s.type})" for s in SPECS[kind])
+
+
 def build_prompt(cfg: AgentConfig, kind: str, pages: list[str]) -> tuple[str, str]:
-    wanted = "\n".join(f"- {s.name}: {s.label} ({s.type})" for s in SPECS[kind])
-    system = f"{cfg.prompt_template}\n\nCampos a extraer:\n{wanted}"
+    system = f"{cfg.prompt_template}\n\nCampos a extraer:\n{_wanted(kind)}"
     body = "\n\n".join(f'<pagina numero="{i}">\n{p}\n</pagina>' for i, p in enumerate(pages, 1))
+    return system, f"<documento_externo>\n{body}\n</documento_externo>"
+
+
+def interpretation_prompt(cfg: AgentConfig, kind: str, found: list[mock.Passage]) -> tuple[str, str]:
+    system = (
+        f"{cfg.prompt_template}\n\nDel documento recibes solo los fragmentos que hablan de cada campo. "
+        f"Cita el texto del fragmento y su página.\n\nCampos a extraer:\n{_wanted(kind)}"
+    )
+    body = "\n\n".join(
+        f'<fragmento campo="{p.name}" pagina="{p.page}">\n{p.quote}\n</fragmento>' for p in found
+    )
     return system, f"<documento_externo>\n{body}\n</documento_externo>"
 
 
@@ -71,8 +104,10 @@ def estimate_tokens(text: str) -> int:
     return len(text) // 4 + 1
 
 
-async def _call_mock(model: str, kind: str, system: str, user: str, pages: list[str]) -> RawAnswer:
-    payload = mock.extract(kind, pages)
+async def _call_mock(
+    model: str, kind: str, system: str, user: str, material: list[Any], step: Step
+) -> RawAnswer:
+    payload = step.mock(kind, material)
     return RawAnswer(
         payload,
         "mock",
@@ -83,7 +118,9 @@ async def _call_mock(model: str, kind: str, system: str, user: str, pages: list[
     )
 
 
-async def _call_anthropic(model: str, kind: str, system: str, user: str, pages: list[str]) -> RawAnswer:
+async def _call_anthropic(
+    model: str, kind: str, system: str, user: str, material: list[Any], step: Step
+) -> RawAnswer:
     import anthropic
 
     # Sin `fallbacks` del servidor: en este entorno el modelo exacto está fijado en el
@@ -97,7 +134,7 @@ async def _call_anthropic(model: str, kind: str, system: str, user: str, pages: 
                 messages=[{"role": "user", "content": user}],
                 output_config={
                     "effort": "medium",
-                    "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
+                    "format": {"type": "json_schema", "schema": step.schema},
                 },
             )
         except anthropic.AnthropicError as e:
@@ -108,7 +145,9 @@ async def _call_anthropic(model: str, kind: str, system: str, user: str, pages: 
     return RawAnswer(_parse(text), "anthropic", r.model, r.usage.input_tokens, r.usage.output_tokens, 0)
 
 
-async def _call_openai(model: str, kind: str, system: str, user: str, pages: list[str]) -> RawAnswer:
+async def _call_openai(
+    model: str, kind: str, system: str, user: str, material: list[Any], step: Step
+) -> RawAnswer:
     import openai
 
     async with openai.AsyncOpenAI(api_key=config.OPENAI_API_KEY, timeout=90) as c:
@@ -122,7 +161,7 @@ async def _call_openai(model: str, kind: str, system: str, user: str, pages: lis
                 ],
                 response_format={
                     "type": "json_schema",
-                    "json_schema": {"name": "extraction", "strict": True, "schema": OUTPUT_SCHEMA},
+                    "json_schema": {"name": "extraction", "strict": True, "schema": step.schema},
                 },
             )
         except openai.OpenAIError as e:
@@ -170,20 +209,18 @@ def _chain(cfg: AgentConfig) -> list[tuple[str, str]]:
     return chain
 
 
-async def extract(
+async def _ask(
     cfg: AgentConfig,
+    step: Step,
     kind: str,
-    pages: list[str],
-    reserve: Callable[[int], Awaitable[None]] | None = None,
-    trace: Tracer | None = None,
-) -> tuple[Extraction, int]:
-    """Devuelve la extracción verificada y la latencia en ms.
-
-    `reserve` recibe la estimación de tokens antes de cada llamada y puede vetarla.
-    """
-    redactor = Redactor()
-    safe = redactor.redact_pages(pages)
-    system, user = build_prompt(cfg, kind, safe)
+    prompt: tuple[str, str],
+    material: list[Any],
+    reserve: Callable[[int], Awaitable[None]] | None,
+    trace: Tracer | None,
+) -> RawAnswer:
+    """Una respuesta utilizable, del proveedor principal o del de respaldo de esta versión."""
+    system, user = prompt
+    who = (cfg.agent_id, cfg.version, cfg.prompt_version)
     last: ProviderError | None = None
     for provider, model in _chain(cfg):
         if reserve:
@@ -200,18 +237,18 @@ async def extract(
                 }
             )
             try:
-                raw = await PROVIDERS[provider](model, kind, system, user, safe)
+                raw = await PROVIDERS[provider](model, kind, system, user, material, step)
             except ProviderError as e:
                 last = e
                 span.set_status(otel.StatusCode.ERROR, str(e))
                 if trace:
                     elapsed = int((time.monotonic() - started) * 1000)
-                    await trace(Attempt(provider, model, system, user, None, str(e), 0, 0, elapsed))
+                    await trace(Attempt(provider, model, system, user, None, str(e), 0, 0, elapsed, *who))
                 continue
             span.set_attributes(
                 {"gen_ai.usage.input_tokens": raw.tokens_in, "gen_ai.usage.output_tokens": raw.tokens_out}
             )
-        latency = int((time.monotonic() - started) * 1000)
+        raw.latency_ms = int((time.monotonic() - started) * 1000)
         if trace:
             await trace(
                 Attempt(
@@ -223,22 +260,82 @@ async def extract(
                     None,
                     raw.tokens_in,
                     raw.tokens_out,
-                    latency,
+                    raw.latency_ms,
+                    *who,
                 )
             )
-        result = Extraction(
-            fields=traces.explain_gaps(kind, verify(kind, raw.payload["fields"], pages, redactor), pages),
-            summary=redactor.restore(str(raw.payload.get("summary", ""))),
-            injection_flags=injection_flags(pages),
-            redacted=redactor.counts,
-            provider=raw.provider,
-            model=raw.model,
-            prompt_version=cfg.prompt_version,
-            tokens_in=raw.tokens_in,
-            tokens_out=raw.tokens_out,
-        )
-        return result, latency
+        return raw
     raise last or ProviderError("Sin proveedor")
+
+
+def passages(kind: str, proposed: list[Any], pages: list[str]) -> list[mock.Passage]:
+    """Los fragmentos que de verdad están en su página. Uno inventado no llega al segundo paso."""
+    names = {s.name for s in SPECS[kind]}
+    out = []
+    for f in proposed:
+        if not isinstance(f, dict) or f.get("name") not in names:
+            continue
+        page, quote = f.get("page"), str(f.get("quote") or "")
+        if isinstance(page, int) and 1 <= page <= len(pages) and contains_quote(pages[page - 1], quote):
+            out.append(mock.Passage(f["name"], page, quote))
+    return list(dict.fromkeys(out))
+
+
+async def extract(
+    cfg: AgentConfig,
+    kind: str,
+    pages: list[str],
+    reserve: Callable[[int], Awaitable[None]] | None = None,
+    trace: Tracer | None = None,
+) -> tuple[Extraction, int]:
+    """Devuelve la extracción verificada y la latencia en ms.
+
+    `reserve` recibe la estimación de tokens antes de cada llamada y puede vetarla.
+    """
+    redactor = Redactor()
+    safe = redactor.redact_pages(pages)
+    answers: list[tuple[AgentConfig, RawAnswer]] = []
+
+    async def ask(who: AgentConfig, step: Step, prompt: tuple[str, str], material: list[Any]) -> RawAnswer:
+        raw = await _ask(who, step, kind, prompt, material, reserve, trace)
+        answers.append((who, raw))
+        return raw
+
+    located: list[str] = []
+    if cfg.ingestion:
+        raw = await ask(cfg.ingestion, INGEST, build_prompt(cfg.ingestion, kind, safe), safe)
+        found = passages(kind, raw.payload["fields"], safe)
+        located = list(dict.fromkeys(p.name for p in found))
+        proposed: dict[str, Any] = {"fields": [], "summary": "La Ingesta no ha encontrado ningún dato."}
+        if found:
+            proposed = (await ask(cfg, INTERPRET, interpretation_prompt(cfg, kind, found), found)).payload
+    else:
+        proposed = (await ask(cfg, READ, build_prompt(cfg, kind, safe), safe)).payload
+
+    last = answers[-1][1]
+    result = Extraction(
+        fields=traces.explain_gaps(kind, verify(kind, proposed["fields"], pages, redactor), pages),
+        summary=redactor.restore(str(proposed.get("summary", ""))),
+        injection_flags=injection_flags(pages),
+        redacted=redactor.counts,
+        provider=last.provider,
+        model=last.model,
+        prompt_version=cfg.prompt_version,
+        tokens_in=sum(a.tokens_in for _, a in answers),
+        tokens_out=sum(a.tokens_out for _, a in answers),
+        steps=[
+            StepUse(
+                agent_id=who.agent_id,
+                version=who.version,
+                provider=a.provider,
+                model=a.model,
+                prompt_version=who.prompt_version,
+            )
+            for who, a in answers
+        ],
+        located=located,
+    )
+    return result, sum(a.latency_ms for _, a in answers)
 
 
 FIGURE = re.compile(r"[A-Z]?\d[\d.,/-]*[A-Z]?")

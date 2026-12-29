@@ -11,10 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import Client
 
 from ... import config, registry
+from ...activities.core import config_of, load_agent_config
 from ...alerting import CHAIN_CHECK
-from ...contracts import Identity, Role
+from ...contracts import AgentConfig, Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
+from ...evals import reading
 from ...evals.runner import cases_for, run_evals
+from ...llm.client import ProviderError
 from ...security.codec import EncryptionCodec
 from ...security.crypto import KeyDestroyed, KmsKeys
 from ...security.identity import STAFF, require
@@ -68,6 +71,13 @@ async def set_switch(
     return dump(row)
 
 
+def step_of(agent_id: str) -> str | None:
+    """Qué hace con un documento: localizar los datos, interpretarlos o nada."""
+    if agent_id == registry.INGESTION:
+        return "ingestion"
+    return "interpretation" if agent_id in registry.READERS else None
+
+
 async def _shadow_stats(s: AsyncSession, agent_id: str, version: str) -> dict[str, int]:
     """En cuántos Expedientes recientes la versión en Shadow habría decidido otra cosa."""
     kinds = [kind for kind, agent in registry.AGENT_BY_KIND.items() if agent == agent_id]
@@ -107,6 +117,7 @@ async def agents(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]:
             {
                 "shadow": await _shadow_stats(s, sw.agent_id, shadow.version) if shadow else None,
                 "agent_id": sw.agent_id,
+                "step": step_of(sw.agent_id),
                 "label": sw.label,
                 "kill_switch": dump(sw),
                 "versions": [dump(v) for v in mine],
@@ -187,17 +198,53 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
     return dump(draft)
 
 
-@router.post("/agents/{agent_id}/versions/{version}/evaluate")
-async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
-    """Puerta de calidad: ejecuta el Golden Dataset con los umbrales y el prompt del borrador."""
-    row = await _version(s, agent_id, version)
-    saved = await saved_cases(s, agent_id)
+async def _active_readers(agent_id: str) -> dict[str, AgentConfig]:
+    """Configuración activa de quienes leen con esta versión: su ramo o, si es la Ingesta, todos."""
+    agents = registry.READERS if agent_id == registry.INGESTION else [agent_id]
+    return {a: await load_agent_config(a) for a in agents if a in registry.READERS}
+
+
+def _versions(active: dict[str, AgentConfig]) -> dict[str, str]:
+    found = {a: c.version for a, c in active.items()}
+    return found | {c.ingestion.agent_id: c.ingestion.version for c in active.values() if c.ingestion}
+
+
+def _with_draft(active: dict[str, AgentConfig], draft: AgentConfig) -> dict[str, AgentConfig]:
+    """Cada paso se prueba con el otro tal como está en marcha."""
+    if draft.agent_id == registry.INGESTION:
+        return {a: c.model_copy(update={"ingestion": draft}) for a, c in active.items()}
+    return {a: draft.model_copy(update={"ingestion": c.ingestion}) for a, c in active.items()}
+
+
+async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]]) -> dict[str, Any]:
+    """Primero, si decide bien; después, si lee al menos tan bien como la versión activa."""
+    active = await _active_readers(draft.agent_id)
+    candidate = _with_draft(active, draft) or {draft.agent_id: draft}
     report = await run_evals(
-        {agent_id: (row.thresholds, row.prompt_template)}, saved, {agent_id: (row.provider, row.model)}
+        {a: (c.thresholds, c.prompt_template) for a, c in candidate.items()},
+        saved,
+        {a: (c.provider, c.model) for a, c in candidate.items()},
+        next(iter(candidate.values())).ingestion,
     )
-    if not cases_for(agent_id):
+    if active:
+        cases = reading.dataset(draft.agent_id)
+        read = await reading.run_reading(candidate, cases)
+        report["reading"] = reading.compare(read, await reading.run_reading(active, cases))
+        report["passed"] = report["passed"] and report["reading"]["passed"]
+    if not cases_for(draft.agent_id):
         # Aprobar sin un solo caso propio sería dar por probado lo que nadie ha probado.
         report |= {"passed": False, "note": "El Golden Dataset no tiene casos de este agente"}
+    return report | {"evaluated_with": _versions(active)}
+
+
+@router.post("/agents/{agent_id}/versions/{version}/evaluate")
+async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+    """Puerta de calidad: los dos Golden Datasets con los umbrales, el prompt y el modelo del borrador."""
+    row = await _version(s, agent_id, version)
+    try:
+        report = await _evaluate(config_of(row), await saved_cases(s, agent_id))
+    except ProviderError as e:
+        raise HTTPException(503, f"No se ha podido evaluar: {e}") from e
     row.evaluation = report
     await _audit(
         s, ident, "CONFIG_EVALUATED", {"agent": agent_id, "version": version, "passed": report["passed"]}
@@ -206,13 +253,25 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
     return dump(row)
 
 
+async def _stale_blocker(agent_id: str, report: dict[str, Any]) -> str | None:
+    """La evaluación solo vale para las versiones con las que se hizo: el otro paso pudo cambiar."""
+    now, then = _versions(await _active_readers(agent_id)), report.get("evaluated_with") or {}
+    if changed := sorted(a for a, v in now.items() if then.get(a) != v):
+        return f"Ha cambiado la versión activa de {', '.join(changed)} después de evaluar: evalúala de nuevo"
+    return None
+
+
 async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, who: Identity) -> dict:
+    # De una en una: dos pasos promocionados a la vez darían una pareja que nadie ha evaluado.
+    await s.execute(select(func.pg_advisory_xact_lock(func.hashtext("agent-versions"))))
     row = await _version(s, agent_id, version)
     if row.status not in ("draft", "shadow"):
         raise HTTPException(409, f"La versión está en estado {row.status}")
     if not row.evaluation or not row.evaluation["passed"]:
         raise HTTPException(409, "Bloqueado: la versión no ha superado el Golden Dataset")
     if blocker := await new_cases_blocker(s, agent_id, row.evaluation):
+        raise HTTPException(409, blocker)
+    if blocker := await _stale_blocker(agent_id, row.evaluation):
         raise HTTPException(409, blocker)
     if status == "active":
         if row.created_by == who.sub:

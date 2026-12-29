@@ -9,6 +9,8 @@
 | Servidor de correo real | El canal de correo es un endpoint que recibe los resultados SPF, DKIM y DMARC como campos del formulario. El simulador y el CLI envían por ese mismo endpoint, así que pasan los mismos controles. |
 | Portal o usuario para el bróker | El bróker contesta por correo, SFTP o la API de documentos. Lo que dice por teléfono lo escribe una persona en el Expediente. |
 | Enviar correos de verdad | La Petición al bróker se guarda en el registro de avisos y se ve en el simulador. |
+| Juntar el PDF y el texto del correo que lo trae | En una solicitud nueva con PDF se lee el PDF y el texto no se tiene en cuenta. En una respuesta del bróker cuentan los dos. |
+| Leer la imagen o los adjuntos de un correo sin PDF | Solo se lee el texto. Las tablas de un correo HTML llegarían como texto seguido. |
 | Entender cualquier respuesta | Sin claves, el lector simulado entiende renglones como «Fumador: No» y los PDF de la demo. Lo demás lo completa una persona. |
 | Insistir al bróker | Se le pide una vez de forma automática. Si no contesta en plazo, decide una persona. |
 | Pedir siempre lo justo | Los indicios de que un dato está en el documento se buscan con una lista de palabras por campo (`backend/aip/llm/traces.py`). Una expresión que no esté en la lista puede acabar en una petición innecesaria. |
@@ -20,8 +22,9 @@
 | Leer bien cualquier PDF en modo simulado | El lector simulado entiende los formatos de `backend/aip/documents/variants.py`. Con otros deja datos sin encontrar y el Expediente espera a una persona. |
 | Leer letra manuscrita | El OCR es Tesseract en español, para texto impreso. Lee hasta 12 páginas por documento; las demás se marcan como no leídas. |
 | Guardar los envíos cuyo tipo no se reconoce | Se rechazan con 422 y un aviso. Por la API de documentos se puede indicar el tipo. |
+| Llevar una Lectura real al Golden Dataset de lectura | Los casos se añaden a mano, con datos ficticios ([cómo](../backend/aip/evals/reading_dataset/README.md)). |
 | Aprender formatos solo | Un formato nuevo se añade a mano a `backend/aip/documents/formats.py`. Las revisiones no cambian la Lectura. |
-| Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). El Golden Dataset prueba el recorrido PDF, extracción y reglas, no la calidad de un modelo. |
+| Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). Los dos Golden Datasets prueban el recorrido, no la calidad de un modelo. Con una clave, el de lectura sí compara modelos, pero son 19 casos ficticios. |
 | Aplicar la lista de herramientas de cada agente | `tool_allowlist` se guarda con la versión, pero ningún componente la comprueba. |
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
 | Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |

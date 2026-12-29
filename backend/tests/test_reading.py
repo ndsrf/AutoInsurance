@@ -13,8 +13,9 @@ from aip.contracts import Kind, ReadFormat, Reading
 from aip.documents import ocr, reader
 from aip.documents.classify import classify
 from aip.documents.formats import FORMATS, match
+from aip.documents.generator import mail_pdf
 from aip.documents.reader import pages_text, read_pages, render_page
-from aip.documents.variants import render
+from aip.documents.variants import LAYOUTS, render
 from aip.evals.runner import agent_config
 from aip.llm import client
 from aip.llm.reading import read_document
@@ -166,7 +167,7 @@ def test_quotes_are_highlighted_on_scans():
 
 # --- Tipo de documento --------------------------------------------------------------
 @pytest.mark.parametrize("kind", BY_KIND)
-@pytest.mark.parametrize("layout", ["standard", "changed", "table", "scanned"])
+@pytest.mark.parametrize("layout", LAYOUTS)
 def test_kind_is_recognised_in_every_layout(kind, layout):
     pages = read_pages(render(layout, kind, data(kind)), 2)
     assert classify([p.text for p in pages]) == kind
@@ -177,6 +178,14 @@ def test_kind_without_a_known_title():
     assert classify(letter) == Kind.CLAIM
     assert classify(["Buenos días, adjunto lo que me pidieron ayer."]) is None
     assert classify([""]) is None
+
+
+@pytest.mark.parametrize("kind", BY_KIND)
+async def test_an_email_is_never_a_known_format(kind):
+    """Ni siquiera si lleva pegada la solicitud estándar entera."""
+    ex, _ = await read_document(CFG, kind, mail_pdf("Solicitud", "\n".join(standard(kind))))
+    assert ex.reading.format == ReadFormat.EMAIL and ex.provider == "mock"
+    assert "correo" in confirmation_reason(ex.reading)
 
 
 def test_reason_stays_short():

@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 
 from ..contracts import AgentConfig, Extraction, ReadFormat, Reading
-from ..documents.formats import match
+from ..documents.formats import MAIL_TITLE, match
 from ..documents.reader import Page, read_pages
 from .client import Tracer, extract
 from .redaction import injection_flags
@@ -13,6 +13,10 @@ from .redaction import injection_flags
 def classify_format(kind: str, pages: list[Page]) -> tuple[Reading, Extraction | None]:
     """El formato y, si es uno conocido, sus datos."""
     texts = [p.text for p in pages]
+    first = next((line for line in texts[0].splitlines() if line.strip()), "") if texts else ""
+    if first.strip().startswith(MAIL_TITLE):
+        # Aunque lleve pegada una solicitud entera, lo ha escrito alguien a mano.
+        return Reading(format=ReadFormat.EMAIL), None
     found = match(kind, texts)
     ocr_pages = [i for i, p in enumerate(pages, 1) if p.ocr]
     if ocr_pages:

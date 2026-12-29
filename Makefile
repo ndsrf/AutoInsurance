@@ -39,8 +39,8 @@ lint: tools ## Estilo, eval prohibido y formato
 test: tools ## Reglas, seguridad, workflows, arquitectura y documentación
 	$(TESTS)
 
-eval: tools ## Golden Dataset de 15 casos
-	$(TESTS) python -m aip.evals.runner
+eval: tools ## Los dos Golden Datasets: 15 casos de decisión y 19 de lectura
+	$(TESTS) sh -c "python -m aip.evals.runner && python -m aip.evals.reading"
 
 spec: ## Valida las especificaciones y los cambios de OpenSpec
 	docker compose run --rm spec

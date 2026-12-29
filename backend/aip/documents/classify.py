@@ -4,9 +4,10 @@ Con seguridad solo dice lo que es un Formato conocido. Las palabras son la reser
 """
 
 import re
+from collections.abc import Mapping, Sequence
 
 from ..contracts import DocType, Kind
-from ..llm.schemas import SPECS
+from ..llm.schemas import SPECS, FieldSpec
 from .formats import match
 from .reader import Page
 
@@ -71,12 +72,14 @@ IDENTITY = {
 }
 
 
-def known_kind(pages: list[Page]) -> Kind | None:
-    """El trámite, si es un Formato conocido que encaja entero. Con OCR nunca lo es."""
+def known_kind(pages: list[Page], forms: Mapping[str, Sequence[FieldSpec]] = SPECS) -> Kind | None:
+    """El trámite, si es un Formato conocido que encaja entero. Con OCR nunca lo es.
+
+    `forms`: los campos de la Compañía. Sus casillas propias no hacen desconocido al formulario."""
     if any(p.ocr for p in pages):
         return None
     texts = [p.text for p in pages]
-    return next((Kind(kind) for kind in SPECS if match(kind, texts).exact), None)
+    return next((Kind(kind) for kind, specs in forms.items() if match(kind, texts, specs).exact), None)
 
 
 def nothing_to_read(pages: list[str]) -> bool:

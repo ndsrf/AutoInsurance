@@ -118,6 +118,7 @@ def property_application(d: dict[str, Any]) -> bytes:
                 ("kv", ("Suma asegurada", euros(d["suma_asegurada"]))),
                 ("p", "Coberturas solicitadas: incendio, daños por agua, robo y cristales."),
                 *([("p", d["extra"])] if d.get("extra") else []),
+                *(("kv", pair) for pair in d.get("own", [])),
             ],
         ],
     )  # fmt: skip
@@ -143,6 +144,7 @@ def life_application(d: dict[str, Any]) -> bytes:
                 ("kv", ("Índice de masa corporal", str(d["imc"]).replace(".", ","))),
                 ("kv", ("Antecedentes médicos", d.get("antecedentes", "Ninguno"))),
                 *([("p", d["extra"])] if d.get("extra") else []),
+                *(("kv", pair) for pair in d.get("own", [])),
             ],
             [
                 ("h", "3. Capital"),

@@ -413,7 +413,7 @@ async def test_an_automatic_decision_names_its_rules_and_who_answers_for_them(ha
     rules = final.data["automatic"]["rules"]
     assert [(r["rules"], r["version"]) for r in rules] == [
         ("property-uw-agent", "v1"),
-        ("tarifa Property", "v1"),
+        ("reglas de Compañía A", "v1"),
     ]
     assert rules[0]["responsible"] == {"sub": "admin.arch", "name": "Alex"}
     assert final.details["decided_by_rules"] == rules
@@ -539,7 +539,11 @@ async def test_each_person_sees_the_limits_of_their_colleagues(api):
         members = (await api.call(person, "GET", "/team")).json()["members"]
         return {m["username"]: m["limits"] for m in members}
 
-    assert await seen(LAURA) == {LAURA.sub: {"CLAIM": 5_000}, HUGO.sub: {"CLAIM": 250_000}}
+    assert await seen(LAURA) == {
+        LAURA.sub: {"CLAIM": 5_000},
+        HUGO.sub: {"CLAIM": 250_000},
+        "rosa.claims": {"CLAIM": 250_000},
+    }
     assert (await seen(DAVID))[SERGIO.sub] == {"PAYOUT": 250_000, "PREMIUM": 0}
     assert LAURA.sub not in await seen(ANA)
     assert set(await seen(ALEX)) == set(await seen(SUPERUSER)) == set(AUTHORITY_LIMITS)

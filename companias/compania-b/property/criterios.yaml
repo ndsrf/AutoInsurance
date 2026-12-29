@@ -1,0 +1,19 @@
+- id: actividad-excluida
+  si:
+    - actividad contiene [pirotecnia, explosivos, discoteca]
+  entonces: rechazar
+  motivo: "No trabajamos esta actividad: {coincide}"
+
+- id: cubierta-combustible
+  si:
+    - cubierta contiene [sándwich, poliuretano, madera]
+    - proteccion = ninguna
+  entonces: rechazar
+  motivo: Cubierta combustible sin protección contra incendios
+
+- id: edificio-antiguo
+  si:
+    - anio_construccion < 1960
+    - siniestros_previos >= 1
+  entonces: revisar
+  motivo: "Edificio de {anio_construccion} con siniestros recientes"

@@ -110,6 +110,7 @@ class Case(Base):
     premium: Mapped[Decimal | None]
     config_version: Mapped[str | None]
     workflow_version: Mapped[int | None]  # ver `workflow_versions.of_case`
+    rules_version: Mapped[str | None]  # la que tiene fijada; nula en los anteriores a los paquetes
     qa_sampled: Mapped[bool] = mapped_column(default=False)
     document: Mapped[dict[str, Any] | None]
     data: Mapped[dict[str, Any]] = mapped_column(default=dict)
@@ -194,6 +195,28 @@ class ProductVersion(Base):
     approved_by: Mapped[str | None]
     approved_at: Mapped[datetime | None]
     responsible: Mapped[str | None]  # responde de lo que esta versión decide sin intervención
+
+
+class RuleVersion(Base):
+    """Versión del paquete de reglas de la Compañía. El estado sale de las fechas: ver `rulebook_store`."""
+
+    __tablename__ = "rule_versions"
+    __table_args__ = {"schema": "core"}
+    version: Mapped[str] = mapped_column(primary_key=True)
+    number: Mapped[int] = mapped_column(unique=True)
+    company: Mapped[str]
+    content: Mapped[dict[str, Any]]
+    digest: Mapped[str]
+    notes: Mapped[str] = mapped_column(default="")
+    origin: Mapped[dict[str, Any]]  # de dónde sale: portal, ficheros, manual o vuelta a otra versión
+    created_by: Mapped[str]
+    created_at: Mapped[datetime] = created()
+    evaluation: Mapped[dict[str, Any] | None]
+    approvals: Mapped[list[dict[str, Any]]] = mapped_column(default=list)  # quién aprueba qué secciones
+    approved_at: Mapped[datetime | None]  # con todas las aprobaciones
+    effective_at: Mapped[datetime | None]
+    # Sección -> quien responde de lo que sus reglas deciden sin intervención: su último aprobador.
+    responsibles: Mapped[dict[str, Any]] = mapped_column(default=dict)
 
 
 class KillSwitch(Base):
@@ -379,7 +402,8 @@ class Policy(Base):
     signed_at: Mapped[datetime | None]
     premium_paid_at: Mapped[datetime | None]
     source_case: Mapped[str | None]
-    product_version: Mapped[str | None]  # nula en las anteriores al Registro de producto
+    product_version: Mapped[str | None]  # solo en las del Registro de producto, anterior a los paquetes
+    rules_version: Mapped[str | None]  # con la que se calculó su prima
     created_at: Mapped[datetime] = created()
 
 

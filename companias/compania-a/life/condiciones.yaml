@@ -1,0 +1,4 @@
+automatico_hasta: 300000         # capital
+dos_firmas_por_encima_de: 1000000
+coberturas: [Fallecimiento]
+franquicia: 0

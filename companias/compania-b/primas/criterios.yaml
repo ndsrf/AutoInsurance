@@ -1,0 +1,5 @@
+- id: cobro-grande
+  si:
+    - importe_recibido > 5000
+  entonces: revisar
+  motivo: "Cobro de más de {limite}"

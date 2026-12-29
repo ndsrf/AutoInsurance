@@ -110,6 +110,8 @@ export interface CaseRow {
   premium: number | null;
   config_version: string | null;
   workflow_version: number | null;
+  /** Versión de las reglas de la compañía con las que se decide. */
+  rules_version: string | null;
   qa_sampled: boolean;
   document: CaseDocument | null;
   waiting_until: string | null;
@@ -144,6 +146,8 @@ export interface FieldSpec {
   label: string;
   type: string;
   critical: boolean;
+  question?: string;
+  options?: string[];
 }
 
 export interface Reading {

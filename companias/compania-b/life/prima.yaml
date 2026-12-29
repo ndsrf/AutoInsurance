@@ -1,0 +1,10 @@
+base: capital
+pasos:
+  - nombre: Mortalidad
+    tasa_por_mil: mortalidad
+    si_no_consta: 6
+  - nombre: Gastos y margen
+    fijo: 1.5
+prima_minima: 90
+recargo_por_cobertura: 0.1
+perfil: {medio_desde: 1.05, alto_desde: 1.5}

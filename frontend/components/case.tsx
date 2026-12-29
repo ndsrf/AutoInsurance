@@ -47,6 +47,8 @@ export function CaseHeader({ c }: { c: CaseDetail }) {
       </div>
       <p className="mt-1 text-sm text-muted">
         {c.id} · {KIND[c.kind]} · {CHANNEL[c.channel]} · {c.broker_id}
+        {/* En suscripción sale junto a la tarifa. */}
+        {c.rules_version && c.kind !== "PROPERTY" && c.kind !== "LIFE" && ` · Reglas ${c.rules_version}`}
         {c.broker_reference && ` (su ref. ${c.broker_reference})`} · {when(c.created_at)}
         {c.sla_due_at && ` · SLA: ${timeLeft(c.sla_due_at)}`}
       </p>
@@ -283,12 +285,25 @@ export function Fields({
               <li key={spec.name} className="px-4 py-2">
                 <label className="grid gap-1 sm:grid-cols-[10rem_1fr] sm:items-center">
                   <span className="text-muted">{spec.label}</span>
-                  <input
-                    className="rounded-md border border-line px-2 py-1"
-                    placeholder={display(spec, e)}
-                    value={edits[spec.name] ?? ""}
-                    onChange={(ev) => setEdits({ ...edits, [spec.name]: ev.target.value })}
-                  />
+                  {spec.options?.length ? (
+                    <select
+                      className="min-w-0 rounded-md border border-line bg-surface px-2 py-1"
+                      value={edits[spec.name] ?? ""}
+                      onChange={(ev) => setEdits({ ...edits, [spec.name]: ev.target.value })}
+                    >
+                      <option value="">{e?.value == null ? "Sin contestar" : `Sin cambios (${display(spec, e)})`}</option>
+                      {spec.options.map((o) => (
+                        <option key={o}>{o}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      className="min-w-0 rounded-md border border-line px-2 py-1"
+                      placeholder={display(spec, e)}
+                      value={edits[spec.name] ?? ""}
+                      onChange={(ev) => setEdits({ ...edits, [spec.name]: ev.target.value })}
+                    />
+                  )}
                 </label>
               </li>
             );

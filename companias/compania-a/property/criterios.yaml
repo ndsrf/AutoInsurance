@@ -1,0 +1,36 @@
+- id: actividad-excluida
+  si:
+    - actividad contiene [pirotecnia, explosivos, almacenamiento de residuos peligrosos]
+  entonces: rechazar
+  motivo: "Actividad excluida del apetito: {coincide}"
+
+- id: zona-sin-cobertura
+  si:
+    - zona_cubierta = no
+  entonces: rechazar
+  motivo: Zona sin cobertura
+
+- id: prima-alta
+  si:
+    - prima > 12000
+  entonces: revisar
+  motivo: "Prima por encima del límite automático ({limite})"
+
+- id: zona-de-riesgo
+  si_alguna:
+    - zona_inundacion = alto
+    - zona_incendio = alto
+  entonces: revisar
+  motivo: Riesgo alto de inundación o incendio en la zona
+
+- id: discrepancia-catastro
+  si:
+    - diferencia_catastro > 2
+  entonces: revisar
+  motivo: "Discrepancia: el PDF indica {anio_construccion} y Catastro {anio_catastro}"
+
+- id: siniestralidad
+  si:
+    - siniestros_previos > 2
+  entonces: revisar
+  motivo: Siniestralidad previa elevada

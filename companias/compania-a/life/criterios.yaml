@@ -1,0 +1,24 @@
+# En Life un rechazo es siempre una propuesta: lo decide una persona.
+- id: edad-maxima
+  si:
+    - edad > 70
+  entonces: rechazar
+  motivo: "Edad por encima del máximo ({limite})"
+
+- id: profesion-excluida
+  si:
+    - profesion contiene [especialista de riesgo, desactivación de explosivos]
+  entonces: rechazar
+  motivo: "Profesión excluida: {coincide}"
+
+- id: antecedentes
+  si:
+    - con_antecedentes = sí
+  entonces: revisar
+  motivo: "Antecedentes médicos: requiere suscripción médica"
+
+- id: masa-corporal
+  si:
+    - imc >= 30
+  entonces: revisar
+  motivo: Índice de masa corporal de 30 o más

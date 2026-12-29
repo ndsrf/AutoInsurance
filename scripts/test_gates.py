@@ -133,6 +133,34 @@ BREACHES = [
         [*PYTEST, "tests/test_alerts.py"],
         "assert not",
     ),
+    Breach(
+        "Subir un límite de la Compañía no pasa sus casos",
+        "companias/compania-a/property/condiciones.yaml",
+        swap("automatico_hasta: 3000000", "automatico_hasta: 9000000"),
+        EVAL,
+        "BLOQUEADO",
+    ),
+    Breach(
+        "Ninguna Compañía quita un control del producto",
+        "backend/aip/rules/company.py",
+        swap('if fraud["level"] == "RED":', "if False:"),
+        [*PYTEST, "tests/test_rulebook.py", "-k", "no_package_removes"],
+        "test_no_package_removes_the_controls_of_the_product",
+    ),
+    Breach(
+        "Quien escribe unas reglas no las aprueba",
+        "backend/aip/services/gateway/rules.py",
+        swap("if ident.sub in _authors(row):", "if False:"),
+        [*PYTEST, "tests/test_rules_lifecycle.py"],
+        "test_a_version_needs_its_evaluation_and_another_person",
+    ),
+    Breach(
+        "Lo que propone la IA necesita su cita en el manual",
+        "backend/aip/llm/manual.py",
+        swap("or not contains_quote(pages[page - 1], quote)", ""),
+        [*PYTEST, "tests/test_rules_lifecycle.py"],
+        "test_a_proposal_without_support_is_discarded_or_flagged",
+    ),
 ]
 
 

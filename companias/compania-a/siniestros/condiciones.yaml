@@ -1,0 +1,8 @@
+automatico_hasta: 3000           # importe a pagar, ya descontada la Franquicia
+# Texto del parte -> cobertura de la póliza. Gana el primero que aparece.
+cobertura_por_tipo:
+  incendio: Incendio
+  agua: Agua
+  robo: Robo
+  cristal: Cristales
+  fallecimiento: Fallecimiento

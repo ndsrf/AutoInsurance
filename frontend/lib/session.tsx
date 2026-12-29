@@ -7,6 +7,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Cada frase por separado, cuando la API da varias. */
+    readonly details: string[] = [message],
   ) {
     super(message);
   }
@@ -17,10 +19,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const body = await r.json().catch(() => null);
   if (!r.ok) {
     const detail = body?.detail;
-    const text = Array.isArray(detail)
-      ? detail.map((d) => (typeof d === "string" ? d : d.msg)).join(". ")
-      : (detail ?? `Error ${r.status}`);
-    throw new ApiError(r.status, text);
+    const list: string[] = Array.isArray(detail)
+      ? detail.map((d) => (typeof d === "string" ? d : d.msg))
+      : [detail ?? `Error ${r.status}`];
+    throw new ApiError(r.status, list.join(". "), list);
   }
   return body as T;
 }

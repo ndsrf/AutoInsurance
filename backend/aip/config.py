@@ -1,6 +1,7 @@
 """Configuración. Todos los valores tienen un defecto funcional para la demo."""
 
 import os
+from pathlib import Path
 
 NS_PROPERTY = "uw-property"
 NS_LIFE = "uw-life"
@@ -63,3 +64,7 @@ SAMPLES_DIR = env("SAMPLES_DIR", "data/samples")
 SFTP_DIR = env("SFTP_DIR", "data/sftp")
 KEYS_DIR = env("KEYS_DIR", "/keys")
 TIMEZONE = "Europe/Madrid"
+# Paquetes de reglas. En la imagen se montan en /companias; en el repositorio están en la raíz.
+COMPANIES_DIR = env("COMPANIES_DIR", str(Path(__file__).resolve().parents[2] / "companias"))
+# La de esta instalación. Solo cuenta la primera vez: después mandan las versiones de la base de datos.
+COMPANY = env("COMPANY", "compania-a")

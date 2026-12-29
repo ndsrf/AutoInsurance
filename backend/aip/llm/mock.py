@@ -6,13 +6,16 @@ de `documents/variants.py`; con otros deja datos sin encontrar. Hace los dos pas
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import zip_longest
 from typing import Any
 
 from ..contracts import DocType
 from ..documents.classify import HINTS, TITLES, classify_document
-from .schemas import HEDGES, SPECS, FieldSpec, normalize
+from .schemas import HEDGES, SPECS, FieldSpec, read_value
+
+Specs = Sequence[FieldSpec] | None
 
 # Otras formas de llamar a cada dato. Un modelo real no necesita esta lista.
 ALIASES = {
@@ -101,7 +104,7 @@ def _continues(spec: FieldSpec, rest: str, others: str) -> bool:
     below = next((line for line in rest.splitlines() if line.strip()), "")
     if not below or re.match(rf"\s*(?:{others}|\d+\. )", below):
         return False
-    return spec.type == "text" or normalize(below, spec.type) is not None
+    return spec.type == "text" or read_value(spec, below) is not None
 
 
 def _find(spec: FieldSpec, pages: list[str], others: str) -> dict[str, Any]:
@@ -166,17 +169,17 @@ class Passage:
     quote: str
 
 
-def locate(kind: str, pages: list[str]) -> dict[str, Any]:
-    names = _all_names(kind)
+def locate(kind: str, pages: list[str], specs: Specs = None) -> dict[str, Any]:
+    names = _all_names(kind, specs)
     pages = _one_per_line(pages, names)
-    found = [_find(s, pages, names) for s in SPECS[kind]]
+    found = [_find(s, pages, names) for s in _of(kind, specs)]
     return {"fields": [{k: f[k] for k in ("name", "page", "quote")} for f in found if f["quote"]]}
 
 
-def interpret(kind: str, passages: list[Passage]) -> dict[str, Any]:
-    names = _all_names(kind)
+def interpret(kind: str, passages: list[Passage], specs: Specs = None) -> dict[str, Any]:
+    names = _all_names(kind, specs)
     fields = []
-    for spec in SPECS[kind]:
+    for spec in _of(kind, specs):
         mine = [p for p in passages if p.name == spec.name]
         read = [_find(spec, [p.quote], names) | {"page": p.page} for p in mine]
         if spec.name in LONG and mine and not any(f["value"] for f in read):
@@ -186,14 +189,14 @@ def interpret(kind: str, passages: list[Passage]) -> dict[str, Any]:
     return _answer(fields)
 
 
-def extract(kind: str, pages: list[str]) -> dict[str, Any]:
+def extract(kind: str, pages: list[str], specs: Specs = None) -> dict[str, Any]:
     """Los dos pasos en uno, como antes de separarlos."""
-    names = _all_names(kind)
+    names = _all_names(kind, specs)
     pages = _one_per_line(pages, names)
-    return _answer([_find(s, pages, names) for s in SPECS[kind]])
+    return _answer([_find(s, pages, names) for s in _of(kind, specs)])
 
 
-def choose(kind: str, material: list[Any]) -> dict[str, Any]:
+def choose(kind: str, material: list[Any], specs: Specs = None) -> dict[str, Any]:
     """La Investigación: recibe las Consultas permitidas y los pasos ya dados, y propone el siguiente."""
     allowed, steps = material
     done = {(s.tool, s.argument) for s in steps}
@@ -251,8 +254,12 @@ def _one_per_line(pages: list[str], names: str) -> list[str]:
     return [re.sub(rf"(?i)[.;,][ \t\n]+(?=(?:{names}):)", "\n", page) for page in pages]
 
 
-def _all_names(kind: str) -> str:
-    return "|".join(_names(s) for s in SPECS[kind])
+def _of(kind: str, specs: Specs) -> Sequence[FieldSpec]:
+    return SPECS[kind] if specs is None else specs
+
+
+def _all_names(kind: str, specs: Specs) -> str:
+    return "|".join(_names(s) for s in _of(kind, specs))
 
 
 def _answer(fields: list[dict[str, Any]]) -> dict[str, Any]:

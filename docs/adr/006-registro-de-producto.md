@@ -2,7 +2,8 @@
 
 ## Estado
 
-Aceptada.
+Sustituida por el [ADR 014](014-reglas-por-compania.md) para los Expedientes nuevos. Sigue vigente para los de las Versiones de workflow 3 a 9 y
+para las pólizas calculadas con ellas.
 
 ## Contexto
 

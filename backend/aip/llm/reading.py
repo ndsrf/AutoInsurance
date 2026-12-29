@@ -1,23 +1,26 @@
 """De PDF a datos: el formato conocido lo lee el código y todo lo demás, el Agente de extracción."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 
 from ..contracts import AgentConfig, Extraction, ReadFormat, Reading
 from ..documents.formats import MAIL_TITLE, match
 from ..documents.reader import Page, read_pages
 from .client import Tracer, extract
 from .redaction import injection_flags
+from .schemas import FieldSpec
 
 
-def classify_format(kind: str, pages: list[Page]) -> tuple[Reading, Extraction | None]:
+def classify_format(
+    kind: str, pages: list[Page], specs: Sequence[FieldSpec] | None = None
+) -> tuple[Reading, Extraction | None]:
     """El formato y, si es uno conocido, sus datos."""
     texts = [p.text for p in pages]
     first = next((line for line in texts[0].splitlines() if line.strip()), "") if texts else ""
     if first.strip().startswith(MAIL_TITLE):
         # Aunque lleve pegada una solicitud entera, lo ha escrito alguien a mano.
         return Reading(format=ReadFormat.EMAIL), None
-    found = match(kind, texts)
+    found = match(kind, texts, specs)
     ocr_pages = [i for i, p in enumerate(pages, 1) if p.ocr]
     if ocr_pages:
         fmt = ReadFormat.SCANNED
@@ -50,12 +53,13 @@ async def interpret(
     pages: list[Page],
     reserve: Callable[[int], Awaitable[None]] | None = None,
     trace: Tracer | None = None,
+    specs: Sequence[FieldSpec] | None = None,
 ) -> tuple[Extraction, int]:
     """Los datos con su cita y la latencia del modelo en ms, 0 si no se ha llamado."""
-    reading, known = classify_format(kind, pages)
+    reading, known = classify_format(kind, pages, specs)
     if known:
         return known, 0
-    ex, latency = await extract(cfg, kind, [p.text for p in pages], reserve, trace)
+    ex, latency = await extract(cfg, kind, [p.text for p in pages], reserve, trace, specs)
     return ex.model_copy(update={"reading": reading}), latency
 
 
@@ -65,5 +69,6 @@ async def read_document(
     data: bytes,
     reserve: Callable[[int], Awaitable[None]] | None = None,
     trace: Tracer | None = None,
+    specs: Sequence[FieldSpec] | None = None,
 ) -> tuple[Extraction, int]:
-    return await interpret(cfg, kind, await asyncio.to_thread(read_pages, data), reserve, trace)
+    return await interpret(cfg, kind, await asyncio.to_thread(read_pages, data), reserve, trace, specs)

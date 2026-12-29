@@ -6,10 +6,11 @@ versión nueva de uno, se añade a `FORMATS`; el anterior se conserva mientras s
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ..contracts import Evidence, Gap
-from ..llm.schemas import HEDGES, SPECS, is_blank, normalize
+from ..llm.schemas import HEDGES, SPECS, FieldSpec, is_blank, read_value
 
 
 @dataclass(frozen=True)
@@ -97,19 +98,26 @@ class Match:
         return self.format is not None and not self.differences
 
 
-def match(kind: str, pages: list[str]) -> Match:
+def match(kind: str, pages: list[str], specs: Sequence[FieldSpec] | None = None) -> Match:
     """El formato conocido que mejor encaja. Solo lleva datos si encaja del todo."""
     head = {line.strip().lower() for line in (pages[0].splitlines() if pages else [])}
-    tried = [_read(f, pages) for f in FORMATS if f.kind == kind and f.title.lower() in head]
+    tried = [
+        _read(f, pages, SPECS[kind] if specs is None else specs)
+        for f in FORMATS
+        if f.kind == kind and f.title.lower() in head
+    ]
     if not tried:
         return Match(None, {}, [])
     best = min(tried, key=lambda m: len(m.differences))
     return best if best.exact else Match(best.format, {}, best.differences, best.only_gaps)
 
 
-def _read(fmt: Format, pages: list[str]) -> Match:
-    specs = {s.name: s for s in SPECS[fmt.kind]}
-    label_of = {name: label for label, name in {**fmt.labels, **fmt.blocks}.items()}
+def _read(fmt: Format, pages: list[str], wanted: Sequence[FieldSpec]) -> Match:
+    specs = {s.name: s for s in wanted}
+    known = {*fmt.labels.values(), *fmt.blocks.values()}
+    # Los campos propios de la Compañía se imprimen con su etiqueta, como los demás.
+    labels = fmt.labels | {s.label: s.name for s in wanted if s.name not in known}
+    label_of = {name: label for label, name in {**labels, **fmt.blocks}.items()}
     fields: dict[str, Evidence] = {}
     differences: list[str] = []
     gaps: set[str] = set()  # las diferencias que son solo un dato que no está
@@ -118,7 +126,7 @@ def _read(fmt: Format, pages: list[str]) -> Match:
         label = label_of[name]
         type_ = specs[name].type
         whole = type_ not in WHOLE or WHOLE[type_].fullmatch(raw)
-        value = normalize(raw, type_) if whole else None
+        value = read_value(specs[name], raw) if whole else None
         if name in fields:
             differences.append(f"«{label}» aparece más de una vez")
         elif is_blank(raw):
@@ -132,8 +140,8 @@ def _read(fmt: Format, pages: list[str]) -> Match:
             fields[name] = Evidence(value=value, confidence=1.0, page=page, quote=quote, verified=True)
 
     for number, page in enumerate(pages, 1):
-        for known in fmt.boilerplate:
-            page = re.sub(known.replace(" ", r"\s+"), "\n", page)
+        for fixed in fmt.boilerplate:
+            page = re.sub(fixed.replace(" ", r"\s+"), "\n", page)
         lines = page.splitlines()
         inside: str | None = None
         prose: list[str] = []
@@ -149,7 +157,7 @@ def _read(fmt: Format, pages: list[str]) -> Match:
             elif inside:
                 prose.append(line.strip())
             elif m := LABEL.fullmatch(line):
-                if name := fmt.labels.get(m[1]):
+                if name := labels.get(m[1]):
                     add(name, m[2] or "", number, line.strip())
                 else:
                     differences.append(f"Etiqueta desconocida: «{m[1]}»")
@@ -160,7 +168,8 @@ def _read(fmt: Format, pages: list[str]) -> Match:
         if name in fields:
             continue
         fields[name] = Evidence(note="No aparece en el documento", gap=Gap.ABSENT)
-        if spec.critical and not any(f"«{label_of[name]}»" in d for d in differences):
+        # El formato no trae los campos de la Compañía: si hace falta uno, se pide, pero el formato no ha cambiado.
+        if spec.critical and name in known and not any(f"«{label_of[name]}»" in d for d in differences):
             differences.append(f"Falta «{label_of[name]}»")
             gaps.add(differences[-1])
     return Match(fmt, fields, list(dict.fromkeys(differences)), bool(gaps) and gaps >= set(differences))

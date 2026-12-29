@@ -1,0 +1,9 @@
+casos:
+  - id: agua-780
+    titulo: Daños por agua de 780 EUR
+    datos: {tipo: Daños por agua, cobertura: Agua, importe: 930, importe_a_pagar: 780, semaforo_fraude: verde, dias_desde_efecto: 120}
+    esperado: {decision: aprobar}
+  - id: agua-3001
+    titulo: Un euro por encima del límite
+    datos: {tipo: Daños por agua, cobertura: Agua, importe: 3151, importe_a_pagar: 3001, semaforo_fraude: verde, dias_desde_efecto: 120}
+    esperado: {decision: revisar}

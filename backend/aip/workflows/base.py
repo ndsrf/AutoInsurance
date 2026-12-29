@@ -24,6 +24,7 @@ with workflow.unsafe.imports_passed_through():
         CaseInput,
         CasePatch,
         CaseResult,
+        ChangeRules,
         Decision,
         DocType,
         DocumentRef,
@@ -36,13 +37,17 @@ with workflow.unsafe.imports_passed_through():
         ReviewRequest,
         Role,
         Route,
+        RulesConfig,
     )
     from ..llm.client import from_structured
-    from ..llm.schemas import SPECS, normalize
+    from ..llm.schemas import SPECS, FieldSpec, read_value
     from ..registry import AGENT_BY_KIND
+    from ..rulebook import SECTION_OF
     from ..rules import authority, envelope, requests
     from ..rules.finance import FourEyesViolation, assert_signatures, check_second_pair_of_eyes
+    from ..rules.form import fields as fields_of
     from ..rules.reading import confirmation_reason
+    from ..rules.underwriting import risk_values
     from ..security.identity import SYSTEM, current_identity
     from ..temporal import (
         SA_AMOUNT,
@@ -90,6 +95,15 @@ def agent_responsible(cfg: AgentConfig) -> dict[str, Any]:
     }
 
 
+def rules_responsible(rules: RulesConfig, kind: str) -> dict[str, Any]:
+    owner = rules.responsibles.get(SECTION_OF[kind])
+    return {
+        "rules": f"reglas de {rules.package.nombre}",
+        "version": rules.version,
+        "responsible": owner.model_dump() if owner else None,
+    }
+
+
 def pinned_version(carried: int | None) -> int:
     """Versión de este Expediente. Se evalúa una sola vez, antes del primer comando."""
     if carried is not None:
@@ -110,6 +124,8 @@ class CaseWorkflow:
     review_roles: tuple[Role, ...] = (Role.UNDERWRITER,)
     allows_siu = False
     allows_premium = False
+    # Quién puede pasar un Expediente abierto a las reglas en vigor. Vacío: nadie.
+    rules_roles: tuple[Role, ...] = ()
 
     def __init__(self) -> None:
         self.inp: CaseInput | None = None
@@ -142,11 +158,20 @@ class CaseWorkflow:
         self.assignee: Authority | None = None
         self._assigning = asyncio.Lock()
         self._revision = 0  # cambia con los datos
+        # Desde la versión 10: las reglas de la Compañía, fijadas al empezar.
+        self.rules: RulesConfig | None = None
+        self._new_rules: tuple[RulesConfig, str] | None = None
 
     @property
     def t(self) -> dict[str, float]:
         assert self.cfg
         return self.cfg.thresholds
+
+    @property
+    def specs(self) -> tuple[FieldSpec, ...]:
+        """Los campos de este Expediente. Cuáles son imprescindibles depende de las reglas y del riesgo."""
+        package = self.rules.package if self.rules else None
+        return fields_of(self.kind, package, risk_values(self.ex))
 
     # --- Puntos de extensión -------------------------------------------------
     async def assess(self) -> None:
@@ -154,16 +179,12 @@ class CaseWorkflow:
 
     def approval_blocker(self) -> str | None:
         """Motivo por el que ni siquiera una persona puede aprobar todavía."""
-        missing = [
-            spec.label
-            for spec in SPECS.get(self.kind, [])
-            if spec.critical and self.ex.val(spec.name) is None
-        ]
+        missing = [spec.label for spec in self.specs if spec.critical and self.ex.val(spec.name) is None]
         return f"Completa antes estos datos: {', '.join(missing)}" if missing else None
 
     def needed(self) -> list[str]:
         """Datos sin los que el Expediente no puede seguir."""
-        return requests.critical(self.kind)
+        return requests.critical(self.kind, self.specs)
 
     def signatures(self) -> int:
         """Firmas que hacen falta con los datos actuales."""
@@ -176,14 +197,21 @@ class CaseWorkflow:
     def responsibles(self) -> list[dict[str, Any]]:
         """Versiones que deciden sin intervención, con la persona que responde de cada una."""
         assert self.cfg
-        return [agent_responsible(self.cfg)]
+        rules = [rules_responsible(self.rules, self.kind)] if self.rules else []
+        return [agent_responsible(self.cfg), *rules]
 
     def blocker(self) -> str | None:
-        return requests.conflict_blocker(self.kind, self.ex) or self.approval_blocker()
+        return requests.conflict_blocker(self.kind, self.ex, self.specs) or self.approval_blocker()
 
     # --- Arranque ------------------------------------------------------------
     async def begin(
-        self, case_id: str, kind: str, broker: str, channel: str, version: int | None = None
+        self,
+        case_id: str,
+        kind: str,
+        broker: str,
+        channel: str,
+        version: int | None = None,
+        rules_version: str | None = None,
     ) -> None:
         self.version = pinned_version(version)
         self.case_id, self.kind = case_id, kind
@@ -198,14 +226,19 @@ class CaseWorkflow:
             ]
         )
         self.cfg = await run(core_acts.load_agent_config, AGENT_BY_KIND[kind], queue=config.TQ_INGESTION)
+        if self.version >= 10:
+            wanted = [rules_version] if rules_version else []
+            self.rules = await run(core_acts.load_rules, *wanted, queue=config.TQ_INGESTION)
         await self.project(
             "CONFIG_PINNED",
             status="PROCESSING",
             config_version=self.cfg.version,
             workflow_version=self.version if self.version >= 2 else None,
+            **({"rules_version": self.rules.version} if self.rules else {}),
             details={
                 "agent": self.cfg.agent_id,
                 "version": self.cfg.version,
+                **({"rules_version": self.rules.version} if self.rules else {}),
                 **({"submitted_by": current_identity.get().sub} if self.version >= 7 else {}),
             },
         )
@@ -217,7 +250,7 @@ class CaseWorkflow:
         """Rellena `self.ex`. Devuelve un motivo si hay que pasar a una persona."""
         assert self.inp and self.cfg
         if self.inp.document is None:
-            self.ex = from_structured(self.kind, self.inp.structured or {})
+            self.ex = from_structured(self.kind, self.inp.structured or {}, self.specs)
             problem = None
         else:
             try:
@@ -226,6 +259,7 @@ class CaseWorkflow:
                     self.inp.kind,
                     self.inp.document,
                     self.cfg,
+                    *self._form(),
                     queue=config.TQ_LLM,
                     retry=LLM_RETRY,
                     seconds=200,
@@ -233,7 +267,7 @@ class CaseWorkflow:
                 problem = confirmation_reason(self.ex.reading) if self.version >= 4 else None
             except ActivityError as e:
                 self.ex = Extraction(
-                    fields={s.name: Evidence(note="Pendiente de introducir a mano") for s in SPECS[self.kind]}
+                    fields={s.name: Evidence(note="Pendiente de introducir a mano") for s in self.specs}
                 )
                 problem = HUMAN_REASONS.get(failure_type(e), "El agente de extracción no responde")
         data: dict[str, Any] = {}
@@ -242,6 +276,10 @@ class CaseWorkflow:
             data["replies"] = self.replies
         await self.project("DATA_EXTRACTED", data={"extraction": self.ex.model_dump(mode="json"), **data})
         return problem
+
+    def _form(self) -> list[str]:
+        """Versión de las reglas que dice qué campos hay que buscar."""
+        return [self.rules.version] if self.rules else []
 
     async def _read_document(self, doc: DocumentRef) -> tuple[Extraction | None, str]:
         """Lo leído o por qué no se ha podido leer."""
@@ -252,6 +290,7 @@ class CaseWorkflow:
                 self.kind,
                 doc,
                 self.cfg,
+                *self._form(),
                 queue=config.TQ_LLM,
                 retry=LLM_RETRY,
                 seconds=200,
@@ -274,7 +313,7 @@ class CaseWorkflow:
             elif found:
                 entry.fields = self._merge(found, len(self.replies) + 1)
                 if entry.fields:
-                    given = ", ".join(requests.labels(self.kind, entry.fields))
+                    given = ", ".join(requests.labels(self.kind, entry.fields, self.specs))
                     self._notices.append(f"Confirma {given}: sale de {name}")
                 if found.reading and found.reading.unread_pages:
                     self._notices.append(f"{name} tiene páginas sin leer")
@@ -286,7 +325,7 @@ class CaseWorkflow:
 
     def _merge(self, read: Extraction, source: int) -> list[str]:
         self.ex, given = requests.merge_reply(
-            self.kind, self.ex, read, source, self.t.get("min_confidence", 1)
+            self.kind, self.ex, read, source, self.t.get("min_confidence", 1), self.specs
         )
         return given
 
@@ -312,6 +351,8 @@ class CaseWorkflow:
     # --- Proyección y avisos -------------------------------------------------
     async def project(self, event: str, *, case_id: str | None = None, **kw: Any) -> None:
         updates: list[Any] = []
+        if event == "RULES_CHANGED" and self.rules:
+            kw["rules_version"] = self.rules.version
         if case_id is None:
             if status := kw.get("status"):
                 self.status = status
@@ -363,6 +404,7 @@ class CaseWorkflow:
                         self._outcome is not None
                         or bool(self._corrections)
                         or self._refresh
+                        or self._new_rules is not None
                         or bool(self._inbox)
                         or self._deadline != until
                     ),
@@ -386,7 +428,7 @@ class CaseWorkflow:
                 break
             if self._inbox:
                 await self._read_reply(self._inbox.pop(0))
-            elif self._corrections or self._refresh:
+            elif self._corrections or self._refresh or self._new_rules:
                 await self._reassess()
         self._reviewing = False
         # Desde aquí, las activities actúan en nombre de quien decidió.
@@ -535,14 +577,14 @@ class CaseWorkflow:
         """Datos que se pueden pedir sin que lo mire nadie."""
         if self.version < 5:
             return []
-        ask = requests.automatic_request(self.kind, self.ex, self.decision.reasons)
+        ask = requests.automatic_request(self.kind, self.ex, self.decision.reasons, self.specs)
         return [] if ask and await self.killed() else ask
 
     async def _request(self, fields: list[str], message: str = "", *, automatic: bool) -> None:
         await self._assign()  # quien llame al bróker o decida mientras se espera
         now = workflow.now()
         due = now + timedelta(seconds=self.t.get("broker_wait_seconds", requests.WAIT_SECONDS))
-        text = requests.request_text(self.case_id, self.kind, fields, message)
+        text = requests.request_text(self.case_id, self.kind, fields, message, self.specs)
         self.request = BrokerRequest(
             fields=fields, text=text, automatic=automatic, at=now.isoformat(), due_at=due.isoformat()
         )
@@ -561,7 +603,7 @@ class CaseWorkflow:
             },
             details={
                 "text": message,
-                "fields": requests.labels(self.kind, fields),
+                "fields": requests.labels(self.kind, fields, self.specs),
                 **self._assigned(),
             },
         )
@@ -595,7 +637,7 @@ class CaseWorkflow:
                     self._notices.append("La respuesta del bróker tiene páginas sin leer")
             self.replies.append(entry)
         if given:
-            confirm = ", ".join(requests.labels(self.kind, given))
+            confirm = ", ".join(requests.labels(self.kind, given, self.specs))
             self._notices.insert(0, f"Respuesta del bróker: confirma {confirm}")
         elif not self._notices and not self.ex.conflicts:
             self._notices.append("La respuesta del bróker no trae ningún dato nuevo que se haya entendido")
@@ -606,7 +648,7 @@ class CaseWorkflow:
         await self._enqueue(
             "BROKER_REPLIED",
             data={"extraction": self.ex.model_dump(mode="json"), "replies": self.replies},
-            details={"fields": requests.labels(self.kind, given)},
+            details={"fields": requests.labels(self.kind, given, self.specs)},
         )
         self._recomputing = False
 
@@ -621,7 +663,7 @@ class CaseWorkflow:
 
     def _explain(self) -> None:
         """Añade a la decisión lo que las reglas no saben: qué ha pasado con el bróker."""
-        found = [*self._notices, *requests.conflict_reasons(self.kind, self.ex, self._enclosed())]
+        found = [*self._notices, *requests.conflict_reasons(self.kind, self.ex, self._enclosed(), self.specs)]
         if found:
             kept = [] if self.decision.route == Route.AUTO_APPROVE else self.decision.reasons
             reasons = list(dict.fromkeys([*found, *kept]))
@@ -633,19 +675,24 @@ class CaseWorkflow:
         self._recomputing = True
         self._revision += 1
         current_identity.set(self._actor)
-        for spec in SPECS[self.kind]:
+        for spec in self.specs:
             if spec.name in pending:
                 self.ex.fields[spec.name] = Evidence(
-                    value=normalize(pending[spec.name], spec.type),
+                    value=read_value(spec, pending[spec.name]),
                     confidence=1.0,
                     verified=True,
                     note="Corregido a mano",
                 )
                 self.ex.conflicts.pop(spec.name, None)
+        event = "FIELDS_CORRECTED" if pending else "CASE_REFRESHED"
+        details: dict[str, Any] = {"fields": sorted(pending)}
+        if self._new_rules:
+            before, (self.rules, reason), self._new_rules = self.rules, self._new_rules, None
+            assert before
+            event = "RULES_CHANGED"
+            details |= {"from": before.version, "to": self.rules.version, "reason": reason}
         self._discard_signatures()
         await self.assess()
-        event = "FIELDS_CORRECTED" if pending else "CASE_REFRESHED"
-        details = {"fields": sorted(pending)}
         extraction = {"extraction": self.ex.model_dump(mode="json")}
         if self.version >= 5:
             self._notices = [] if pending else self._notices
@@ -741,7 +788,7 @@ class CaseWorkflow:
         """La regla se aplica dentro del workflow: ninguna interfaz puede saltársela."""
         if not self._reviewing or self._deciding:
             raise ValueError("El expediente no está pendiente de decisión")
-        if self._corrections or self._refresh or self._recomputing or self._inbox:
+        if self._corrections or self._refresh or self._new_rules or self._recomputing or self._inbox:
             raise ValueError("Se están recalculando los datos corregidos; inténtalo de nuevo")
         if self._asking:
             raise ValueError("Se está enviando una petición al bróker; inténtalo de nuevo")
@@ -755,7 +802,7 @@ class CaseWorkflow:
         if req.action == Action.SEND_TO_SIU and not self.allows_siu:
             raise ValueError("Esta operación no admite derivación a SIU")
         asked = req.fields if self.version >= 5 and req.action == Action.REQUEST_INFO else []
-        if unknown := set(asked) - {s.name for s in SPECS.get(self.kind, [])}:
+        if unknown := set(asked) - {s.name for s in self.specs}:
             raise ValueError(f"Datos desconocidos: {', '.join(sorted(unknown))}")
         if req.action != Action.APPROVE and not asked and not req.justification.strip():
             raise ValueError("La justificación es obligatoria")
@@ -784,10 +831,39 @@ class CaseWorkflow:
         if not set(self.review_roles) & set(current_identity.get().roles):
             raise ValueError("Tu rol no permite corregir este expediente")
         self._check_turn(current_identity.get().sub)
-        specs = {s.name: s for s in SPECS[self.kind]}
+        specs = {s.name: s for s in self.specs}
         for name, value in corrections.items():
-            if name not in specs or normalize(value, specs[name].type) is None:
+            if name not in specs or read_value(specs[name], value) is None:
                 raise ValueError(f"Valor no válido para {name}")
+
+    # --- Cambio de reglas con el Expediente abierto (desde la versión 10) ------------------------
+    @workflow.update
+    async def change_rules(self, req: ChangeRules) -> str:
+        """Recalcula con las reglas en vigor. Las firmas que hubiera se dieron sobre otras: dejan de valer."""
+        await self._authorize(lambda: self._check_rules_change(req))
+        who = current_identity.get()
+        found = await run(core_acts.load_rules, queue=config.TQ_INGESTION)
+        try:
+            self._check_rules_change(req)
+            assert self.rules
+            if found.version == self.rules.version:
+                raise ValueError(f"Ya usa las reglas en vigor, la {found.version}")
+        except ValueError as e:
+            raise ApplicationError(str(e), type="NotAuthorized", non_retryable=True) from e
+        self._actor = who
+        self._new_rules = (found, req.reason.strip())
+        return found.version
+
+    @change_rules.validator
+    def _check_rules_change(self, req: ChangeRules) -> None:
+        if self.rules is None or not self.rules_roles:
+            raise ValueError("Este Expediente no cambia de reglas: sigue con las que empezó")
+        if not self._reviewing or self._deciding or self._recomputing or self._new_rules:
+            raise ValueError("El Expediente no está pendiente de decisión")
+        if not set(self.rules_roles) & set(current_identity.get().roles):
+            raise ValueError("Tu rol no permite cambiar las reglas de este Expediente")
+        if not req.reason.strip():
+            raise ValueError("Indica por qué cambias sus reglas")
 
     @workflow.query
     def get_status(self) -> str:

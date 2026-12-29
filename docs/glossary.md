@@ -23,7 +23,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Autorización | `core.authority_limits`, `backend/aip/rules/authority.py` | Importe máximo que una persona puede aprobar en un área: Property, Life, siniestros, pagos o primas. Con 0 no puede hacer nada en ella. No es el rol. |
 | Responsable | `assigned_to` en `core.cases` | Persona a la que se ha asignado un Expediente de suscripción. Es la única que lo decide, corrige o pide datos. |
 | Carga | `effort` en `backend/aip/rules/authority.py` | Suma de lo que pesan los Expedientes pendientes de una persona, según su dificultad y su plazo. |
-| Responsable de las reglas | `responsible` en `core.agent_versions` y `core.product_versions` | Persona que responde de una versión de reglas o de tarifa: quien la promocionó. Aparece en lo que esa versión decide sin intervención. |
+| Responsable de las reglas | `responsible` en `core.agent_versions`, `responsibles` en `core.rule_versions` | Persona que responde de la versión de un agente, o de una parte de una Versión de reglas: quien la aprobó. Aparece en lo que esa versión decide sin intervención. |
 | Petición al bróker | `backend/aip/rules/requests.py` | Mensaje con todos los datos que faltan en un Expediente y su referencia. Sale sola si no hay otra duda; si la hay, la envía una persona. |
 | Respuesta del bróker | `broker_reply` en `backend/aip/workflows/base.py` | Texto, o uno o varios documentos, que se unen a un Expediente por su referencia, por las pistas que trae o a mano. Propone datos; los confirma una persona. |
 | Envío | `backend/aip/rules/envelope.py` | Todo lo que un bróker manda junto: los adjuntos de un correo, los ficheros de una llamada a la API o una carpeta en SFTP. |
@@ -37,10 +37,10 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Referencia externa | `id` en `pas.policies` | Número `POL-…` de la póliza, el que ven el cliente y el bróker. |
 | Referencia interna | `internal_ref` en `pas.policies` | Número `PAS-…` que el PAS da a la póliza al emitirla. Solo para la aseguradora. |
 | Póliza sin firmar | `pas.policies`, sin `signed_at` | Póliza emitida que todavía no ha pasado la firma externa. No admite siniestros ni Suplementos. |
-| Franquicia | `deductible` en el PAS | Parte del importe de un siniestro que no se paga. La fija la Versión de producto: 150 EUR en la `v1` de Property. |
+| Franquicia | `deductible` en el PAS | Parte del importe de un siniestro que no se paga. La fija la Versión de reglas: 150 EUR en Property de la Compañía A. |
 | Semáforo de fraude | `backend/aip/services/fraud.py` | Nivel GREEN, AMBER o RED que devuelve el motor de fraude simulado. |
 | SIU | Estado `SIU` | Unidad de investigación de fraude a la que se deriva un siniestro. |
-| Tope diario | `core.daily_payouts` | Suma máxima de pagos automáticos por día natural de Madrid (50.000 EUR). |
+| Tope diario | `core.daily_payouts` | Suma máxima de pagos automáticos por día natural de Madrid, según las reglas de la Compañía (50.000 EUR en la A). |
 | Clave de idempotencia | Cabecera `Idempotency-Key` | Identificador que hace que repetir una petición no repita su efecto. |
 | Golden Dataset | `backend/aip/evals/golden_dataset.json` | Quince casos con resultado esperado que una versión de agente debe superar, más los Casos guardados. |
 | Golden Dataset de lectura | `backend/aip/evals/reading_dataset/` | Documentos y correos con los datos que hay que sacar de cada uno. Una versión que los lea peor que la activa no se promociona. |
@@ -48,7 +48,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Golden Dataset de Clasificación | `backend/aip/evals/classification_dataset.json` | Treinta y nueve documentos ficticios con su tipo. Una versión que acierte menos que la activa en un tipo, o que falle un documento médico, no se promociona. |
 | Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto: la decisión y los datos, o el tipo de un documento. Se suma al Golden Dataset de ese agente. |
 | Superusuario | `super.lectura`, rol `superuser` | Usuario que consulta todo y gestiona los usuarios. No puede aprobar ni cambiar nada más. Maneja el simulador. |
-| Perfil | `PROFILES` en `backend/aip/security/access.py` | Lo que se elige al dar de alta a una persona: suscripción, suscripción sénior, siniestros, Finanzas, Gobierno IA o Superusuario. Lleva sus roles, no sus límites. |
+| Perfil | `PROFILES` en `backend/aip/security/access.py` | Lo que se elige al dar de alta a una persona: suscripción, siniestros o Finanzas, cada una también sénior, Gobierno IA o Superusuario. Lleva sus roles, no sus límites. |
 | QA Sampling | `backend/aip/services/gateway/quality.py` | Revisión a posteriori de una muestra de decisiones automáticas. |
 | Override rate | `GET /qa/kpis` | Proporción de revisiones QA en desacuerdo en los últimos 30 días. Alerta por encima del 12 %. |
 | Claim Check | `backend/aip/storage.py` | El documento se guarda cifrado en MinIO y por Temporal viaja solo su referencia y su SHA-256. |
@@ -58,7 +58,13 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Conciliación de primas | `PremiumReconciliationWorkflow` | Cotejo de una transferencia recibida con la prima pendiente en el PAS. |
 | Historial | `backend/aip/history.py` | Pasos de una póliza o de un Expediente en orden, cada uno automático, de una persona o de un tercero (bróker, firmante o banco). |
 | Versión de workflow | `backend/aip/workflow_versions.py` | Número entero del comportamiento con el que arrancó un Expediente; lo conserva hasta que se cierra. No es la versión de un agente. |
-| Registro de producto | `core.product_versions`, `backend/aip/products.py` | Versiones de las tasas, factores, coberturas y Franquicia de Property y de Life. |
+| Compañía | `COMPANY`, `companias/` | Aseguradora para la que se instala la plataforma. Cada una tiene su instalación, su base de datos y sus reglas. |
+| Paquete de reglas | `companias/<compañía>/`, `backend/aip/rulebook.py` | Reglas de una Compañía en ficheros: criterios, fórmula de la prima, límites, Campos propios y casos de cada parte. |
+| Versión de reglas | `core.rule_versions` | Contenido de un Paquete de reglas en un momento dado. Una aprobada no se cambia. Cada Expediente conserva la suya. |
+| Criterio | `criterios.yaml` | Condiciones sobre datos conocidos, con un resultado y un motivo: rechazar, que lo mire una persona, SIU. |
+| Campo propio | `campos.yaml` | Dato que una Compañía necesita y el producto no conoce, con su pregunta para el bróker. |
+| Redacción de reglas | `rules-agent`, `backend/aip/llm/manual.py` | Agente que propone reglas a partir de un manual, cada una con su cita. No guarda ni aprueba nada. |
+| Registro de producto | `core.product_versions`, `backend/aip/products.py` | Tarifas de Property y de Life anteriores a los Paquetes de reglas. Solo lo usan los Expedientes y las pólizas de entonces. |
 | Versión de producto | `product_version` en el PAS | Versión del Registro de producto con la que se calculó una póliza. No es la versión de un agente ni la de workflow. |
 
 ## Sinónimos prohibidos

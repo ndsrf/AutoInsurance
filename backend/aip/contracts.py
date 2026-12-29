@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from .rulebook import Package
+
 
 class Kind(StrEnum):
     PROPERTY = "PROPERTY"
@@ -42,7 +44,9 @@ class Role(StrEnum):
     UNDERWRITER = "underwriter"
     SENIOR_UNDERWRITER = "senior_underwriter"
     CLAIMS = "claims_handler"
+    SENIOR_CLAIMS = "senior_claims"
     FINANCE = "finance"
+    SENIOR_FINANCE = "senior_finance"
     GOVERNANCE = "ai_governance"
     BROKER = "broker"
     SUPERUSER = "superuser"  # lo ve todo y gestiona usuarios; no decide
@@ -264,6 +268,20 @@ class ProductConfig(BaseModel):
     responsible: Person | None = None
 
 
+class RulesConfig(BaseModel):
+    """Versión del paquete de reglas que se fija al iniciar cada expediente."""
+
+    version: str
+    package: Package
+    responsibles: dict[str, Person] = {}  # por sección del paquete
+
+
+class ChangeRules(BaseModel):
+    """Pasar un Expediente abierto a la versión de reglas en vigor."""
+
+    reason: str
+
+
 class Decision(BaseModel):
     route: Route
     reasons: list[str] = []
@@ -377,6 +395,7 @@ class CasePatch(BaseModel):
     sla_due_at: str | None = None
     config_version: str | None = None
     workflow_version: int | None = None
+    rules_version: str | None = None
     route: str | None = None
     qa_sampled: bool | None = None
     policy_id: str | None = None
@@ -406,8 +425,9 @@ class PayoutInput(BaseModel):
 
 
 class PremiumInput(CaseInput):
-    """`version`, `polls` y `waited_seconds` solo se rellenan en Continue-As-New."""
+    """`version`, `rules_version`, `polls` y `waited_seconds` solo se rellenan en Continue-As-New."""
 
     version: int | None = None
+    rules_version: str | None = None
     polls: int = 0
     waited_seconds: float = 0

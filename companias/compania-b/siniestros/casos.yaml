@@ -1,0 +1,13 @@
+casos:
+  - id: agua-780
+    titulo: Daños por agua de 780 EUR
+    datos: {tipo: Daños por agua, cobertura: Agua, importe: 930, importe_a_pagar: 780, semaforo_fraude: verde, dias_desde_efecto: 120}
+    esperado: {decision: aprobar}
+  - id: robo-200
+    titulo: Robo pequeño
+    datos: {tipo: Robo, cobertura: Robo, importe: 500, importe_a_pagar: 200, semaforo_fraude: verde, dias_desde_efecto: 120}
+    esperado: {decision: revisar}
+  - id: dos-semanas
+    titulo: Siniestro a los 10 días de contratar
+    datos: {tipo: Daños por agua, cobertura: Agua, importe: 930, importe_a_pagar: 780, semaforo_fraude: verde, dias_desde_efecto: 10}
+    esperado: {decision: siu}

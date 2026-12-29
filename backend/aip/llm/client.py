@@ -11,9 +11,10 @@ queda con confianza 0.
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 from opentelemetry import trace as otel
@@ -23,7 +24,16 @@ from ..contracts import AgentConfig, Evidence, Extraction, Gap, StepUse
 from ..documents.reader import contains_quote
 from . import mock, traces
 from .redaction import Redactor, injection_flags
-from .schemas import EXPECTED, LOCATE_SCHEMA, OUTPUT_SCHEMA, SPECS, is_blank, normalize
+from .schemas import (
+    LOCATE_SCHEMA,
+    OUTPUT_SCHEMA,
+    SPECS,
+    FieldSpec,
+    expected,
+    is_blank,
+    normalize,
+    read_value,
+)
 
 MAX_OUTPUT_TOKENS = 8000
 tracer = otel.get_tracer("aip.llm")
@@ -69,7 +79,7 @@ class Step:
 
     schema: dict[str, Any]
     # El lector simulado de este paso: recibe el tipo y el mismo material que el modelo.
-    mock: Callable[[str, list[Any]], dict[str, Any]]
+    mock: Callable[[str, list[Any], Sequence[FieldSpec] | None], dict[str, Any]]
     span: str = "llm.extract"
 
 
@@ -80,12 +90,17 @@ READ = Step(OUTPUT_SCHEMA, mock.extract)  # los dos a la vez: Expedientes anteri
 Tracer = Callable[[Attempt], Awaitable[None]]
 
 
-def _wanted(kind: str) -> str:
-    return "\n".join(f"- {s.name}: {s.label} ({s.type})" for s in SPECS[kind])
+def _wanted(specs: Sequence[FieldSpec]) -> str:
+    return "\n".join(
+        f"- {s.name}: {s.label} ({f'opción: {expected(s)}' if s.options else s.type})" for s in specs
+    )
 
 
-def build_prompt(cfg: AgentConfig, kind: str, pages: list[str]) -> tuple[str, str]:
-    system = f"{cfg.prompt_template}\n\nCampos a extraer:\n{_wanted(kind)}"
+def build_prompt(
+    cfg: AgentConfig, kind: str, pages: list[str], specs: Sequence[FieldSpec] | None = None
+) -> tuple[str, str]:
+    wanted = _wanted(SPECS[kind] if specs is None else specs)
+    system = f"{cfg.prompt_template}\n\nCampos a extraer:\n{wanted}"
     return system, build_document(pages)
 
 
@@ -94,10 +109,12 @@ def build_document(pages: list[str]) -> str:
     return f"<documento_externo>\n{body}\n</documento_externo>"
 
 
-def interpretation_prompt(cfg: AgentConfig, kind: str, found: list[mock.Passage]) -> tuple[str, str]:
+def interpretation_prompt(
+    cfg: AgentConfig, specs: Sequence[FieldSpec], found: list[mock.Passage]
+) -> tuple[str, str]:
     system = (
         f"{cfg.prompt_template}\n\nDel documento recibes solo los fragmentos que hablan de cada campo. "
-        f"Cita el texto del fragmento y su página.\n\nCampos a extraer:\n{_wanted(kind)}"
+        f"Cita el texto del fragmento y su página.\n\nCampos a extraer:\n{_wanted(specs)}"
     )
     body = "\n\n".join(
         f'<fragmento campo="{p.name}" pagina="{p.page}">\n{p.quote}\n</fragmento>' for p in found
@@ -278,9 +295,9 @@ async def ask_model(
     raise last or ProviderError("Sin proveedor")
 
 
-def passages(kind: str, proposed: list[Any], pages: list[str]) -> list[mock.Passage]:
+def passages(specs: Sequence[FieldSpec], proposed: list[Any], pages: list[str]) -> list[mock.Passage]:
     """Los fragmentos que de verdad están en su página. Uno inventado no llega al segundo paso."""
-    names = {s.name for s in SPECS[kind]}
+    names = {s.name for s in specs}
     out = []
     for f in proposed:
         if not isinstance(f, dict) or f.get("name") not in names:
@@ -297,34 +314,38 @@ async def extract(
     pages: list[str],
     reserve: Callable[[int], Awaitable[None]] | None = None,
     trace: Tracer | None = None,
+    specs: Sequence[FieldSpec] | None = None,
 ) -> tuple[Extraction, int]:
-    """Devuelve la extracción verificada y la latencia en ms.
+    """Devuelve la extracción verificada y la latencia en ms. `specs`: los campos de la Compañía.
 
     `reserve` recibe la estimación de tokens antes de cada llamada y puede vetarla.
     """
+    own, specs = specs is not None, SPECS[kind] if specs is None else specs
     redactor = Redactor()
     safe = redactor.redact_pages(pages)
     answers: list[tuple[AgentConfig, RawAnswer]] = []
 
     async def ask(who: AgentConfig, step: Step, prompt: tuple[str, str], material: list[Any]) -> RawAnswer:
+        if own:
+            step = replace(step, mock=partial(step.mock, specs=specs))
         raw = await ask_model(who, step, kind, prompt, material, reserve, trace)
         answers.append((who, raw))
         return raw
 
     located: list[str] = []
     if cfg.ingestion:
-        raw = await ask(cfg.ingestion, INGEST, build_prompt(cfg.ingestion, kind, safe), safe)
-        found = passages(kind, raw.payload["fields"], safe)
+        raw = await ask(cfg.ingestion, INGEST, build_prompt(cfg.ingestion, kind, safe, specs), safe)
+        found = passages(specs, raw.payload["fields"], safe)
         located = list(dict.fromkeys(p.name for p in found))
         proposed: dict[str, Any] = {"fields": [], "summary": "La Ingesta no ha encontrado ningún dato."}
         if found:
-            proposed = (await ask(cfg, INTERPRET, interpretation_prompt(cfg, kind, found), found)).payload
+            proposed = (await ask(cfg, INTERPRET, interpretation_prompt(cfg, specs, found), found)).payload
     else:
-        proposed = (await ask(cfg, READ, build_prompt(cfg, kind, safe), safe)).payload
+        proposed = (await ask(cfg, READ, build_prompt(cfg, kind, safe, specs), safe)).payload
 
     last = answers[-1][1]
     result = Extraction(
-        fields=traces.explain_gaps(kind, verify(kind, proposed["fields"], pages, redactor), pages),
+        fields=traces.explain_gaps(kind, verify(specs, proposed["fields"], pages, redactor), pages, specs),
         summary=redactor.restore(str(proposed.get("summary", ""))),
         injection_flags=injection_flags(pages),
         redacted=redactor.counts,
@@ -359,11 +380,11 @@ def _supported(value: Any, quote: str, kind: str) -> bool:
 
 
 def verify(
-    kind: str, proposed: list[dict[str, Any]], pages: list[str], redactor: Redactor
+    specs: Sequence[FieldSpec], proposed: list[dict[str, Any]], pages: list[str], redactor: Redactor
 ) -> dict[str, Evidence]:
     by_name = {f.get("name"): f for f in proposed if isinstance(f, dict)}
     out: dict[str, Evidence] = {}
-    for spec in SPECS[kind]:
+    for spec in specs:
         f = by_name.get(spec.name) or {}
         raw = redactor.restore(str(f.get("value") or ""))
         if is_blank(raw):
@@ -372,11 +393,11 @@ def verify(
         quote = redactor.restore(str(f.get("quote") or ""))
         page = f.get("page")
         cited = isinstance(page, int) and 1 <= page <= len(pages) and contains_quote(pages[page - 1], quote)
-        value = normalize(raw, spec.type)
+        value = read_value(spec, raw)
         if not cited:
             note = "La cita no aparece en la página indicada"
         elif value is None:
-            note = f"Lo escrito no se entiende como {EXPECTED[spec.type]}"
+            note = f"Lo escrito no se entiende como {expected(spec)}"
         elif not _supported(value, quote, spec.type):
             note = "La cita no contiene ese valor"
         else:
@@ -394,15 +415,15 @@ def verify(
     return out
 
 
-def from_structured(kind: str, data: dict[str, Any]) -> Extraction:
+def from_structured(kind: str, data: dict[str, Any], specs: Sequence[FieldSpec] | None = None) -> Extraction:
     """API propietaria: sin IA. Los tipos se validan con el mismo contrato."""
     fields = {}
-    for spec in SPECS[kind]:
+    for spec in SPECS[kind] if specs is None else specs:
         v = data.get(spec.name)
         if v is None:
             fields[spec.name] = Evidence(note="No informado", gap=Gap.ABSENT)
             continue
-        value = v if not isinstance(v, str) else normalize(v, spec.type)
+        value = v if not isinstance(v, str) else read_value(spec, v)
         ok = value is not None
         fields[spec.name] = Evidence(value=value, confidence=1.0 if ok else 0.0, verified=ok)
     return Extraction(fields=fields, summary="Entrada estructurada: sin IA", provider="none")

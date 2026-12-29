@@ -19,7 +19,7 @@ from ...reference import BLOCKED_BROKER, BROKERS
 from ...samples import EXTRA_FILES, SAMPLE_FILES, SCENARIOS
 from ...temporal import connect
 from ..common import Db
-from .deps import check_visible, http, visible_kinds
+from .deps import check_visible, fields_of, http, visible_kinds
 from .ingest import receive_email, simulating, submit, validate_structured
 
 router = APIRouter(prefix="/sim", tags=["Simulador"], dependencies=[Depends(simulating)])
@@ -34,6 +34,10 @@ EMAILS = {
 
 # Escenario del que salen los datos de ejemplo de una solicitud completa.
 COMPLETE = {"PROPERTY": "property_auto", "LIFE": "life_auto"}
+
+
+# Lo que contesta el bróker de ejemplo a un campo propio de la Compañía.
+EXAMPLE = {"text": "Ninguno", "number": 10, "money": 1000, "bool": False}
 
 
 class Launch(BaseModel):
@@ -87,7 +91,7 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
             "case_id": c.id,
             "sender": f"produccion@{domains[c.broker_id]}",
             "text": c.data["request"]["text"],
-            "labels": [f.label for f in SPECS[c.kind] if f.name in c.data["request"]["fields"]],
+            "labels": [f.label for f in await fields_of(s, c) if f.name in c.data["request"]["fields"]],
             "can_complete": c.kind in COMPLETE,
         }
         for c in waiting
@@ -107,7 +111,10 @@ async def complete(case_id: str, s: Db, ident: Identity = Depends(simulating)) -
     known = {k: f["value"] for k, f in case.data["extraction"]["fields"].items() if f["value"] is not None}
     known = {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in known.items()}
     data = SCENARIOS[COMPLETE[case.kind]].build(random.Random(case_id)) | known
-    return Response(render("standard", case.kind, data), media_type="application/pdf")
+    own = [f for f in await fields_of(s, case) if f.name not in {x.name for x in SPECS[case.kind]}]
+    for f in own:
+        data.setdefault(f.name, f.options[0] if f.options else EXAMPLE[f.type])
+    return Response(render("standard", case.kind, data, own), media_type="application/pdf")
 
 
 @router.get("/samples/{name}")
@@ -184,7 +191,7 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
             channel=Channel.API_JSON,
             broker_id=broker_id,
             kind=Kind(kind),
-            structured=validate_structured(kind, clean),
+            structured=await validate_structured(kind, clean),
             force_qa=body.force_qa,
         )
     if written:

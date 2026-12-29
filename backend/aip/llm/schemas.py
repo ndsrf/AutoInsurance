@@ -33,10 +33,12 @@ def is_blank(raw: str) -> bool:
 class FieldSpec:
     name: str
     label: str
-    type: str  # text | money | int | number | date | bool | iban | nif
+    type: str  # text | money | int | number | date | bool | iban | nif | option
     critical: bool = True
     # Frases con las que el dato puede aparecer en prosa. `v` es el valor y `q` la cita.
     prose: tuple[str, ...] = ()
+    question: str = ""  # cómo se le pregunta al bróker; sin ella, por su etiqueta
+    options: tuple[str, ...] = ()
 
 
 F = FieldSpec
@@ -110,7 +112,21 @@ EXPECTED = {
     "bool": "sí o no",
     "iban": "IBAN",
     "nif": "NIF o CIF",
+    "option": "una de las opciones",
 }
+
+
+def expected(spec: FieldSpec) -> str:
+    return " o ".join(spec.options) if spec.options else EXPECTED[spec.type]
+
+
+def read_value(spec: FieldSpec, raw: str) -> Any:
+    """El valor de un campo a partir de su texto. De una lista cerrada, solo si se nombra una opción."""
+    if not spec.options:
+        return normalize(raw, spec.type)
+    found = [o for o in spec.options if re.search(rf"(?<!\w){re.escape(o)}(?!\w)", raw, re.IGNORECASE)]
+    return found[0] if len(found) == 1 else None
+
 
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -227,3 +243,28 @@ def normalize(raw: str, type_: str) -> Any:
     if type_ == "nif":
         return compact if is_nif(compact) else None
     return compact  # iban: el dígito de control lo valida Finanzas
+
+
+# Lo que devuelve la Redacción de reglas. `content` es YAML: el mismo que lee y valida el paquete.
+RULES_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["proposals"],
+    "properties": {
+        "proposals": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["section", "part", "content", "page", "quote"],
+                "properties": {
+                    "section": {"type": "string"},
+                    "part": {"type": "string"},
+                    "content": {"type": "string"},
+                    "page": {"type": "integer"},
+                    "quote": {"type": "string"},
+                },
+            },
+        }
+    },
+}

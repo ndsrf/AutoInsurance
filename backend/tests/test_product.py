@@ -3,22 +3,17 @@
 import asyncio
 import math
 
-import httpx
 import pytest
-from conftest import ANA, CARLOS, case_input, policy
+from conftest import ANA, case_input, policy
 from temporalio.client import WorkflowUpdateFailedError
 from test_rules import assess
 from test_workflows import APPROVE, rejected, result, reviewing, scenario, status
 
-from aip import staffing
-from aip.contracts import Authority, Identity, ProductConfig
-from aip.evals.runner import agent_config
+from aip.contracts import Identity, ProductConfig
 from aip.products import COVERAGES, INITIAL, problems
 from aip.reference import SITES
+from aip.rulebook import Step
 from aip.rules.claims import COVERAGE_BY_TYPE
-from aip.security.identity import authenticated
-from aip.services.gateway.app import app
-from aip.services.product_evaluation import compare, promotion_blocker
 
 live = pytest.mark.asyncio(loop_scope="session")
 PROPERTY = INITIAL["PROPERTY"]
@@ -32,14 +27,6 @@ def changed(lob: str = "PROPERTY", version: str = "v2", factors: dict | None = N
         version=version,
         terms=base.model_copy(update={"factors": {**base.factors, **(factors or {})}, **over}),
     )
-
-
-def with_office_rate(rate: float) -> ProductConfig:
-    rates = [
-        r.model_copy(update={"rate": rate}) if r.activity == "oficina" else r
-        for r in PROPERTY.terms.activity_rates
-    ]
-    return changed(activity_rates=rates)
 
 
 # --- Contenido ------------------------------------------------------------------
@@ -97,56 +84,6 @@ def test_invalid_products_are_rejected(bad):
     assert problems("PROPERTY", type(PROPERTY.terms)(**raw))
 
 
-async def test_only_senior_underwriting_changes_the_product(monkeypatch):
-    async def authority(s, sub, area):
-        return Authority(sub=sub, name=sub, limit={"PROPERTY": 1}.get(area, 0))
-
-    monkeypatch.setattr(staffing, "authority_of", authority)
-    invalid = PROPERTY.terms.model_dump() | {"coverages": []}
-    transport = httpx.ASGITransport(app=app)
-    try:
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
-            for who, code in ((ANA, 403), (ALEX, 403), (CARLOS, 422)):
-                app.dependency_overrides[authenticated] = lambda who=who: who
-                r = await c.post("/product/PROPERTY/drafts", json={"terms": invalid})
-                assert r.status_code == code, who.sub
-            r = await c.post("/product/LIFE/drafts", json={"terms": invalid})
-            assert r.status_code == 403 and "Life" in r.json()["detail"]
-    finally:
-        app.dependency_overrides.clear()
-
-
-# --- Evaluación -----------------------------------------------------------------
-async def evaluated(draft: ProductConfig) -> dict:
-    agent = {"PROPERTY": "property-uw-agent", "LIFE": "life-uw-agent"}[draft.lob]
-    return await compare(INITIAL[draft.lob], draft.terms, agent_config(agent, {}))
-
-
-async def test_evaluation_shows_the_price_change():
-    report = await evaluated(with_office_rate(0.99))
-    assert report["passed"] and report["compared_with"] == "v1"
-    office = next(c for c in report["cases"] if c["id"] == "G01")
-    assert office["premium_after"] == pytest.approx(office["premium_before"] * 1.1, abs=0.02)
-    life = await evaluated(changed("LIFE", factors={"margin": 1.5}))
-    assert {c["id"] for c in life["cases"]} == {"G06", "G07"}
-
-
-async def test_evaluation_blocks_a_broken_tariff():
-    report = await evaluated(with_office_rate(90))
-    assert not report["passed"]
-    office = next(c for c in report["cases"] if c["id"] == "G01")
-    assert (office["before"], office["after"], office["ok"]) == ("AUTO_APPROVE", "HUMAN_REVIEW", False)
-
-
-async def test_promotion_needs_a_current_evaluation():
-    report = await evaluated(with_office_rate(0.99))
-    assert promotion_blocker("draft", report, "v1") is None
-    assert "no ha superado" in promotion_blocker("draft", None, "v1")
-    assert "no ha superado" in promotion_blocker("draft", report | {"passed": False}, "v1")
-    assert "evalúala de nuevo" in promotion_blocker("draft", report, "v2")
-    assert "estado retired" in promotion_blocker("retired", report, "v1")
-
-
 # --- Workflows ------------------------------------------------------------------
 async def correct_and_approve(h, handle, fields: dict[str, str]) -> None:
     await h.update(handle, ANA, "correct_fields", fields)
@@ -165,18 +102,18 @@ def last(h, key: str):
 
 
 @live
-async def test_policy_is_issued_with_the_active_product(harness):
-    harness.world.activate(changed(deductible=300, coverages=["Incendio", "Agua"]))
+async def test_policy_is_issued_with_the_active_rules(harness):
+    harness.world.use_rules("property", franquicia=300, coberturas=["Incendio", "Agua"])
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
     await result(await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id))
     sent = harness.world.pas["policy"]
-    assert (sent["product_version"], sent["deductible"]) == ("v2", 300)
+    assert (sent["rules_version"], sent["deductible"]) == ("v2", 300)
     assert sent["terms"]["coberturas"] == ["Incendio", "Agua"]
-    assert last(harness, "product") == {"lob": "PROPERTY", "version": "v2"}
+    assert last(harness, "rules") == {"version": "v2"}
 
 
 @live
-async def test_an_open_case_keeps_its_product_version(harness):
+async def test_an_open_case_keeps_its_rules_version(harness):
     async def start():
         inp = case_input("PROPERTY", "SOL", scenario("property_low_confidence"))
         return await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
@@ -184,15 +121,18 @@ async def test_an_open_case_keeps_its_product_version(harness):
     case = await start()
     await reviewing(harness, case)
     before = last(harness, "rating")["premium"]
-    harness.world.activate(changed(factors={"no_protection": 5, "hoses": 5}, deductible=900))
+    dearer = harness.world.rules["v1"].model_copy(deep=True)
+    dearer.property.condiciones.franquicia = 900
+    dearer.property.prima.pasos.append(Step(nombre="Recargo", fijo=5))
+    harness.world.publish(dearer)
     await correct_and_approve(harness, case, {"superficie": "6500"})
     await result(case)
     sent = harness.world.pas["policy"]
-    assert (sent["product_version"], sent["deductible"], sent["premium"]) == ("v1", 150, before)
+    assert (sent["rules_version"], sent["deductible"], sent["premium"]) == ("v1", 150, before)
     harness.world.patches.clear()
     following = await start()
     await reviewing(harness, following)
-    assert last(harness, "product")["version"] == "v2"
+    assert last(harness, "rules")["version"] == "v2"
     assert last(harness, "rating")["premium"] > before
     await following.terminate()
 

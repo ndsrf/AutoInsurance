@@ -1,0 +1,15 @@
+# Datos que esta Compañía necesita y el producto no conoce. Solo se preguntan a quien tiene un restaurante.
+- id: tipo_cocina
+  etiqueta: Tipo de cocina
+  tipo: opcion
+  valores: [gas, eléctrica]
+  pregunta: ¿La cocina es de gas o eléctrica?
+  solo_si:
+    - actividad contiene [restaurante]
+
+- id: metros_terraza
+  etiqueta: Metros de terraza
+  tipo: numero
+  solo_si:
+    - actividad contiene [restaurante]
+  si_falta: recargo              # si no lo dicen, no se pregunta: se cobra como la terraza más grande

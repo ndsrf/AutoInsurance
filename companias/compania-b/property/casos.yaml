@@ -1,0 +1,35 @@
+casos:
+  - id: restaurante
+    titulo: Restaurante con un siniestro previo
+    datos: {actividad: Restaurante, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 500000, siniestros_previos: 1, zona_inundacion: medio, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012, tipo_cocina: eléctrica, metros_terraza: 0}
+    esperado: {decision: aprobar, prima: 1375}
+  - id: restaurante-de-gas
+    titulo: Cocina de gas y no se sabe si tiene terraza
+    datos: {actividad: Restaurante, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 500000, siniestros_previos: 1, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012, tipo_cocina: gas}
+    esperado: {decision: aprobar, prima: 1739.38}
+  - id: cocina-sin-contestar
+    titulo: Sin saber cómo es la cocina no hay prima
+    datos: {actividad: Restaurante, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 500000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: revisar}
+  - id: zona-inundable
+    titulo: La zona inundable no cambia nada
+    datos: {actividad: Oficinas, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 400000, siniestros_previos: 0, zona_inundacion: alto, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: aprobar, prima: 320}
+  - id: oficina-900000
+    titulo: Lo que A aprueba sola, aquí se revisa
+    datos: {actividad: Oficinas, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 900000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: revisar, prima: 720}
+  - id: discoteca
+    titulo: Discoteca
+    datos: {actividad: Discoteca, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 900000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: rechazar, prima: 2700}
+  - id: madera-sin-proteccion
+    titulo: Cubierta de madera sin protección
+    datos: {actividad: Oficinas, cubierta: Madera, proteccion: ninguna, anio_construccion: 2012, suma_asegurada: 900000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: rechazar, prima: 720}
+  - id: edificio-antiguo
+    titulo: Edificio de 1950 con un siniestro
+    datos: {actividad: Oficinas, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 1950, suma_asegurada: 300000, siniestros_previos: 1, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 1950}
+    esperado: {decision: revisar, prima: 300}
+# Documentos del Golden Dataset en los que esta Compañía decide otra cosa.
+documentos: {G01: revisar}

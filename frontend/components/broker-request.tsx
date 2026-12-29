@@ -83,11 +83,15 @@ export function MissingData({
       className: FIELD,
     };
     const set = (v: string) => setValues({ ...values, [s.name]: v });
-    return s.type === "bool" ? (
-      <select {...props} onChange={(ev) => set(ev.target.value)}>
+    const options = s.options?.length ? s.options : s.type === "bool" ? ["sí", "no"] : null;
+    return options ? (
+      <select {...props} title={s.question || undefined} onChange={(ev) => set(ev.target.value)}>
         <option value="">Sin contestar</option>
-        <option value="sí">Sí</option>
-        <option value="no">No</option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o.charAt(0).toUpperCase() + o.slice(1)}
+          </option>
+        ))}
       </select>
     ) : (
       <input {...props} placeholder={EXPECTED[s.type] ?? "Escríbelo si lo sabes"} onChange={(ev) => set(ev.target.value)} />

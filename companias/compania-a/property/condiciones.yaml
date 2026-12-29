@@ -1,0 +1,4 @@
+automatico_hasta: 3000000        # suma asegurada que se puede aprobar sin una persona
+dos_firmas_por_encima_de: 10000000
+coberturas: [Incendio, Agua, Robo, Cristales]
+franquicia: 150

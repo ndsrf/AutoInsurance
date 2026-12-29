@@ -14,15 +14,16 @@ from alembic.config import Config
 from google.protobuf.duration_pb2 import Duration
 from minio.commonconfig import COMPLIANCE
 from minio.objectlockconfig import DAYS, ObjectLockConfig
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.api.enums.v1 import IndexedValueType
 from temporalio.api.operatorservice.v1 import AddSearchAttributesRequest, ListSearchAttributesRequest
 from temporalio.api.workflowservice.v1 import DescribeNamespaceRequest, RegisterNamespaceRequest
 from temporalio.client import Client
 from temporalio.service import RPCError, RPCStatusCode
 
-from . import config, products, registry
+from . import config, products, registry, rulebook_store
 from .db import (
     SCHEMAS,
     AgentVersion,
@@ -35,6 +36,7 @@ from .db import (
     Policy,
     ProductVersion,
     QaReview,
+    RuleVersion,
     Session,
     User,
 )
@@ -47,9 +49,11 @@ from .reference import (
     BROKERS,
     FRAUD_BENEFICIARY,
     PRODUCT_RESPONSIBLE,
+    RULES_RESPONSIBLE,
     SEED_POLICIES,
     USERS,
 )
+from .rulebook_files import read_folder
 from .samples import EXTRA_FILES, SAMPLE_FILES, SCENARIOS
 from .storage import client as minio_client
 from .temporal import SEARCH_ATTRIBUTES
@@ -100,6 +104,45 @@ def restrict_app_user() -> None:
         c.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schemas} TO {APP_DB_USER}"))
         c.execute(text(f"REVOKE UPDATE, DELETE ON core.audit_log FROM {APP_DB_USER}"))
     engine.dispose()
+
+
+async def seed_rules(s: AsyncSession) -> str:
+    """La primera versión sale de los ficheros de la Compañía. Las siguientes, del portal."""
+    package = read_folder(Path(config.COMPANIES_DIR) / config.COMPANY)
+    if first := await s.get(RuleVersion, "v1"):
+        if first.company != package.compania:
+            raise RuntimeError(
+                f"Esta base de datos es de «{first.company}» y COMPANY dice «{package.compania}»: "
+                "cada Compañía tiene su instalación"
+            )
+        return first.version
+    notes = "Versión inicial, de los ficheros de la Compañía"
+    if left := await _customised(s):
+        notes += f". No se han traído {left}: revísalo y pásalo a un borrador"
+        log.warning("Las reglas de la Compañía no incluyen %s, cambiados antes desde el portal", left)
+    row = await rulebook_store.add_draft(
+        s, package, notes=notes, origin={"type": "inicial"}, created_by="bootstrap"
+    )
+    row.approved_at = row.effective_at = datetime.now(UTC)
+    row.responsibles = RULES_RESPONSIBLE
+    await s.flush()
+    return row.version
+
+
+async def _customised(s: AsyncSession) -> str:
+    """Tarifas y umbrales que alguien cambió antes de que hubiera reglas por Compañía."""
+    found = [
+        f"las tarifas {p.version} de {products.LABELS[p.lob]}"
+        for p in await s.scalars(
+            select(ProductVersion).where(ProductVersion.status == "active", ProductVersion.number > 1)
+        )
+    ]
+    initial = {a["agent_id"]: a["thresholds"] for a in registry.AGENTS}
+    for a in await s.scalars(select(AgentVersion).where(AgentVersion.status == "active")):
+        theirs = registry.GOVERNED_BY_RULES.get(a.agent_id, set())
+        if any(a.thresholds.get(k) != initial[a.agent_id][k] for k in theirs):
+            found.append(f"los límites de {a.agent_id} {a.version}")
+    return ", ".join(sorted(found))
 
 
 async def seed() -> None:
@@ -167,6 +210,7 @@ async def seed() -> None:
                 for p in products.INITIAL.values()
             ],
         )
+        rules = await seed_rules(s)
         # Cobro que espera al justificante de ejemplo `09_justificante_prima.pdf`.
         await put(IncomingTransfer, [{"reference": "POL-2026-1004", "amount": 3200, "status": "CONFIRMED"}])
         await put(
@@ -178,6 +222,7 @@ async def seed() -> None:
             [
                 {
                     **{k: p[k] for k in ("id", "lob", "broker_id", "holder_name", "holder_nif", "terms")},
+                    "rules_version": rules,
                     "premium": Decimal(p["premium"]),
                     "deductible": Decimal(p["deductible"]),
                     "effective_from": today + timedelta(days=p["days"][0]),

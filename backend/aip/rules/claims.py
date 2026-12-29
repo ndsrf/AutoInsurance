@@ -42,9 +42,12 @@ def verify_policy(
     return None
 
 
-def coverage(claim: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
+def coverage(
+    claim: dict[str, Any], policy: dict[str, Any], types: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """`types` son los de la Compañía. Sin ellos usa los anteriores a la v10."""
     kind = str(claim.get("tipo") or "").lower()
-    needed = next((c for k, c in COVERAGE_BY_TYPE.items() if k in kind), None)
+    needed = next((c for k, c in (types or COVERAGE_BY_TYPE).items() if k in kind), None)
     covered = needed in policy["terms"].get("coberturas", []) if needed else None
     limit = float(policy["terms"].get("suma_asegurada") or policy["terms"].get("capital") or 0)
     amount = float(claim.get("importe") or 0)

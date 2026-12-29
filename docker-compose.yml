@@ -110,7 +110,10 @@ services:
       DATABASE_URL: postgresql+psycopg://aip:aip-dev-only@postgres:5432/aip
       APP_DB_PASSWORD: aip-app-dev-only
       SAMPLES_DIR: /data/samples
-    volumes: ["./data/samples:/data/samples"]
+      # De quién son las reglas de esta instalación: una carpeta de `companias`.
+      COMPANY: ${COMPANY:-compania-a}
+      COMPANIES_DIR: /companias
+    volumes: ["./data/samples:/data/samples", "${COMPANIES_DIR:-./companias}:/companias:ro"]
     depends_on:
       postgres: { condition: service_healthy }
       temporal: { condition: service_healthy }

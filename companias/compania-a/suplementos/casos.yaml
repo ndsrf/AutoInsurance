@@ -1,0 +1,13 @@
+casos:
+  - id: aumento-25
+    titulo: Aumento del 25 %, el máximo
+    datos: {ramo: property, suma_nueva: 1250000, aumento_suma: 0.25}
+    esperado: {decision: aprobar}
+  - id: aumento-26
+    titulo: Aumento del 26 %
+    datos: {ramo: property, suma_nueva: 1260000, aumento_suma: 0.26}
+    esperado: {decision: revisar}
+  - id: traslado-inundable
+    titulo: Traslado a zona de riesgo alto
+    datos: {ramo: property, zona_nueva: alto}
+    esperado: {decision: revisar}

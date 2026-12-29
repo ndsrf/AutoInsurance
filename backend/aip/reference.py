@@ -34,6 +34,8 @@ USERS = [
         ["underwriter", "senior_underwriter"],
     ),
     ("nuria.gov", "Nuria Sanz", "Gobierno IA (segunda firma)", ["ai_governance"]),
+    ("rosa.claims", "Rosa Campos", "Sénior de siniestros", ["claims_handler", "senior_claims"]),
+    ("pablo.finance", "Pablo Rey", "Sénior de finanzas", ["finance", "senior_finance"]),
     ("super.lectura", "Superusuario", "Lo ve todo y gestiona usuarios", ["superuser"]),
 ]
 
@@ -50,10 +52,20 @@ AUTHORITY_LIMITS = {
     "elena.finance2": {"PAYOUT": 250_000, "PREMIUM": 100_000},
     # Hacen falta dos con límite alto: cada firma de un pago cubre el importe entero.
     "sergio.finance3": {"PAYOUT": 250_000, "PREMIUM": 0},
+    "rosa.claims": {"CLAIM": 250_000},
+    "pablo.finance": {"PAYOUT": 250_000, "PREMIUM": 100_000},
 }
 # Responden de las versiones iniciales. Las siguientes, quien las promociona.
 AGENT_RESPONSIBLE = "admin.arch"
 PRODUCT_RESPONSIBLE = {"PROPERTY": "carlos.qa", "LIFE": "lucia.vida"}
+RULES_RESPONSIBLE = {
+    "property": "carlos.qa",
+    "life": "lucia.vida",
+    "suplementos": "carlos.qa",
+    "siniestros": "rosa.claims",
+    "pagos": "pablo.finance",
+    "primas": "pablo.finance",
+}
 
 
 @dataclass(frozen=True)

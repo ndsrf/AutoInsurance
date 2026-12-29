@@ -50,7 +50,8 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros asignar-correo MAIL-102 --repartir --como laura.claims   # confirma lo suyo, o SOL-2026-8800=1 LIFE=0,2
 ./seguros ver SOL-2026-8800
 ./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
-./seguros producto ver PROPERTY         # versiones de tarifas, coberturas y Franquicia
+./seguros reglas ver                     # versiones de las reglas; con una, sus ficheros. También comparar, evaluar, aprobar y volver
+./seguros reglas comprobar companias/compania-b   # si unos ficheros están bien escritos, sin guardar nada
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cubierta dudosa" --decision HUMAN_REVIEW  # vista previa anonimizada
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cuestionario en inglés" --tipo MEDICAL --documento 1   # qué era de verdad un documento
 ./seguros versiones                      # versiones de workflow y Expedientes abiertos en cada una
@@ -90,8 +91,10 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   Kill Switch y Clave de idempotencia.
 - **Cambiar el comportamiento de un workflow** es añadir una versión en `backend/aip/workflow_versions.py` y ramificar
   con `self.version`; la rama anterior se queda. Después `make histories` graba la versión nueva ([ADR 005](docs/adr/005-versiones-de-workflow.md)).
-- **Cambiar un precio, una cobertura o la Franquicia** es una Versión de producto nueva, desde `/product` o con
-  `./seguros producto`. La `v1` de `backend/aip/products.py` no se edita ([ADR 006](docs/adr/006-registro-de-producto.md)).
+- **Las reglas de una Compañía son datos,** no código: criterios, fórmula, límites y Campos propios. Se cambian con una Versión de reglas nueva,
+  desde `/rules` o con `./seguros reglas`. No pongas en `backend/` nada que sea de una sola Compañía ([ADR 014](docs/adr/014-reglas-por-compania.md)).
+- **Los controles que ningún paquete quita** están en `backend/aip/rules/company.py`. Un dato o una operación nuevos para las reglas van en
+  `backend/aip/rulebook.py` y `backend/aip/rules/engine.py`, con su caso en `companias/`. `backend/aip/products.py` no se edita: es de los Expedientes antiguos.
 - **Un dato que falta se pide al bróker o lo escribe una persona.** Ninguna regla lo sustituye por un valor supuesto.
   No se pide lo que el documento ya dice: las pistas de cada campo están en `backend/aip/llm/traces.py`.
 - **Una pantalla o una consulta nueva** necesita su fila en `backend/aip/security/access.py`: ahí se decide qué ve cada rol. Las operaciones que

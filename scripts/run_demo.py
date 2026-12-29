@@ -5,11 +5,13 @@ resultado de cada flujo. Se puede repetir: cada ejecución crea expedientes nuev
 Sale con código 1 si algo no cuadra.
 """
 
+import copy
 import os
 import random
 import sys
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -548,7 +550,7 @@ def visibility() -> None:
             (hidden.status_code, seen.status_code) == (403, 200),
             (hidden.status_code, seen.status_code),
         )
-    for path in ("/governance/agents", "/governance/audit", "/product", "/qa/kpis"):
+    for path in ("/governance/agents", "/governance/audit", "/rules", "/qa/kpis"):
         check(f"{path}: el superusuario también lo ve", api(READER, "GET", path).is_success)
     r = decide(READER, c["id"])
     check("El superusuario no puede aprobar", r.status_code == 403 and "gestiona usuarios" in r.text, r.text)
@@ -563,7 +565,7 @@ def governance() -> None:
         a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "property-uw-agent"
     )
     active = next(v for v in agent["versions"] if v["status"] == "active")
-    risky = {**active["thresholds"], "min_confidence": 0.5, "max_sum_auto": 9e6, "max_premium_auto": 9e6}
+    risky = {**active["thresholds"], "min_confidence": 0.5}
     path = "/governance/agents/property-uw-agent"
     draft = ok(
         api(
@@ -662,50 +664,98 @@ def golden_cases() -> None:
     check("Al retirarlo, el borrador vuelve a superar la evaluación", evaluate()["passed"])
 
 
-def product() -> None:
-    section("12. Registro de producto")
-    path = "/product/PROPERTY"
+def company_rules() -> None:
+    section("12. Reglas de la Compañía")
 
-    def active() -> dict[str, Any]:
-        found = next(p for p in ok(api("carlos.qa", "GET", "/product")) if p["lob"] == "PROPERTY")
-        return next(v for v in found["versions"] if v["status"] == "active")
+    def version(name: str) -> dict[str, Any]:
+        return ok(api("carlos.qa", "GET", f"/rules/versions/{name}"))
 
-    def draft(terms: dict[str, Any], notes: str) -> dict[str, Any]:
-        return ok(api("carlos.qa", "POST", f"{path}/drafts", json={"terms": terms, "notes": notes}))
+    def draft(content: dict[str, Any], notes: str, who: str = "carlos.qa") -> str:
+        body = {"content": content, "notes": notes}
+        return ok(api(who, "POST", "/rules/drafts", json=body))["version"]
 
-    def publish(version: str) -> dict[str, Any]:
-        report = ok(api("carlos.qa", "POST", f"{path}/versions/{version}/evaluate"))["evaluation"]
-        ok(api("marta.senior", "POST", f"{path}/versions/{version}/promote"))
-        return report
+    def evaluate(name: str) -> dict[str, Any]:
+        return ok(api("carlos.qa", "POST", f"/rules/versions/{name}/evaluate"))["evaluation"]
 
-    before = active()
-    changed = {**before["terms"], "deductible": before["terms"]["deductible"] + 50}
-    r = api("admin.arch", "POST", f"{path}/drafts", json={"terms": changed})
-    check("Gobierno IA no puede cambiar el producto", r.status_code == 403, r.text)
-    waiting = wait(launch("property_low_confidence"), "PENDING_REVIEW")
-    new = draft(changed, "Franquicia +50 EUR, creado por make demo")
-    check("Un borrador no toca la versión activa", active()["version"] == before["version"])
-    r = api("carlos.qa", "POST", f"{path}/versions/{new['version']}/promote")
-    check("Sin evaluar no se promociona", r.status_code == 409, r.text)
-    report = publish(new["version"])
-    check("La evaluación compara las primas", all(c["premium_before"] for c in report["cases"]), report)
-    try:
-        c = wait(launch("property_auto"), "PENDING_SIGNATURE")
+    def approve(who: str, name: str, **body: Any) -> httpx.Response:
+        return api(who, "POST", f"/rules/versions/{name}/approve", json=body)
+
+    def publish(name: str, **body: Any) -> None:
+        """Cambian dos áreas: hace falta el sénior de cada una."""
+        ok(approve("marta.senior", name, **body))
+        ok(approve("pablo.finance", name, **body))
+
+    def policy_of(case_id: str) -> tuple[str, float]:
+        c = wait(case_id, "PENDING_SIGNATURE")
         row = http.get(f"{PAS}/policies/{c['policy_id']}").json()
-        got = (row["product_version"], row["deductible"])
-        check(
-            "La póliza nueva guarda la versión y su Franquicia",
-            got == (new["version"], changed["deductible"]),
-            got,
-        )
+        return row["rules_version"], row["deductible"]
+
+    before = ok(api("carlos.qa", "GET", "/rules"))["active"]
+    content = version(before)["content"]
+    old = content["property"]["condiciones"]["franquicia"]
+    changed = copy.deepcopy(content)
+    changed["property"]["condiciones"]["franquicia"] = old + 50
+    changed["pagos"]["condiciones"]["tope_diario"] -= 1000
+    r = api("ana.underwriter", "POST", "/rules/drafts", json={"content": changed})
+    check("Una suscriptora no cambia las reglas", r.status_code == 403, r.text)
+    bad = copy.deepcopy(changed)
+    bad["property"]["criterios"][0]["si"][0]["dato"] = "color"
+    r = api("carlos.qa", "POST", "/rules/drafts", json={"content": bad})
+    check(
+        "Una regla sobre un dato que no existe se rechaza", r.status_code == 422 and "color" in r.text, r.text
+    )
+    waiting = wait(launch("property_low_confidence"), "PENDING_REVIEW")
+    moved = wait(launch("property_low_confidence"), "PENDING_REVIEW")
+    new = draft(changed, "Franquicia +50 EUR y menos tope diario, creado por make demo")
+    check("Un borrador no toca las reglas en vigor", version(before)["status"] == "active")
+    check("Sin evaluar no se aprueba", approve("marta.senior", new).status_code == 409)
+    report = evaluate(new)
+    check(
+        "La evaluación dice qué Expedientes cambiarían",
+        report["passed"] and report["impact"]["kinds"],
+        report,
+    )
+    check("Quien las escribe no las aprueba", approve("carlos.qa", new).status_code == 409)
+    check("Gobierno IA no aprueba reglas", approve("nuria.gov", new).status_code == 403)
+    check("El sénior de siniestros no aprueba las de pagos", approve("rosa.claims", new).status_code == 403)
+    tomorrow = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    ok(approve("marta.senior", new, effective_at=tomorrow))
+    check("Faltan las de pagos: no rigen", version(new)["needs"] == ["pagos"])
+    ok(approve("pablo.finance", new))
+    check("Con fecha, quedan programadas", version(new)["status"] == "scheduled")
+    ok(api("carlos.qa", "POST", f"/rules/versions/{new}/cancel", json={"reason": "Creado por make demo"}))
+    evaluate(new)
+    publish(new)
+    try:
+        check("La póliza nueva guarda sus reglas", policy_of(launch("property_auto")) == (new, old + 50))
         ok(decide(assignee(waiting["id"]), waiting["id"]))
-        row = wait(waiting["id"], "PENDING_SIGNATURE")
-        row = http.get(f"{PAS}/policies/{row['policy_id']}").json()
-        got = (row["product_version"], row["deductible"])
-        expected = (before["version"], before["terms"]["deductible"])
-        check("El Expediente que ya estaba abierto conserva la suya", got == expected, got)
+        check(
+            "El Expediente que ya estaba abierto sigue con las suyas",
+            policy_of(waiting["id"]) == (before, old),
+        )
+        body = {"reason": "Creado por make demo"}
+        r = api("ana.underwriter", "POST", f"/cases/{moved['id']}/rules", json=body)
+        check("Solo un sénior lo pasa a las nuevas", r.status_code == 403, r.text)
+        ok(api("carlos.qa", "POST", f"/cases/{moved['id']}/rules", json=body))
+        poll(
+            lambda: ok(api("carlos.qa", "GET", f"/cases/{moved['id']}"))["rules_version"] == new,
+            "reglas nuevas",
+            30,
+        )
+        wait(moved["id"], "PENDING_REVIEW")
+        ok(decide(assignee(moved["id"]), moved["id"]))
+        check("...y entonces se emite con ellas", policy_of(moved["id"]) == (new, old + 50))
     finally:
-        publish(draft(before["terms"], "Vuelta a los valores anteriores, creado por make demo")["version"])
+        body = {"notes": "Vuelta a las reglas anteriores, creado por make demo"}
+        back = ok(api("carlos.qa", "POST", f"/rules/versions/{before}/restore", json=body))["version"]
+        evaluate(back)
+        publish(back)
+    check("Volver atrás es una versión nueva con el contenido anterior", version(back)["content"] == content)
+    manual = ("manual.md", b"1. Multirriesgo Property\n\nLa franquicia general es de 180 euros.\n")
+    found = ok(api("carlos.qa", "POST", "/rules/proposals", files={"file": manual}))
+    quoted = [p for p in found["proposals"] if "180 euros" in p["quote"]]
+    check("La IA propone reglas de un manual, con su cita", bool(quoted), found)
+    check("...y no cambia nada por su cuenta", version(back)["status"] == "active")
 
 
 def team() -> None:
@@ -723,9 +773,6 @@ def team() -> None:
     )
     r = api("carlos.qa", "POST", f"/cases/{c['id']}/assignee", json={"reason": "Prueba"})
     check("...ni reasigna un expediente de Life", r.status_code == 403, r.text)
-    life = next(p for p in ok(api("carlos.qa", "GET", "/product")) if p["lob"] == "LIFE")
-    r = api("carlos.qa", "POST", "/product/LIFE/drafts", json={"terms": life["versions"][0]["terms"]})
-    check("...ni cambia sus tarifas", r.status_code == 403, r.text)
     other = next(u for u, m in people.items() if m["limits"].get("LIFE", 0) >= c["amount"] and u != who)
     r = decide(other, c["id"], "REJECT", justification="Prueba")
     check("Quien no es su Responsable no decide", r.status_code == 409 and "asignado a" in r.text, r.text)
@@ -880,7 +927,7 @@ def main() -> int:
         visibility()
         governance()
         golden_cases()
-        product()
+        company_rules()
         team()
         accounts()
         missing_data()

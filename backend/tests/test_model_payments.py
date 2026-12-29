@@ -43,7 +43,7 @@ from aip.workflows.finance import LowValuePayoutWorkflow
 
 AGENT = "finance-payout-agent"
 START_LIMIT = 5000
-THRESHOLDS = {"max_auto_payout": 1000, "daily_cap": 2500}
+LIMITS = {"automatico_hasta": 1000, "tope_diario": 2500}
 NAME, IBAN = BENEFICIARIES[0]
 UNVERIFIED = "ES9121000418450200051332"  # IBAN correcto que el banco no conoce
 BANK_KEY = "clave-de-banco-de-pruebas"
@@ -68,7 +68,7 @@ class Ledger:
             ]
         )
         self.world = World()
-        self.world.thresholds[AGENT] = THRESHOLDS
+        self.world.use_rules("pagos", **LIMITS)
         self.world_activities = {a.__name__: a for a in self.world.activities()}
         self.on_retry: Any = None
         self.temporal = FakeTemporal(self._activity)
@@ -96,7 +96,7 @@ class Ledger:
         return await env.run(fn, *args)
 
     async def _activity(self, name: str, args: list[Any]) -> Any:
-        if name in ("load_agent_config", "project_case"):
+        if name in ("load_agent_config", "load_rules", "project_case"):
             return await self.world_activities[name](*args)
         fn = getattr(core if name in ("is_kill_switch_engaged", "load_authority") else finance, name)
         order = args[0] if args and isinstance(args[0], PayoutInput) else None
@@ -228,9 +228,9 @@ class PayoutMachine(RuleBasedStateMachine):
         key, value, day = f"payout-{new.claim_id}-v1", Decimal(str(amount)), self.today()
         automatic = (
             account == "known"
-            and amount <= THRESHOLDS["max_auto_payout"]
+            and amount <= LIMITS["automatico_hasta"]
             and not self.killed
-            and self.reserved[day] + value <= THRESHOLDS["daily_cap"]
+            and self.reserved[day] + value <= LIMITS["tope_diario"]
         )
         blocked = account in ("wrong_holder", "bad_iban")
         self.ledger.lose_responses(lost)
@@ -324,7 +324,7 @@ class PayoutMachine(RuleBasedStateMachine):
         for row in self.ledger.db.rows(select(DailyPayout)):
             booked[row.day.isoformat()] += row.amount
         assert booked == {d: v for d, v in self.reserved.items() if v}
-        assert all(v <= THRESHOLDS["daily_cap"] for v in booked.values())
+        assert all(v <= LIMITS["tope_diario"] for v in booked.values())
 
 
 TestPayouts = PayoutMachine.TestCase

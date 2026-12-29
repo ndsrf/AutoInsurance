@@ -36,6 +36,7 @@ from aip.services.gateway.app import app
 
 live = pytest.mark.asyncio(loop_scope="session")
 ALEX = Identity(sub="admin.arch", name="Alex", roles=["ai_governance"])
+SUPERUSER = Identity(sub="super.lectura", name="Superusuario", roles=["superuser"])
 LUCIA = Identity(sub="lucia.vida", name="Lucía", roles=["underwriter", "senior_underwriter"])
 
 HUGO = Identity(sub="hugo.claims", name="Hugo", roles=["claims_handler"])
@@ -541,7 +542,7 @@ async def test_each_person_sees_the_limits_of_their_colleagues(api):
     assert await seen(LAURA) == {LAURA.sub: {"CLAIM": 5_000}, HUGO.sub: {"CLAIM": 250_000}}
     assert (await seen(DAVID))[SERGIO.sub] == {"PAYOUT": 250_000, "PREMIUM": 0}
     assert LAURA.sub not in await seen(ANA)
-    assert set(await seen(ALEX)) == set(AUTHORITY_LIMITS)
+    assert set(await seen(ALEX)) == set(await seen(SUPERUSER)) == set(AUTHORITY_LIMITS)
     path, body = "/team/laura.claims/limits/{}", {"limit": 8_000, "reason": "Ascenso"}
     assert (await api.call(HUGO, "PUT", path.format("CLAIM"), body)).status_code == 403
     assert (await api.call(ALEX, "PUT", path.format("PAYOUT"), body)).status_code == 404

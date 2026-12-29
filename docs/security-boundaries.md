@@ -37,6 +37,10 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 ## Identidad y 4 ojos
 
 - El Auth Server simulado emite JWT RS256 que se validan contra su JWKS (emisor, audiencia y caducidad). Duran 8 horas.
+- Qué ve cada rol está en una sola tabla, `backend/aip/security/access.py`: de ella salen el menú y los permisos de la API. Gobierno IA no
+  abre Expedientes, pólizas, Lecturas ni pagos. Conserva el nombre de los clientes en «Privacidad», para atender un borrado, y la auditoría.
+- El superusuario consulta todo y no puede cambiar nada: `require` le niega cualquier operación que no sea de lectura, salvo el
+  simulador, que hace de tercero, y probar un PDF. Sirve para ver la demo entera; en producción sería una cuenta muy vigilada.
 - La identidad viaja con las llamadas a Temporal y las activities actúan en nombre de quien decidió.
 - El validador del update `submit_decision` comprueba rol, Responsable, justificación y firmas dentro del workflow, así que ninguna interfaz puede saltárselo. La cookie de sesión solo se acepta en el portal para lecturas.
 - Cada persona tiene un límite en cada ramo, en siniestros, en pagos o en primas, según su rol ([ADR 007](adr/007-reparto-y-autorizaciones.md)). La API y el workflow lo leen de la base de datos en cada acción, no de la sesión: quitarlo vale al momento. Lo fija Gobierno IA, con un motivo, y nadie cambia el suyo.
@@ -58,8 +62,8 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
   un usuario que no puede quitar esos disparadores. Quien tenga el usuario dueño sí puede: lo delataría la cadena
   o los tramos ya copiados a WORM.
 - La traza de cada llamada al modelo se cifra con la clave del Expediente, así que el Crypto-shredding también la
-  borra. Solo la lee Gobierno IA. Las trazas OpenTelemetry no llevan texto de documentos.
-- El Codec Server solo descifra datos del namespace que se le pide. El usuario sigue necesitando el rol de acceso.
+  borra. Solo la leen Gobierno IA y el superusuario. Las trazas OpenTelemetry no llevan texto de documentos.
+- El Codec Server solo descifra datos del namespace que se le pide. El usuario sigue necesitando el rol de acceso, y Gobierno IA no lo tiene.
 
 ## Atajos de demo que no deben llegar a producción
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { AREA, isSenior, limitText, type Member, type Team } from "@/components/team";
-import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, RoleGate, Table } from "@/components/ui";
+import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Table } from "@/components/ui";
 import { num, parseEur } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 import type { Area } from "@/lib/types";
@@ -32,15 +32,7 @@ const GROUPS: { title: string; areas: Area[]; note: string }[] = [
 
 const input = "mt-1 w-full rounded-md border border-line bg-surface px-2 py-1.5";
 
-export default function Page() {
-  return (
-    <RoleGate roles={["underwriter", "claims_handler", "finance", "ai_governance"]}>
-      <TeamTable />
-    </RoleGate>
-  );
-}
-
-function TeamTable() {
+export default function TeamTable() {
   const { user, call } = useSession();
   const { busy, run } = useAction();
   const { data, error, reload } = useApi<Team>("/team", 5000);

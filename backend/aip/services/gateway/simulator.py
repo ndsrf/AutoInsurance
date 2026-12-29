@@ -17,13 +17,12 @@ from ...documents.variants import render, sample_pdf
 from ...llm.schemas import SPECS
 from ...reference import BLOCKED_BROKER, BROKERS
 from ...samples import SAMPLE_FILES, SCENARIOS
-from ...security.identity import STAFF, require
 from ...temporal import connect
 from ..common import Db
 from .deps import check_visible, http, visible_kinds
-from .ingest import receive_email, submit, validate_structured
+from .ingest import receive_email, simulating, submit, validate_structured
 
-router = APIRouter(prefix="/sim", tags=["Simulador"], dependencies=[Depends(require(*STAFF))])
+router = APIRouter(prefix="/sim", tags=["Simulador"], dependencies=[Depends(simulating)])
 
 # Escenario del que salen los datos de ejemplo de una solicitud completa.
 COMPLETE = {"PROPERTY": "property_auto", "LIFE": "life_auto"}
@@ -36,15 +35,19 @@ class Launch(BaseModel):
 
 
 @router.get("/scenarios")
-async def scenarios() -> list[dict[str, str]]:
+async def scenarios(ident: Identity = Depends(simulating)) -> list[dict[str, str]]:
+    kinds = visible_kinds(ident)
     return [
-        {"id": s.id, "kind": s.kind, "label": s.label, "expected": s.expected} for s in SCENARIOS.values()
+        {"id": s.id, "kind": s.kind, "label": s.label, "expected": s.expected}
+        for s in SCENARIOS.values()
+        if s.kind in kinds
     ]
 
 
 @router.get("/mailbox")
-async def mailbox(s: Db, ident: Identity = Depends(require(*STAFF))) -> dict[str, Any]:
+async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any]:
     """Remitentes, adjuntos y peticiones sin contestar para escribir un correo como bróker. El envío va a `POST /ingest/email`."""
+    kinds = visible_kinds(ident)
     senders = [{"address": f"produccion@{d}", "name": n} for _, n, d in [*BROKERS, BLOCKED_BROKER]]
     senders.append({"address": "ventas@desconocido.example", "name": "Remitente desconocido"})
     samples = [
@@ -55,10 +58,11 @@ async def mailbox(s: Db, ident: Identity = Depends(require(*STAFF))) -> dict[str
             "expected": SCENARIOS[scenario].expected,
         }
         for name, scenario in SAMPLE_FILES.items()
+        if SCENARIOS[scenario].kind in kinds
     ]
     waiting = await s.scalars(
         select(Case)
-        .where(Case.status == "WAITING_BROKER", Case.kind.in_(visible_kinds(ident)))
+        .where(Case.status == "WAITING_BROKER", Case.kind.in_(kinds))
         .order_by(Case.updated_at.desc())
         .limit(20)
     )
@@ -78,7 +82,7 @@ async def mailbox(s: Db, ident: Identity = Depends(require(*STAFF))) -> dict[str
 
 
 @router.get("/complete/{case_id}.pdf")
-async def complete(case_id: str, s: Db, ident: Identity = Depends(require(*STAFF))) -> Response:
+async def complete(case_id: str, s: Db, ident: Identity = Depends(simulating)) -> Response:
     """La solicitud entera, como la reenviaría el bróker: lo que ya se sabe y, en lo que falta, un ejemplo."""
     case = check_visible(await s.get(Case, case_id), ident)
     if case.kind not in COMPLETE or not (case.data or {}).get("extraction"):
@@ -188,7 +192,7 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
 
 
 @router.get("/pending")
-async def pending(s: Db) -> dict[str, Any]:
+async def pending(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any]:
     """Acciones externas que esperan: firmas y transferencias en tránsito."""
     policies = await s.scalars(
         select(Policy).where(Policy.status == "PENDING_SIGNATURE").order_by(Policy.created_at.desc())
@@ -199,12 +203,17 @@ async def pending(s: Db) -> dict[str, Any]:
         .order_by(Endorsement.created_at.desc())
     )
     transit = await s.scalars(select(IncomingTransfer).where(IncomingTransfer.status == "IN_TRANSIT"))
+    kinds = visible_kinds(ident)
     return {
         "signatures": [
             *({"reference": e.id, "label": f"Suplemento de {e.policy_id}"} for e in endorsements),
             *({"reference": p.id, "label": p.holder_name} for p in policies),
-        ],
-        "transfers": [{"reference": t.reference, "amount": float(t.amount)} for t in transit],
+        ]
+        if "PROPERTY" in kinds
+        else [],
+        "transfers": [{"reference": t.reference, "amount": float(t.amount)} for t in transit]
+        if "PREMIUM" in kinds
+        else [],
     }
 
 

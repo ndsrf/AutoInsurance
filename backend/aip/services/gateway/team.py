@@ -13,7 +13,8 @@ from ... import staffing
 from ...contracts import Identity, Role
 from ...db import AuditEvent, AuthorityLimit, Case, User
 from ...rules.authority import AREAS, ROLE_OF
-from ...security.identity import STAFF, require
+from ...security.access import STAFF, can_see
+from ...security.identity import require
 from ..common import Db
 
 router = APIRouter(prefix="/team", tags=["Equipo"])
@@ -48,9 +49,9 @@ async def _member(s: AsyncSession, username: str, role: Role) -> User:
 
 @router.get("")
 async def members(s: Db, ident: Identity = Depends(viewer)) -> dict[str, Any]:
-    """Cada persona ve a quienes comparten su rol; Gobierno IA, a todas."""
+    """Cada persona ve a quienes comparten su rol; Gobierno IA y el superusuario, a todas."""
     deciders = set(ROLE_OF.values())
-    roles = deciders if Role.GOVERNANCE in ident.roles else deciders & set(ident.roles)
+    roles = deciders if can_see(ident.roles, {Role.GOVERNANCE}) else deciders & set(ident.roles)
     unassigned = await s.scalar(
         select(func.count()).where(
             Case.status == "PENDING_REVIEW", Case.queue == "UNDERWRITING", Case.assigned_to.is_(None)

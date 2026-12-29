@@ -14,7 +14,7 @@ import { MissingData } from "@/components/broker-request";
 import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
 import { Assignment } from "@/components/team";
-import { Empty, ErrorNote, PageTitle, Panel, RoleGate, StatusBadge, Tabs } from "@/components/ui";
+import { Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
 import { KIND, eur, eur0, show, timeLeft, when } from "@/lib/format";
 import { useApi, useSession } from "@/lib/session";
 import type { CaseDetail, CaseRow, User } from "@/lib/types";
@@ -32,11 +32,9 @@ const isMine = (c: CaseRow, user: User) =>
   c.review?.assignee === undefined ? user.roles.includes("underwriter") : c.assigned_to === user.username;
 
 export default function Page() {
-  return (
-    <RoleGate roles={["underwriter", "ai_governance"]}>
-      <Workbench />
-    </RoleGate>
-  );
+  const { user } = useSession();
+  // Quien no suscribe no tiene cola propia: al cambiar a esa persona, empieza en «Equipo».
+  return <Workbench key={String(user.roles.includes("underwriter"))} />;
 }
 
 function Workbench() {

@@ -21,13 +21,14 @@ from ...evals.runner import run_case
 from ...llm.client import ProviderError
 from ...llm.schemas import SPECS, normalize
 from ...registry import AGENT_BY_KIND
+from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
 from .cases import document_of
 from .deps import check_visible, http, require_authority, require_case_authority
 
 router = APIRouter(prefix="/qa", tags=["Golden Dataset"])
-viewer = require(Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
+viewer = require(*SCREENS["/qa"])
 senior = require(Role.SENIOR_UNDERWRITER)
 KINDS = ("PROPERTY", "LIFE")
 

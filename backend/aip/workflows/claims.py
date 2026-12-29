@@ -33,7 +33,7 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
     review_queue = Queue.CLAIMS
     review_roles = (Role.CLAIMS,)
     allows_siu = True
-    rules_roles = (Role.GOVERNANCE,)
+    rules_roles = (Role.SENIOR_CLAIMS,)
 
     def __init__(self) -> None:
         super().__init__()

@@ -177,7 +177,8 @@ def _read(fmt: Format, pages: list[str], wanted: Sequence[FieldSpec]) -> Match:
         if name in fields:
             continue
         fields[name] = Evidence(note="No aparece en el documento", gap=Gap.ABSENT)
-        if spec.critical and not any(f"«{label_of[name]}»" in d for d in differences):
+        # El formato no trae los campos de la Compañía: si hace falta uno, se pide, pero el formato no ha cambiado.
+        if spec.critical and name in known and not any(f"«{label_of[name]}»" in d for d in differences):
             differences.append(f"Falta «{label_of[name]}»")
             gaps.add(differences[-1])
     return Match(fmt, fields, list(dict.fromkeys(differences)), bool(gaps) and gaps >= set(differences))

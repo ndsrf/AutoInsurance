@@ -19,6 +19,7 @@ import {
   Table,
   Tabs,
 } from "@/components/ui";
+import { NewerRules } from "@/components/rules/newer";
 import { CHANNEL, STATUS, eur, num, show, when, type Tone } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 import type { CaseDetail, CaseRow, Fraud } from "@/lib/types";
@@ -386,6 +387,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
             <div className="min-w-0 space-y-4">
               <Reasons c={c} />
               <MissingData key={c.id} c={c} onFocus={setFocus} reload={reload} />
+              <NewerRules key={`rules-${c.id}`} c={c} reload={reload} />
               <DecisionForm c={c} reload={reload} />
               <Fields c={c} focus={focus} onFocus={setFocus} reload={reload} />
               {c.kind === "CLAIM" && (policy || coverage || fraud) && (

@@ -10,10 +10,15 @@ const PROFILES = {
   underwriter: { label: "Suscripción", about: "Decide expedientes de Property y Life hasta su límite." },
   senior_underwriter: {
     label: "Suscripción sénior",
-    about: "Además reasigna expedientes, cambia tarifas y revisa la calidad.",
+    about: "Además reasigna expedientes, cambia las reglas y revisa la calidad.",
   },
   claims_handler: { label: "Siniestros", about: "Tramita siniestros hasta su límite." },
+  senior_claims: {
+    label: "Siniestros sénior",
+    about: "Además escribe y aprueba las reglas de siniestros y pasa un siniestro abierto a las nuevas.",
+  },
   finance: { label: "Finanzas", about: "Firma pagos y concilia primas hasta su límite." },
+  senior_finance: { label: "Finanzas sénior", about: "Además escribe y aprueba las reglas de pagos y de primas." },
   ai_governance: { label: "Gobierno IA", about: "Supervisa los agentes y fija los límites. No ve expedientes." },
   superuser: { label: "Superusuario", about: "Lo ve todo y gestiona usuarios. No decide expedientes." },
 };

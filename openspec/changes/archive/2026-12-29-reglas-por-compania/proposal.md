@@ -31,10 +31,9 @@ Están en el [ADR 014](../../../../docs/adr/014-reglas-por-compania.md).
 ## Supuestos sin confirmar
 
 No se ha hecho la entrevista de `grill-with-docs`. Javier ha pedido el conjunto, las versiones, los datos solo cuando hacen falta y la
-pantalla. No ha confirmado:
+pantalla, y un sénior de siniestros y otro de Finanzas para aprobar las suyas. No ha confirmado:
 
-1. Que siniestros, pagos y primas los apruebe Gobierno IA, porque ahí no hay un rol sénior.
-2. Que una tarifa cambiada en el Registro de producto anterior no se traslade sola: se avisa al arrancar y se vuelve a poner en Reglas.
+1. Que una tarifa cambiada en el Registro de producto anterior no se traslade sola: se avisa al arrancar y se vuelve a poner en Reglas.
 
 ## Impact
 

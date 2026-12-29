@@ -497,7 +497,11 @@ async def test_only_governance_sets_limits_and_never_its_own(api):
     assert (await api.call(both, "PUT", path, body)).status_code == 403
     assert (await api.call(ALEX, "PUT", path, body)).status_code == 200
     team = (await api.call(ANA, "GET", "/team")).json()["members"]
-    assert next(m for m in team if m["username"] == ANA.sub)["limits"] == {"PROPERTY": 5_000_000, "LIFE": 0, "CIBER": 0}
+    assert next(m for m in team if m["username"] == ANA.sub)["limits"] == {
+        "PROPERTY": 5_000_000,
+        "LIFE": 0,
+        "CIBER": 0,
+    }
     event = api.store.rows(select(AuditEvent))[-1]
     assert (event.actor, event.event, event.details["before"], event.details["after"]) == (
         ALEX.sub, "LIMIT_CHANGED", 500_000, 0,
@@ -540,7 +544,11 @@ async def test_each_person_sees_the_limits_of_their_colleagues(api):
         members = (await api.call(person, "GET", "/team")).json()["members"]
         return {m["username"]: m["limits"] for m in members}
 
-    assert await seen(LAURA) == {LAURA.sub: {"CLAIM": 5_000}, HUGO.sub: {"CLAIM": 250_000}}
+    assert await seen(LAURA) == {
+        LAURA.sub: {"CLAIM": 5_000},
+        HUGO.sub: {"CLAIM": 250_000},
+        "rosa.claims": {"CLAIM": 250_000},
+    }
     assert (await seen(DAVID))[SERGIO.sub] == {"PAYOUT": 250_000, "PREMIUM": 0}
     assert LAURA.sub not in await seen(ANA)
     assert set(await seen(ALEX)) == set(await seen(SUPERUSER)) == set(AUTHORITY_LIMITS)

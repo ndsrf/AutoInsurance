@@ -529,6 +529,9 @@ async def test_own_fields_are_read_from_the_documents():
 def test_the_standard_form_admits_the_fields_of_the_company():
     data = SCENARIOS["property_auto"].build(random.Random(1))
     pages = [p.text for p in read_pages(render("standard", "PROPERTY", data))]
+    # Una oficina que no habla de cocinas sigue siendo el formato de siempre.
+    without = match("PROPERTY", pages, fields("PROPERTY", B))
+    assert without.exact and without.fields["tipo_cocina"].gap == Gap.ABSENT
     pages[-1] = "Tipo de cocina: gas\n" + pages[-1]
     assert match("PROPERTY", pages, fields("PROPERTY", B)).fields["tipo_cocina"].value == "gas"
     assert match("PROPERTY", pages).differences == ["Etiqueta desconocida: «Tipo de cocina»"]

@@ -229,7 +229,8 @@ Prueba: `backend/tests/test_rules_lifecycle.py::test_rules_without_cases_are_not
 ### Requirement: Las aprueba quien responde de cada parte
 
 Una versión DEBE (SHALL) aprobarla alguien que no la haya escrito ni editado. Property, Life y Suplementos los aprueba suscripción sénior
-con Autorización en ese ramo; siniestros, pagos y primas, Gobierno IA. Si cambia varias partes, hacen falta todas las aprobaciones. Quien
+con Autorización en ese ramo; siniestros, siniestros sénior; pagos y primas, Finanzas sénior, también con Autorización en esa área. Gobierno IA
+puede escribirlas, pero no aprobarlas. Si cambia varias partes, hacen falta todas las aprobaciones. Quien
 aprueba consta como Responsable de esas reglas.
 
 #### Scenario: Quien las escribe

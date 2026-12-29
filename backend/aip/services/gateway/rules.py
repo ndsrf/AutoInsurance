@@ -22,7 +22,7 @@ from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError
 from ...llm.manual import MAX_PROPOSALS, Proposal, apply, propose
 from ...registry import AGENT_BY_KIND, LINE_AGENT, READERS, RULES_WRITER
-from ...rulebook import Package, area_of, is_cover, kind_of, line_of
+from ...rulebook import Package, is_claims, kind_of, line_of
 from ...rulebook_files import MAX_BYTES, MAX_FILES, InvalidPackage, as_zip, parse
 from ...rulebook_files import check as validate
 from ...rulebook_files import dump as to_files
@@ -37,9 +37,23 @@ from .golden import new_cases_blocker, saved_cases
 
 router = APIRouter(prefix="/rules", tags=["Reglas"])
 viewer = require(*SCREENS["/rules"])
-# Redactar no cambia nada, así que lo hace cualquiera de los dos. Aprobar, solo el del área que cambia.
-editor = require(Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
-APPROVER = {"suscripcion": Role.SENIOR_UNDERWRITER, "operaciones": Role.GOVERNANCE}
+# Redactar no cambia nada, así que lo hacen los sénior y Gobierno IA. Aprobar, solo el sénior del área que cambia.
+editor = require(*SCREENS["/rules"])
+APPROVER = {
+    "property": Role.SENIOR_UNDERWRITER,
+    "life": Role.SENIOR_UNDERWRITER,
+    "suplementos": Role.SENIOR_UNDERWRITER,
+    "siniestros": Role.SENIOR_CLAIMS,
+    "pagos": Role.SENIOR_FINANCE,
+    "primas": Role.SENIOR_FINANCE,
+}
+
+
+def approver(section: str) -> Role:
+    """Los Ramos configurables, como Property; sus siniestros, como los demás siniestros."""
+    return APPROVER.get(section) or APPROVER["siniestros" if is_claims(section) else "property"]
+
+
 MANUAL_BYTES = 10 * 1024 * 1024
 RECENT = 200  # Expedientes con los que se calcula el efecto de un borrador
 
@@ -125,7 +139,7 @@ def _section(name: str, package: Package) -> dict[str, Any]:
         "key": name,
         "label": package.sections()[name],
         "line": line_of(name),
-        "approver": APPROVER[area_of(name)],
+        "approver": approver(name),
         "kind": kind_of(name),
         "actions": rulebook.actions_of(name),
         "base": package.base(name),
@@ -443,18 +457,17 @@ class Approval(BaseModel):
 
 
 async def _mine(s: AsyncSession, ident: Identity, sections: list[str], active: Package) -> list[str]:
-    """Las secciones que esta persona puede aprobar: con el rol y, en suscripción, con Autorización en el ramo."""
+    """Las secciones que esta persona puede aprobar: con el rol y con Autorización en el área."""
     out = []
     for section in sections:
-        if APPROVER[area_of(section)] not in ident.roles:
+        # Los Suplementos no son de un solo ramo: basta con tener Autorización en alguno. En un Ramo que todavía
+        # no existe no la puede tener nadie.
+        new = section not in active.sections() and not is_claims(section)
+        area = None if section == "suplementos" or new else kind_of(section)
+        if approver(section) not in ident.roles:
             continue
-        if area_of(section) == "suscripcion":
-            # Los Suplementos no son de un solo ramo: basta con tener Autorización en alguno.
-            # Tampoco nadie la tiene todavía en un ramo que aún no existe.
-            known = is_cover(section) and section in active.sections()
-            area = kind_of(section) if known else None
-            if authority.denial(await staffing.authority_of(s, ident.sub, area), area):
-                continue
+        if authority.denial(await staffing.authority_of(s, ident.sub, area), area):
+            continue
         out.append(section)
     return out
 

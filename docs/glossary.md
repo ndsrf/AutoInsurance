@@ -48,7 +48,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Golden Dataset de Clasificación | `backend/aip/evals/classification_dataset.json` | Treinta y nueve documentos ficticios con su tipo. Una versión que acierte menos que la activa en un tipo, o que falle un documento médico, no se promociona. |
 | Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto: la decisión y los datos, o el tipo de un documento. Se suma al Golden Dataset de ese agente. |
 | Superusuario | `super.lectura`, rol `superuser` | Usuario que consulta todo y gestiona los usuarios. No puede aprobar ni cambiar nada más. Maneja el simulador. |
-| Perfil | `PROFILES` en `backend/aip/security/access.py` | Lo que se elige al dar de alta a una persona: suscripción, suscripción sénior, siniestros, Finanzas, Gobierno IA o Superusuario. Lleva sus roles, no sus límites. |
+| Perfil | `PROFILES` en `backend/aip/security/access.py` | Lo que se elige al dar de alta a una persona: suscripción, siniestros o Finanzas, cada una también sénior, Gobierno IA o Superusuario. Lleva sus roles, no sus límites. |
 | QA Sampling | `backend/aip/services/gateway/quality.py` | Revisión a posteriori de una muestra de decisiones automáticas. |
 | Override rate | `GET /qa/kpis` | Proporción de revisiones QA en desacuerdo en los últimos 30 días. Alerta por encima del 12 %. |
 | Claim Check | `backend/aip/storage.py` | El documento se guarda cifrado en MinIO y por Temporal viaja solo su referencia y su SHA-256. |

@@ -28,7 +28,14 @@ HELD = ("PENDING_REVIEW", "WAITING_BROKER")
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Username = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+([._-][a-z0-9]+)*$", max_length=40)]
 Profile = Literal[
-    "underwriter", "senior_underwriter", "claims_handler", "finance", "ai_governance", "superuser"
+    "underwriter",
+    "senior_underwriter",
+    "claims_handler",
+    "senior_claims",
+    "finance",
+    "senior_finance",
+    "ai_governance",
+    "superuser",
 ]
 
 

@@ -86,7 +86,7 @@ export interface Fact {
 export interface SectionInfo {
   key: SectionKey;
   label: string;
-  approver: "senior_underwriter" | "ai_governance";
+  approver: keyof typeof APPROVER_LABEL;
   kind: string;
   actions: Then[];
   base: string | null;
@@ -188,8 +188,12 @@ export const originText = (o: Version["origin"]) =>
   o.type === "vuelta" ? `Vuelta a ${o.of}` : (ORIGIN[o.type] ?? o.type) + (o.file ? `: ${o.file}` : "");
 
 export const canEditRules = (user: User) =>
-  !user.roles.includes("superuser") && user.roles.some((r) => r === "senior_underwriter" || r === "ai_governance");
-export const APPROVER_LABEL = { senior_underwriter: "suscripción sénior", ai_governance: "Gobierno IA" };
+  !user.roles.includes("superuser") && user.roles.some((r) => r in APPROVER_LABEL || r === "ai_governance");
+export const APPROVER_LABEL = {
+  senior_underwriter: "suscripción sénior",
+  senior_claims: "siniestros sénior",
+  senior_finance: "Finanzas sénior",
+};
 
 export const THEN: Record<Outcome, string> = {
   aprobar: "aprobar",

@@ -844,8 +844,7 @@ class CaseWorkflow:
     @workflow.update
     async def change_rules(self, req: ChangeRules) -> str:
         """Recalcula con las reglas en vigor. Las firmas que hubiera se dieron sobre otras: dejan de valer."""
-        if self._spread():
-            await self._authorize(lambda: self._check_rules_change(req))
+        await self._authorize(lambda: self._check_rules_change(req))
         who = current_identity.get()
         found = await run(core_acts.load_rules, queue=config.TQ_INGESTION)
         try:

@@ -24,6 +24,8 @@ from aip.services.rules_evaluation import evaluate, impact
 
 ALEX = Identity(sub="admin.arch", name="Alex", roles=["ai_governance"])
 NURIA = Identity(sub="nuria.gov", name="Nuria", roles=["ai_governance"])
+ROSA = Identity(sub="rosa.claims", name="Rosa", roles=["claims_handler", "senior_claims"])
+PABLO = Identity(sub="pablo.finance", name="Pablo", roles=["finance", "senior_finance"])
 LUCIA = Identity(sub="lucia.vida", name="Lucía", roles=["underwriter", "senior_underwriter"])
 ANA = Identity(sub="ana.underwriter", name="Ana", roles=["underwriter"])
 SUPER = Identity(sub="super.lectura", name="Super", roles=["superuser"])
@@ -84,7 +86,8 @@ async def api(monkeypatch):
             ),
         )  # fmt: skip
     limits = {"carlos.qa": {"PROPERTY": 1e7}, "marta.senior": {"PROPERTY": 1e7}, "lucia.vida": {"LIFE": 1e6}}
-    for who in (CARLOS, MARTA, LUCIA, ALEX, NURIA):
+    limits |= {"rosa.claims": {"CLAIM": 1e5}, "pablo.finance": {"PAYOUT": 1e5, "PREMIUM": 0}}
+    for who in (CARLOS, MARTA, LUCIA, ROSA, PABLO, ALEX, NURIA):
         db.seed(User(username=who.sub, name=who.name, title="", roles=who.roles))
         for area, amount in limits.get(who.sub, {}).items():
             db.seed(AuthorityLimit(username=who.sub, area=area, amount=amount, changed_by="seed"))
@@ -107,7 +110,8 @@ async def test_the_screen_says_what_each_section_can_use(api):
     assert (found["company"]["id"], found["active"]) == ("compania-a", "v1")
     sections = {s["key"]: s for s in found["sections"]}
     assert sections["property"]["approver"] == "senior_underwriter"
-    assert sections["siniestros"]["approver"] == sections["pagos"]["approver"] == "ai_governance"
+    assert sections["siniestros"]["approver"] == "senior_claims"
+    assert sections["pagos"]["approver"] == sections["primas"]["approver"] == "senior_finance"
     assert "rechazar" not in sections["siniestros"]["actions"]
     assert {"actividad", "prima"} <= {f["name"] for f in sections["property"]["facts"]}
     assert (await api.call(SUPER, "GET", "/versions/v1"))["content"] == COMPANY_A.model_dump(mode="json")
@@ -158,8 +162,18 @@ async def test_only_whoever_answers_for_a_section_approves_it(api):
     for who in (NURIA, LUCIA):  # Gobierno IA no pone precios, y Lucía no tiene límite en Property
         assert "Property" in (await api.approve(who, v, 403))["detail"]
     money = await api.ready(CARLOS, pagos={"tope_diario": 40_000})
-    assert "Pagos" in (await api.approve(MARTA, money, 403))["detail"]
-    assert (await api.approve(NURIA, money))["responsibles"]["pagos"] == NURIA.sub
+    for who in (MARTA, ROSA, NURIA):
+        assert "Pagos" in (await api.approve(who, money, 403))["detail"]
+    assert (await api.approve(PABLO, money))["responsibles"]["pagos"] == PABLO.sub
+    claims = await api.ready(PABLO, siniestros={"automatico_hasta": 2_990}, pagos={"tope_diario": 40_000})
+    assert (await api.approve(ROSA, claims))["responsibles"]["siniestros"] == ROSA.sub
+    premiums = await api.ready(
+        CARLOS,
+        primas={"tolerancia": 2},
+        siniestros={"automatico_hasta": 2_990},
+        pagos={"tope_diario": 40_000},
+    )
+    await api.approve(PABLO, premiums, 403)  # tiene el rol, pero límite 0 en primas
 
 
 async def test_a_change_in_several_sections_needs_every_approval(api):
@@ -170,10 +184,10 @@ async def test_a_change_in_several_sections_needs_every_approval(api):
     assert (first["status"], first["needs"]) == ("draft", ["life", "pagos"])
     await api.approve(LUCIA, v)
     await api.approve(ALEX, v, 409)
-    done = await api.approve(NURIA, v)
+    done = await api.approve(PABLO, v)
     assert done["status"] == "active"
     assert [done["responsibles"][s] for s in ("property", "life", "pagos", "primas")] == [
-        MARTA.sub, LUCIA.sub, NURIA.sub, "admin.arch",
+        MARTA.sub, LUCIA.sub, PABLO.sub, "pablo.finance",
     ]  # fmt: skip
 
 
@@ -181,11 +195,11 @@ async def test_editing_a_draft_voids_what_was_done_and_makes_you_its_author(api)
     v = await api.ready(ALEX, property={"franquicia": 200}, pagos={"tope_diario": 40_000})
     await api.approve(MARTA, v)
     body = {"content": content(property={"franquicia": 250}, pagos={"tope_diario": 40_000})}
-    edited = await api.call(NURIA, "PUT", f"/versions/{v}", json=body)
+    edited = await api.call(PABLO, "PUT", f"/versions/{v}", json=body)
     assert (edited["evaluation"], edited["approvals"]) == (None, [])
     await api.call(ALEX, "POST", f"/versions/{v}/evaluate")
     await api.approve(MARTA, v)
-    assert "4 ojos" in (await api.approve(NURIA, v, 409))["detail"]
+    assert "4 ojos" in (await api.approve(PABLO, v, 409))["detail"]
 
 
 async def test_an_evaluation_against_an_old_version_does_not_count(api):
@@ -235,8 +249,8 @@ async def test_everyone_approves_the_same_date(api):
     v = await api.ready(ALEX, property={"franquicia": 200}, pagos={"tope_diario": 40_000})
     day, other = ((datetime.now(UTC) + timedelta(days=d)).isoformat() for d in (1, 2))
     await api.approve(MARTA, v, effective_at=day)
-    assert "Ya se aprobó para" in (await api.approve(NURIA, v, 409, effective_at=other))["detail"]
-    done = await api.approve(NURIA, v)
+    assert "Ya se aprobó para" in (await api.approve(PABLO, v, 409, effective_at=other))["detail"]
+    done = await api.approve(PABLO, v)
     assert done["status"] == "scheduled" and done["effective_at"][:16] == day[:16]
 
 

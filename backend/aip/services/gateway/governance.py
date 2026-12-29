@@ -16,6 +16,7 @@ from ...alerting import CHAIN_CHECK
 from ...contracts import AgentConfig, Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
 from ...evals import reading
+from ...evals.research import run_research
 from ...evals.runner import cases_for, run_evals
 from ...llm.client import ProviderError
 from ...rules.authority import AREAS
@@ -227,6 +228,8 @@ def _with_draft(active: dict[str, AgentConfig], draft: AgentConfig) -> dict[str,
 
 async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]]) -> dict[str, Any]:
     """Primero, si decide bien; después, si lee al menos tan bien como la versión activa."""
+    if draft.agent_id == registry.RESEARCH:
+        return await run_research(draft)
     active = await _active_readers(draft.agent_id)
     candidate = _with_draft(active, draft) or {draft.agent_id: draft}
     report = await run_evals(

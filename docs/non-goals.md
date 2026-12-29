@@ -27,7 +27,7 @@
 | Guardar los envíos cuyo tipo no se reconoce | Se rechazan con 422 y un aviso. Por la API de documentos se puede indicar el tipo. |
 | Llevar una Lectura real al Golden Dataset de lectura | Los casos se añaden a mano, con datos ficticios ([cómo](../backend/aip/evals/reading_dataset/README.md)). |
 | Aprender formatos solo | Un formato nuevo se añade a mano a `backend/aip/documents/formats.py`. Las revisiones no cambian la Lectura. |
-| Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). Los dos Golden Datasets prueban el recorrido, no la calidad de un modelo. Con una clave, el de lectura sí compara modelos, pero son 19 casos ficticios. |
+| Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). Los Golden Datasets prueban el recorrido, no la calidad de un modelo. Con una clave, el de lectura sí compara modelos, pero son 19 casos ficticios. |
 | Aplicar la lista de herramientas a lo que el workflow consulta siempre | `tool_allowlist` limita lo que elige la Investigación, que es el único agente que elige. En los demás describe las consultas fijas de su workflow, y nadie la comprueba ([ADR 011](adr/011-investigacion-con-lista-cerrada.md)). |
 | Investigar en otros ramos | Solo Property, y solo si la tarifa no reconoce la actividad. |
 | Registro mercantil, catálogo CNAE e inspecciones reales | Unas pocas fichas ficticias en `backend/aip/reference.py`. Los códigos llevan peligros y clases inventados. |
@@ -38,4 +38,4 @@
 | Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
-| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Una versión nueva de Suplementos, pagos, primas o Investigación no se puede promocionar hasta que se añadan casos suyos. |
+| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Investigación tiene su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

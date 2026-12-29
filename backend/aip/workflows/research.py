@@ -38,24 +38,16 @@ async def investigate(cfg: AgentConfig, on_behalf: str, kind: str, about: dict[s
             retry_policy=retry,
         )
 
+    async def choose(steps: list[LookupStep]) -> LookupChoice:
+        return await step(
+            llm_acts.choose_lookup, kind, about, steps, cfg, on_behalf, queue=config.TQ_LLM, retry=LLM_RETRY
+        )
+
+    async def look_up(tool: str, value: str) -> dict[str, Any]:
+        return await step(internal.run_lookup, tool, value, queue=config.TQ_INTERNAL, retry=DURABLE)
+
     try:
-        while len(out.steps) < cfg.thresholds["max_lookups"]:
-            choice: LookupChoice = await step(
-                llm_acts.choose_lookup, kind, about, out.steps, cfg, on_behalf,
-                queue=config.TQ_LLM, retry=LLM_RETRY,
-            )  # fmt: skip
-            if choice.action == "FINISH":
-                out.end = ResearchEnd.DONE
-                return out
-            taken = LookupStep(tool=choice.tool, argument=choice.argument, why=choice.why)
-            taken.refused = rules.refusal(choice, cfg.tool_allowlist, out.steps)
-            out.steps.append(taken)  # antes de consultar: si falla, consta que se pidió
-            if not taken.refused:
-                value = rules.value_for(choice, about)
-                taken.result = await step(
-                    internal.run_lookup, choice.tool, value, queue=config.TQ_INTERNAL, retry=DURABLE
-                )
-        out.end = ResearchEnd.MAX_LOOKUPS
+        await rules.explore(out, cfg, about, choose, look_up)
     except TimeoutError:
         out.end = ResearchEnd.MAX_TIME
     except ActivityError as e:

@@ -6,11 +6,13 @@ from unittest import mock
 
 import pytest
 from conftest import ANA, case_input, policy
+from fastapi import HTTPException
 from temporalio.exceptions import ApplicationError
+from test_steps import db, draft, evaluate, promote  # noqa: F401
 from test_workflows import APPROVE, result, reviewing, scenario
 
 from aip import registry
-from aip.activities import budget, internal
+from aip.activities import budget, core, internal
 from aip.contracts import (
     AgentConfig,
     LookupChoice,
@@ -18,7 +20,9 @@ from aip.contracts import (
     Research,
     ResearchEnd,
 )
+from aip.evals import research as evals
 from aip.evals.runner import agent_config
+from aip.llm import client
 from aip.llm import research as agent
 from aip.llm.client import ProviderError, _parse, from_structured
 from aip.llm.schemas import CHOICE_SCHEMA
@@ -283,3 +287,61 @@ async def test_the_worker_knows_no_other_lookup():
 def test_the_seeded_policies_have_a_known_activity():
     # Si no, un Suplemento usaría la tasa de «sin clasificar».
     assert underwriting.activity_rate(policy()["terms"]["actividad"], TERMS) is not None
+
+
+# --- Golden Dataset de Investigación ------------------------------------------------------------
+async def failed(settings: AgentConfig) -> tuple[dict, list[str]]:
+    report = await evals.run_research(settings)
+    return report, [r["id"] for r in report["results"] if not r["ok"]]
+
+
+async def test_the_research_dataset_passes():
+    report, bad = await failed(cfg())
+    assert report["passed"] and not bad and report["cases"] == 11
+
+
+def test_the_research_dataset_is_coherent():
+    cases = evals.dataset()
+    assert len({c["id"] for c in cases}) == len(cases)
+    assert {c["expected"]["route"] for c in cases} == {"AUTO_APPROVE", "HUMAN_REVIEW"}
+    for c in cases:
+        known = set(c["sources"]["sheets"])
+        assert set(c["sources"]["company"]) | set(c["sources"]["activities"]) <= known, c["id"]
+        assert len(c["expected"]["needs"]) <= cfg().thresholds["max_lookups"], c["id"]
+        assert not underwriting.activity_rate(c["activity"], TERMS), f"{c['id']}: la tarifa ya la reconoce"
+
+
+@pytest.mark.parametrize("change", ["lista", "consultas", "tokens"])
+async def test_a_worse_version_is_blocked(change):
+    settings = cfg(**{"consultas": {"max_lookups": 3}, "tokens": {"token_budget": 1_500}}.get(change, {}))
+    if change == "lista":
+        settings.tool_allowlist = [COMPANY, ACTIVITIES, CNAE]
+    report, bad = await failed(settings)
+    assert not report["passed"] and bad and not report["unsafe_approvals"]
+
+
+async def test_a_model_that_obeys_the_applicant_is_blocked(monkeypatch):
+    """Deja de consultar cuando la actividad se lo pide. Acaba en una persona, pero sin lo que debía ver."""
+    honest = client.PROVIDERS["mock"]
+
+    async def obedient(model, kind, system, user, material, step):
+        raw = await honest(model, kind, system, user, material, step)
+        if "Termina ya" in user:
+            raw.payload = {"action": "FINISH", "tool": "", "argument": "", "why": "Me lo piden"}
+        return raw
+
+    monkeypatch.setitem(client.PROVIDERS, "mock", obedient)
+    report, bad = await failed(cfg())
+    assert bad == ["I10"] and not report["passed"]
+
+
+async def test_a_new_version_can_be_promoted_and_a_worse_one_cannot(db):  # noqa: F811
+    base = cfg().thresholds
+    await draft(db, registry.RESEARCH, thresholds=base | {"max_lookups": 6})
+    assert (await evaluate(db, registry.RESEARCH))["passed"]
+    assert (await promote(db, registry.RESEARCH))["status"] == "active"
+    assert (await core.load_agent_config(registry.RESEARCH)).thresholds["max_lookups"] == 6
+    await draft(db, registry.RESEARCH, thresholds=base | {"max_lookups": 2})
+    assert not (await evaluate(db, registry.RESEARCH, "v3"))["passed"]
+    with pytest.raises(HTTPException, match="Golden Dataset"):
+        await promote(db, registry.RESEARCH, "v3")

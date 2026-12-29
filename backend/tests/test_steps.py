@@ -229,7 +229,7 @@ def db(monkeypatch):
             AgentVersion(
                 agent_id=a["agent_id"], version="v1", number=1, status="active", provider=registry.MODEL[0],
                 model=registry.MODEL[1], prompt_version=a["prompt_version"], created_by="seed",
-                prompt_template=a["prompt_template"], tool_allowlist=[], thresholds=a["thresholds"],
+                prompt_template=a["prompt_template"], tool_allowlist=a["tool_allowlist"], thresholds=a["thresholds"],
             ),
         )  # fmt: skip
     monkeypatch.setattr(core, "Session", found.session)

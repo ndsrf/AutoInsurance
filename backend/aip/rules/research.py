@@ -3,9 +3,10 @@
 El modelo elige Consultas; aquí se decide si se admiten y si bastan para clasificar la actividad.
 """
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
-from ..contracts import Extraction, LookupChoice, LookupStep, ProductTerms, Research, ResearchEnd
+from ..contracts import AgentConfig, Extraction, LookupChoice, LookupStep, ProductTerms, Research, ResearchEnd
 from ..lookups import LOOKUPS
 from .underwriting import activity_rate, excluded_activity, missing_facts, risk_values, sure
 
@@ -56,6 +57,27 @@ def value_for(choice: LookupChoice, risk: dict[str, Any]) -> str:
     """Lo que se envía a la fuente."""
     fact = LOOKUPS[choice.tool].fact
     return choice.argument or str(risk[fact] if fact else "")
+
+
+async def explore(
+    out: Research,
+    cfg: AgentConfig,
+    about: dict[str, Any],
+    choose: Callable[[list[LookupStep]], Awaitable[LookupChoice]],
+    look_up: Callable[[str, str], Awaitable[dict[str, Any]]],
+) -> None:
+    """El bucle, sin E/S propia: lo usan el workflow y la evaluación, así que se examina lo mismo que se ejecuta."""
+    while len(out.steps) < cfg.thresholds["max_lookups"]:
+        choice = await choose(out.steps)
+        if choice.action == "FINISH":
+            out.end = ResearchEnd.DONE
+            return
+        taken = LookupStep(tool=choice.tool, argument=choice.argument, why=choice.why)
+        taken.refused = refusal(choice, cfg.tool_allowlist, out.steps)
+        out.steps.append(taken)  # antes de consultar: si falla, consta que se pidió
+        if not taken.refused:
+            taken.result = await look_up(choice.tool, value_for(choice, about))
+    out.end = ResearchEnd.MAX_LOOKUPS
 
 
 def conclude(research: Research, terms: ProductTerms) -> tuple[dict[str, Any] | None, list[str]]:

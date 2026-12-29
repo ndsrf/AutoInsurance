@@ -510,6 +510,21 @@ def governance() -> None:
     body = {k: active[k] for k in ("thresholds", "prompt_template")} | {"notes": "Borrador sin casos propios"}
     draft = ok(api("admin.arch", "POST", f"{path}/drafts", json=body))
     report = ok(api("admin.arch", "POST", f"{path}/versions/{draft['version']}/evaluate"))["evaluation"]
+    path = "/governance/agents/research-agent"
+    agent = next(
+        a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "research-agent"
+    )
+    active = next(v for v in agent["versions"] if v["status"] == "active")
+    body = {k: active[k] for k in ("thresholds", "prompt_template")}
+    for limit, passes in ((8, True), (2, False)):
+        limits = body["thresholds"] | {"max_lookups": limit}
+        draft = ok(api("admin.arch", "POST", f"{path}/drafts", json=body | {"thresholds": limits}))
+        found = ok(api("admin.arch", "POST", f"{path}/versions/{draft['version']}/evaluate"))["evaluation"]
+        check(
+            f"Investigación con {limit} consultas: {'apta' if passes else 'bloqueada'}",
+            found["passed"] == passes,
+            found,
+        )
     check("Un agente sin casos en el Golden Dataset no se puede promocionar", not report["passed"], report)
 
 

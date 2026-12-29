@@ -305,6 +305,10 @@ máximos: 8 consultas, 20.000 tokens o 5 minutos. El agente no pone precio, y si
 
 Pruébalo con «Property con actividad fuera de la tarifa» y «Property con actividad rara y peligrosa». Las fuentes son simuladas.
 
+Para cambiar el modelo, el prompt o los máximos de este agente, crea un borrador en **Gobierno IA**. Se examina con 11 actividades
+raras: se bloquea si aprueba algo que debía ver una persona, si se salta consultas necesarias o si agota un máximo. Con el agente
+simulado esto prueba el recorrido, no un modelo.
+
 ## Qué pasa si falta un dato
 
 | Qué se encuentra | Qué se hace |
@@ -459,7 +463,7 @@ Se versionan los valores, no la fórmula. Ver [ADR 006](docs/adr/006-registro-de
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 15 casos del Golden Dataset y los 19 de lectura. Una aprobación indebida o un dato inventado lo bloquean |
+| `make eval` | Los 15 casos del Golden Dataset, los 19 de lectura y los 11 de Investigación. Una aprobación indebida o un dato inventado lo bloquean |
 | `make gates` | Rompe diez reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |

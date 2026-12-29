@@ -31,7 +31,13 @@ x-env: &env
 x-kms: &kms { KMS_TOKEN: dev-kms-token }
 # Conexiones de cada copia de un worker. Los demás procesos usan el valor por defecto, 10.
 x-pool: &pool { DB_POOL_SIZE: "5" }
-x-llm: &llm { MOCK_LLM: "${MOCK_LLM:-true}" }
+x-llm: &llm
+  MOCK_LLM: "${MOCK_LLM:-true}"
+  # Deja que un agente use un modelo simulado o local sin pasar por el Golden Dataset. Solo para jugar con la demo.
+  MODEL_PLAYGROUND: "${MODEL_PLAYGROUND:-false}"
+  # El servicio `ollama`, que arranca con `make ollama`, u otro. Solo se llama si un agente tiene un modelo local.
+  OLLAMA_URL: "${OLLAMA_URL-http://ollama:11434}"
+x-hosts: &hosts { extra_hosts: ["host.docker.internal:host-gateway"] }
 
 x-health: &health
   interval: 5s
@@ -181,11 +187,11 @@ services:
   worker-core:
     <<: *backend
     command: python -m aip.worker core
-    environment: { <<: [*env, *kms, *pool] }
+    environment: { <<: [*env, *kms, *llm, *pool] }
     depends_on: { <<: *after-bootstrap }
 
   worker-llm:
-    <<: *backend
+    <<: [*backend, *hosts]
     command: python -m aip.worker llm
     environment:
       <<: [*env, *kms, *llm, *pool]
@@ -220,7 +226,7 @@ services:
 
   # --- Ingesta y portal ---------------------------------------------------------
   gateway:
-    <<: *backend
+    <<: [*backend, *hosts]
     command: uvicorn aip.services.gateway.app:app --host 0.0.0.0 --port 8000 --no-access-log
     environment:
       <<: [*env, *kms, *llm]
@@ -252,6 +258,17 @@ services:
     depends_on: { gateway: { condition: service_healthy } }
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"] }
     init: true
+    restart: unless-stopped
+
+  # Modelos locales, sin claves. `make ollama` lo arranca y descarga uno. En CPU, un modelo pequeño tarda de medio
+  # minuto a varios por documento. Si ya tienes Ollama en tu máquina: OLLAMA_URL=http://host.docker.internal:11434
+  ollama:
+    image: ollama/ollama:0.40.22
+    profiles: [ollama]
+    # Sin sus modelos en la nube: el texto no sale de la máquina.
+    environment: { OLLAMA_NO_CLOUD: "1", OLLAMA_KEEP_ALIVE: 30m }
+    volumes: ["ollama-models:/root/.ollama"]
+    healthcheck: { <<: *health, test: ["CMD", "ollama", "list"] }
     restart: unless-stopped
 
   # --- Herramientas (make test | make eval | make demo) ----------------------------
@@ -310,3 +327,4 @@ volumes:
   minio-data:
   auth-keys:
   kms-keys:
+  ollama-models:

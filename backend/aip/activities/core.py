@@ -39,24 +39,38 @@ from .http import call
 
 @activity.defn
 async def load_agent_config(agent_id: str) -> AgentConfig:
-    """Fija la versión activa. El workflow la conserva aunque después se promocione otra."""
+    """Fija la versión con la que se trabaja. El workflow la conserva aunque después se promocione otra.
+
+    Es la activa, salvo en el modo de pruebas de la demo, donde puede haber otro modelo en su lugar.
+    """
+    return await _config(agent_id, ("active", "shadow", *(["trial"] if config.MODEL_PLAYGROUND else [])))
+
+
+async def active_agent_config(agent_id: str) -> AgentConfig:
+    """La activa, aunque haya otra en pruebas: con ella se compara lo que se quiere aprobar."""
+    return await _config(agent_id, ("active", "shadow"))
+
+
+async def _config(agent_id: str, statuses: tuple[str, ...]) -> AgentConfig:
     wanted = [agent_id, INGESTION] if agent_id in READERS else [agent_id]
     async with Session() as s:
         found = list(
             await s.scalars(
                 select(AgentVersion).where(
-                    AgentVersion.agent_id.in_(wanted),
-                    AgentVersion.status.in_(["active", "shadow"]),
+                    AgentVersion.agent_id.in_(wanted), AgentVersion.status.in_(statuses)
                 )
             )
         )
-        rows = [r for r in found if r.agent_id == agent_id]
-        active = next(r for r in rows if r.status == "active")
-        responsible = await staffing.person(s, active.responsible)
-    shadow = next((r for r in rows if r.status == "shadow"), None)
-    ingestion = next((r for r in found if r.agent_id == INGESTION and r.status == "active"), None)
+        by = {(r.agent_id, r.status): r for r in found}
+        active, trial = by[agent_id, "active"], by.get((agent_id, "trial"))
+        responsible = await staffing.person(s, (trial or active).responsible)
+    shadow = by.get((agent_id, "shadow"))
+    ingestion = by.get((INGESTION, "trial")) or by.get((INGESTION, "active"))
     return config_of(
-        active,
+        trial or active,
+        # Una prueba cambia el modelo y el prompt, nunca los límites ni las Consultas permitidas.
+        thresholds=active.thresholds,
+        tool_allowlist=active.tool_allowlist,
         shadow_version=shadow.version if shadow else None,
         shadow_thresholds=shadow.thresholds if shadow else None,
         responsible=responsible,
@@ -64,20 +78,20 @@ async def load_agent_config(agent_id: str) -> AgentConfig:
     )
 
 
-def config_of(row: AgentVersion, **extra: Any) -> AgentConfig:
-    return AgentConfig(
-        agent_id=row.agent_id,
-        version=row.version,
-        prompt_version=row.prompt_version,
-        provider=row.provider,
-        model=row.model,
-        fallback_provider=row.fallback_provider,
-        fallback_model=row.fallback_model,
-        prompt_template=row.prompt_template,
-        tool_allowlist=row.tool_allowlist,
-        thresholds=row.thresholds,
-        **extra,
-    )
+def config_of(row: AgentVersion, **over: Any) -> AgentConfig:
+    own = {
+        "agent_id": row.agent_id,
+        "version": row.version,
+        "prompt_version": row.prompt_version,
+        "provider": row.provider,
+        "model": row.model,
+        "fallback_provider": row.fallback_provider,
+        "fallback_model": row.fallback_model,
+        "prompt_template": row.prompt_template,
+        "tool_allowlist": row.tool_allowlist,
+        "thresholds": row.thresholds,
+    }
+    return AgentConfig(**own | over)
 
 
 @activity.defn

@@ -513,6 +513,36 @@ await step("gobierno", async () => {
   await shot("borrador-no-superado", { of: property, h: 1600 });
 });
 
+// Necesita la plataforma arrancada con MODEL_PLAYGROUND=true. Sin él se salta, y las imágenes se quedan como están.
+await step("modelos", async () => {
+  await as("admin.arch");
+  await module("Gobierno IA");
+  const box = panel("life-uw-agent");
+  await box.getByRole("button", { name: "Nuevo borrador" }).waitFor();
+  if (!(await box.getByRole("button", { name: "Probar otro modelo" }).count())) {
+    console.log("  saltado: el modo de pruebas está apagado");
+    return;
+  }
+  await box.getByRole("button", { name: "Probar otro modelo" }).click();
+  await box.getByLabel("Modelo").selectOption("mock/inventor");
+  await box.getByRole("button", { name: "Empezar la prueba" }).click();
+  await box.getByText(/^En pruebas/).waitFor();
+  const notice = page.getByText("Modo de pruebas.");
+  await notice.waitFor();
+  await box.getByRole("button", { name: "Probar otro modelo" }).click();
+  await shot("modo-de-pruebas", { of: box, h: 1600 });
+  await workbench("lucia.vida");
+  await simulator.getByLabel("Rellenar con un ejemplo").selectOption("LIFE");
+  await simulator.getByRole("button", { name: "Enviar correo" }).click();
+  await open(await caseId("Correo"), /^Todos/);
+  await main.getByText(/confirma los datos con el texto/).first().waitFor();
+  await shot("modelo-inventor", { h: 1200 });
+  await as("admin.arch");
+  await module("Gobierno IA");
+  await box.getByRole("button", { name: "Terminar la prueba" }).click();
+  await notice.waitFor({ state: "detached" });
+});
+
 await step("kill-switch", async () => {
   await as("admin.arch");
   await module("Gobierno IA");

@@ -50,7 +50,7 @@ interface Evaluation {
 
 interface Version {
   version: string;
-  status: "draft" | "shadow" | "active" | "retired";
+  status: "draft" | "trial" | "shadow" | "active" | "retired";
   model: string;
   prompt_version: string;
   prompt_template: string;
@@ -71,6 +71,14 @@ interface Agent {
   kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
   versions: Version[];
   usage: { calls: number; tokens: number; latency_ms: number; cost_usd: number };
+}
+
+interface Runtime {
+  mock_llm: boolean;
+  /** El modo de pruebas de la demo. */
+  playground: boolean;
+  /** Los modelos que se conocen, con lo que hace cada uno si es simulado. */
+  providers: Record<string, { available: boolean; models?: Record<string, string> }>;
 }
 
 interface Customer {
@@ -119,10 +127,17 @@ const THRESHOLD: Record<string, string> = {
 };
 const VERSION_STATUS = {
   draft: ["Borrador", "idle"],
+  trial: ["En pruebas", "warn"],
   shadow: ["Shadow", "info"],
   active: ["Activa", "ok"],
   retired: ["Retirada", "idle"],
 } as const;
+const PROVIDER: Record<string, string> = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  ollama: "Ollama (local)",
+  mock: "Simulado",
+};
 const usd = new Intl.NumberFormat("es-ES", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
 /** «evaluation.cnae 1071» -> «Ficha CNAE 1071». */
 const lookupName = (text: string) => {
@@ -188,7 +203,7 @@ function useName() {
 
 function Agents() {
   const agents = useApi<Agent[]>("/governance/agents");
-  const runtime = useApi<{ mock_llm: boolean }>("/governance/runtime", 30000);
+  const runtime = useApi<Runtime>("/governance/runtime", 30000);
   const mock = runtime.data?.mock_llm;
 
   return (
@@ -197,7 +212,7 @@ function Agents() {
       {mock !== undefined && (
         <p className={`rounded-md px-4 py-2.5 text-sm ${mock ? "bg-warn-soft text-warn" : "bg-brand-soft text-brand"}`}>
           {mock
-            ? "Está activo el motor determinista: no se llama a ningún proveedor de IA. El coste mostrado es lo que habría costado el modelo registrado."
+            ? "Los agentes usan modelos simulados: no se llama a ningún proveedor de IA, salvo a Ollama si un agente tiene un modelo local. El coste mostrado es lo que habría costado el modelo registrado."
             : "Los agentes están usando un proveedor de IA real. El coste es una estimación según los tokens consumidos."}
         </p>
       )}
@@ -221,7 +236,7 @@ function Agents() {
               <p className="text-sm text-muted">{text}</p>
               <div className={`grid items-start gap-4 ${mine.length > 1 ? "xl:grid-cols-2" : ""}`}>
                 {mine.map((a) => (
-                  <AgentPanel key={a.agent_id} agent={a} mock={mock} reload={agents.reload} />
+                  <AgentPanel key={a.agent_id} agent={a} runtime={runtime.data} reload={agents.reload} />
                 ))}
               </div>
             </section>
@@ -231,14 +246,25 @@ function Agents() {
   );
 }
 
-function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; reload: () => Promise<void> }) {
+function AgentPanel({
+  agent,
+  runtime,
+  reload,
+}: {
+  agent: Agent;
+  runtime?: Runtime | null;
+  reload: () => Promise<void>;
+}) {
+  const mock = runtime?.mock_llm;
   const { user, call } = useSession();
   const canEdit = !isReadOnly(user);
   const { busy, run } = useAction();
   const name = useName();
   const [showVersions, setShowVersions] = useState(false);
   const [drafting, setDrafting] = useState(false);
+  const [trying, setTrying] = useState(false);
   const active = agent.versions.find((v) => v.status === "active");
+  const trial = runtime?.playground ? agent.versions.find((v) => v.status === "trial") : undefined;
   const { engaged, changed_by, changed_at } = agent.kill_switch;
   const u = agent.usage;
 
@@ -247,6 +273,13 @@ function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; rel
       await call(`/governance/kill-switches/${agent.agent_id}`, "PUT", { engaged: !engaged });
       await reload();
       return engaged ? `Agente ${agent.label} reactivado` : `Agente ${agent.label} en pausa`;
+    });
+
+  const stop = () =>
+    run(async () => {
+      await call(`/governance/agents/${agent.agent_id}/trial`, "DELETE");
+      await reload();
+      return `${agent.label} vuelve a la versión activa`;
     });
 
   return (
@@ -270,6 +303,19 @@ function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; rel
           </Button>
         )}
       </div>
+      {trial && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-warn-soft px-4 py-2.5 text-sm text-warn">
+          <p>
+            En pruebas: <strong>{trial.model}</strong> ({PROVIDER[trial.provider]}, {trial.version}). Los expedientes nuevos
+            usan este modelo en lugar de la versión activa.
+          </p>
+          {canEdit && (
+            <Button disabled={busy} onClick={stop}>
+              Terminar la prueba
+            </Button>
+          )}
+        </div>
+      )}
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line px-4 py-3 text-sm sm:grid-cols-3">
         {[
           ["Versión activa", active?.version ?? "–"],
@@ -302,11 +348,27 @@ function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; rel
             {drafting ? "Descartar formulario" : "Nuevo borrador"}
           </Button>
         )}
+        {canEdit && agent.step && runtime?.playground && (
+          <Button aria-expanded={trying} onClick={() => setTrying(!trying)}>
+            {trying ? "Cerrar pruebas" : "Probar otro modelo"}
+          </Button>
+        )}
       </div>
-      {drafting && active && (
+      {trying && runtime && (
+        <TrialForm
+          agent={agent}
+          runtime={runtime}
+          onDone={async () => {
+            setTrying(false);
+            await reload();
+          }}
+        />
+      )}
+      {drafting && active && runtime && (
         <DraftForm
           agentId={agent.agent_id}
           active={active}
+          runtime={runtime}
           onDone={async () => {
             setDrafting(false);
             setShowVersions(true);
@@ -314,12 +376,77 @@ function AgentPanel({ agent, mock, reload }: { agent: Agent; mock?: boolean; rel
           }}
         />
       )}
-      {showVersions && <Versions agent={agent} reload={reload} />}
+      {showVersions && <Versions agent={agent} playground={!!runtime?.playground} reload={reload} />}
     </Panel>
   );
 }
 
-function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void> }) {
+/** Un modelo simulado o local en lugar de la versión activa, sin pasar por el Golden Dataset. */
+function TrialForm({ agent, runtime, onDone }: { agent: Agent; runtime: Runtime; onDone: () => Promise<void> }) {
+  const { call } = useSession();
+  const { busy, run } = useAction();
+  const options = ["mock", "ollama"].map((p) => ({ provider: p, models: runtime.providers[p]?.models ?? {} }));
+  const [chosen, setChosen] = useState("mock/inventor");
+  const at = chosen.indexOf("/");
+  const [provider, model] = [chosen.slice(0, at), chosen.slice(at + 1)];
+  const about = runtime.providers[provider]?.models?.[model];
+  const local = runtime.providers.ollama;
+
+  const start = () =>
+    run(async () => {
+      await call(`/governance/agents/${agent.agent_id}/trial`, "POST", { provider, model });
+      await onDone();
+      return `${agent.label} trabaja ahora con ${model}`;
+    });
+
+  return (
+    <form
+      className="space-y-3 border-t border-line p-4 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start();
+      }}
+    >
+      <label className="block">
+        <span className="text-muted">Modelo</span>
+        <select value={chosen} onChange={(e) => setChosen(e.target.value)} className={field}>
+          {options.map(
+            (o) =>
+              Object.keys(o.models).length > 0 && (
+                <optgroup key={o.provider} label={PROVIDER[o.provider]}>
+                  {Object.keys(o.models).map((m) => (
+                    <option key={m} value={`${o.provider}/${m}`}>
+                      {m}
+                    </option>
+                  ))}
+                </optgroup>
+              ),
+          )}
+        </select>
+      </label>
+      {about && <p>{about}.</p>}
+      <p className="text-xs text-muted">
+        La versión activa no cambia. Solo se nota con documentos que lee la IA: un escaneado, una carta o un correo. Los
+        formatos conocidos los lee el código.
+        {!local?.available && " Para usar un modelo local, arranca Ollama con «make ollama»."}
+        {local?.available && !Object.keys(local.models ?? {}).length && " Ollama responde, pero no tiene modelos descargados."}
+      </p>
+      <Button type="submit" variant="primary" disabled={busy}>
+        Empezar la prueba
+      </Button>
+    </form>
+  );
+}
+
+function Versions({
+  agent,
+  playground,
+  reload,
+}: {
+  agent: Agent;
+  playground: boolean;
+  reload: () => Promise<void>;
+}) {
   const { user, call } = useSession();
   const { busy, run } = useAction();
   const name = useName();
@@ -335,6 +462,13 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
         : `${v.version} no ha superado la evaluación`;
     });
 
+  const tryOut = (v: Version) =>
+    run(async () => {
+      await call(`/governance/agents/${agent.agent_id}/trial`, "POST", { version: v.version });
+      await reload();
+      return `${v.version} en pruebas`;
+    });
+
   return (
     <div className="border-t border-line">
       {agent.shadow && (
@@ -347,10 +481,12 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
           const [label, tone] = VERSION_STATUS[v.status] ?? [v.status, "idle"];
           const e = v.evaluation;
           const candidate = !isReadOnly(user) && (v.status === "draft" || v.status === "shadow");
+          const simulated = v.provider === "mock";
           return (
             <tr key={v.version}>
               <Cell>
                 <span className="font-semibold">{v.version}</span>
+                <span className="block text-xs text-muted">{simulated ? `Simulado: ${v.model}` : v.model}</span>
                 {v.notes && <span className="block min-w-24 text-xs text-muted">{v.notes}</span>}
               </Cell>
               <Cell>
@@ -405,12 +541,17 @@ function Versions({ agent, reload }: { agent: Agent; reload: () => Promise<void>
                     <Button disabled={busy} onClick={() => act(v, "evaluate")}>
                       Evaluar
                     </Button>
-                    {v.status === "draft" && e?.passed && (
+                    {v.status === "draft" && e?.passed && !simulated && (
                       <Button disabled={busy} onClick={() => act(v, "shadow")}>
                         Pasar a Shadow
                       </Button>
                     )}
-                    {e?.passed && (
+                    {playground && v.status === "draft" && ["mock", "ollama"].includes(v.provider) && (
+                      <Button disabled={busy} onClick={() => tryOut(v)}>
+                        Probar
+                      </Button>
+                    )}
+                    {e?.passed && !simulated && (
                       <Button variant="primary" disabled={busy} onClick={() => act(v, "promote")}>
                         Promocionar
                       </Button>
@@ -508,7 +649,17 @@ function ReadingReport({ r }: { r: NonNullable<Evaluation["reading"]> }) {
 }
 
 /** El estado inicial se copia al abrir: el refresco periódico no pisa lo que se escribe. */
-function DraftForm({ agentId, active, onDone }: { agentId: string; active: Version; onDone: () => Promise<void> }) {
+function DraftForm({
+  agentId,
+  active,
+  runtime,
+  onDone,
+}: {
+  agentId: string;
+  active: Version;
+  runtime: Runtime;
+  onDone: () => Promise<void>;
+}) {
   const { call } = useSession();
   const { busy, run } = useAction();
   const [thresholds, setThresholds] = useState<Record<string, string>>(() =>
@@ -564,13 +715,29 @@ function DraftForm({ agentId, active, onDone }: { agentId: string; active: Versi
         <label className="block">
           <span className="text-muted">Proveedor</span>
           <select value={provider} onChange={(e) => setProvider(e.target.value)} className={field}>
-            <option value="anthropic">anthropic</option>
-            <option value="openai">openai</option>
+            {Object.keys(PROVIDER)
+              .filter((p) => p !== "mock" || runtime.playground)
+              .map((p) => (
+                <option key={p} value={p}>
+                  {PROVIDER[p]}
+                </option>
+              ))}
           </select>
         </label>
         <label className="block">
           <span className="text-muted">Modelo exacto</span>
-          <input required value={model} onChange={(e) => setModel(e.target.value)} className={field} />
+          <input
+            required
+            list={`${agentId}-modelos`}
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            className={field}
+          />
+          <datalist id={`${agentId}-modelos`}>
+            {Object.keys(runtime.providers[provider]?.models ?? {}).map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
         </label>
       </div>
       <label className="block">

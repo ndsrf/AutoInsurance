@@ -22,6 +22,7 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 | Medir con 100 Expedientes a la vez | `make load` |
 | Recorrer el guion en un navegador, con capturas | `make e2e` |
 | Rehacer las imágenes del README y del manual, tras `make reset` y `make up` | `make capturas` |
+| Arrancar Ollama y descargar un modelo local | `make ollama MODEL=<modelo>` |
 | Grabar historiales tras añadir una versión de workflow | `make histories` |
 | Buscar vulnerabilidades en dependencias | `make audit` |
 | Copiar los datos y las claves, y recuperarlos | `make backup`, `make restore DIR=<copia>` |
@@ -56,6 +57,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros reglas leer ciber solicitud.pdf v2   # qué se lee de un PDF con esa versión, y qué se leía antes
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cubierta dudosa" --decision HUMAN_REVIEW  # vista previa anonimizada
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cuestionario en inglés" --tipo MEDICAL --documento 1   # qué era de verdad un documento
+./seguros modelos                        # qué modelo usa cada agente. Con MODEL_PLAYGROUND=true: probar, parar y evaluar otro
 ./seguros versiones                      # versiones de workflow y Expedientes abiertos en cada una
 ```
 
@@ -112,6 +114,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   por palabras, en `backend/aip/documents/classify.py` ([ADR 013](docs/adr/013-clasificacion-con-ia.md)).
 - **Cómo se lee un campo concreto** va en sus Indicaciones de lectura, en las reglas de la Compañía. El prompt es para lo que vale en todos los ramos
   ([ADR 017](docs/adr/017-indicaciones-de-lectura.md)).
+- **Un modelo simulado nuevo** va en `backend/aip/llm/mock_models.py`. Lo que se compara para aprobar algo usa `active_agent_config`, nunca `load_agent_config`, que puede
+  devolver un modelo en pruebas ([ADR 019](docs/adr/019-modelos-de-prueba-y-locales.md)).
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en
   `backend/`. Una base de datos ya sembrada conserva la versión anterior hasta `make reset` o hasta que se
   promocione un borrador.

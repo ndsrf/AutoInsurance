@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import Client
 
 from ... import config, registry, rulebook_store
-from ...activities.core import config_of, load_agent_config
+from ...activities.core import active_agent_config, config_of
 from ...alerting import CHAIN_CHECK
 from ...contracts import AgentConfig, Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
@@ -19,7 +19,8 @@ from ...evals import reading
 from ...evals.classification import run_classification
 from ...evals.research import run_research
 from ...evals.runner import cases_for, run_evals
-from ...llm.client import ProviderError
+from ...llm import mock_models
+from ...llm.client import ProviderError, is_cloud, ollama_models, simulated
 from ...rulebook import Package
 from ...security.access import STAFF
 from ...security.codec import EncryptionCodec
@@ -29,6 +30,11 @@ from ...storage import client as minio_client
 from ..common import Db
 from .deps import http, require_authority
 from .golden import new_cases_blocker, saved_cases
+
+PLAYGROUND_OFF = (
+    "El modo de pruebas está apagado. Es solo para la demo: se enciende con MODEL_PLAYGROUND=true y no "
+    "existe con MOCK_LLM=false"
+)
 
 router = APIRouter(prefix="/governance", tags=["Gobierno IA"])
 admin = require(Role.GOVERNANCE)
@@ -152,7 +158,18 @@ async def agents(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]:
 
 @router.get("/runtime")
 async def runtime(_: Identity = Depends(admin)) -> dict[str, Any]:
-    return {"mock_llm": config.MOCK_LLM}
+    """Con qué se puede trabajar en esta instalación. `available` dice si ese proveedor contestaría ahora."""
+    local = await ollama_models()
+    return {
+        "mock_llm": config.MOCK_LLM,
+        "playground": config.MODEL_PLAYGROUND,
+        "providers": {
+            "anthropic": {"available": bool(config.ANTHROPIC_API_KEY) and not config.MOCK_LLM},
+            "openai": {"available": bool(config.OPENAI_API_KEY) and not config.MOCK_LLM},
+            "ollama": {"available": local is not None, "models": dict.fromkeys(local or [], "")},
+            "mock": {"available": config.MODEL_PLAYGROUND, "models": mock_models.MODELS},
+        },
+    }
 
 
 def _version_view(row: AgentVersion) -> dict[str, Any]:
@@ -162,24 +179,30 @@ def _version_view(row: AgentVersion) -> dict[str, Any]:
     return out
 
 
+Provider = Literal["anthropic", "openai", "ollama", "mock"]
+
+
+def _check_model(provider: str, model: str) -> None:
+    if provider == "mock":
+        if not config.MODEL_PLAYGROUND:
+            raise HTTPException(409, PLAYGROUND_OFF)
+        if model not in mock_models.MODELS:
+            raise HTTPException(422, f"Los modelos simulados son: {', '.join(mock_models.MODELS)}")
+    if provider == "ollama" and is_cloud(model):
+        raise HTTPException(422, "Es un modelo de la nube de Ollama: elige uno descargado en tu máquina")
+
+
 class Draft(BaseModel):
     thresholds: dict[str, float]
     prompt_template: str
     notes: str = ""
     # Sin indicarlos, el borrador usa el mismo modelo que la versión activa.
-    provider: Literal["anthropic", "openai"] | None = None
+    provider: Provider | None = None
     model: str | None = None
 
 
-async def _version(s: AsyncSession, agent_id: str, version: str) -> AgentVersion:
-    row = await s.get(AgentVersion, (agent_id, version), with_for_update=True)
-    if row is None:
-        raise HTTPException(404, "Versión inexistente")
-    return row
-
-
-@router.post("/agents/{agent_id}/drafts", status_code=201)
-async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+async def _versions_of(s: AsyncSession, agent_id: str) -> tuple[list[AgentVersion], AgentVersion]:
+    """Todas, de la más nueva a la más antigua y bloqueadas, y la activa."""
     rows = list(
         await s.scalars(
             select(AgentVersion)
@@ -191,6 +214,19 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
     active = next((r for r in rows if r.status == "active"), None)
     if active is None:
         raise HTTPException(404, "Agente desconocido")
+    return rows, active
+
+
+async def _version(s: AsyncSession, agent_id: str, version: str) -> AgentVersion:
+    row = await s.get(AgentVersion, (agent_id, version), with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "Versión inexistente")
+    return row
+
+
+@router.post("/agents/{agent_id}/drafts", status_code=201)
+async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+    rows, active = await _versions_of(s, agent_id)
     theirs = registry.GOVERNED_BY_RULES.get(agent_id, set())
     if set(body.thresholds) != set(active.thresholds) - theirs:
         raise HTTPException(
@@ -203,6 +239,7 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
     provider, model = body.provider or active.provider, (body.model or "").strip() or active.model
     if provider != active.provider and model == active.model:
         raise HTTPException(422, "Al cambiar de proveedor hay que indicar el modelo")
+    _check_model(provider, model)
     draft = AgentVersion(
         agent_id=agent_id,
         version=f"v{n}",
@@ -229,7 +266,7 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
 async def _active_readers(agent_id: str) -> dict[str, AgentConfig]:
     """Configuración activa de quienes leen con esta versión: su ramo o, si es la Ingesta, todos."""
     agents = registry.READERS if agent_id == registry.INGESTION else [agent_id]
-    return {a: await load_agent_config(a) for a in agents if a in registry.READERS}
+    return {a: await active_agent_config(a) for a in agents if a in registry.READERS}
 
 
 def _versions(active: dict[str, AgentConfig]) -> dict[str, str]:
@@ -249,7 +286,7 @@ async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]], package: Pa
     if draft.agent_id == registry.RESEARCH:
         return await run_research(draft)
     if draft.agent_id == registry.CLASSIFICATION:
-        current = await load_agent_config(draft.agent_id)
+        current = await active_agent_config(draft.agent_id)
         report = await run_classification(draft, current, saved, package)
         return report | {"evaluated_with": {current.agent_id: current.version}}
     active = await _active_readers(draft.agent_id)
@@ -276,12 +313,15 @@ async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]], package: Pa
 async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
     """Puerta de calidad: los dos Golden Datasets con los umbrales, el prompt y el modelo del borrador."""
     row = await _version(s, agent_id, version)
+    mock_models.DELAY.set(0)
     try:
         rules = await rulebook_store.active(s)
         package = rulebook_store.package_of(rules)
         report = await _evaluate(config_of(row), await saved_cases(s, agent_id), package)
         if agent_id in (registry.INGESTION, *registry.READERS):
             report["evaluated_with"]["las reglas"] = rules.version
+        # Un modelo local lee el prompt de verdad, aunque los demás agentes sean simulados.
+        report["prompt_tested"] = not simulated(config_of(row))
     except ProviderError as e:
         raise HTTPException(503, f"No se ha podido evaluar: {e}") from e
     row.evaluation = report
@@ -295,7 +335,7 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
 async def _stale_blocker(s: AsyncSession, agent_id: str, report: dict[str, Any]) -> str | None:
     """La evaluación solo vale para las versiones con las que se hizo: el otro paso pudo cambiar."""
     if agent_id == registry.CLASSIFICATION:
-        now = {agent_id: (await load_agent_config(agent_id)).version}
+        now = {agent_id: (await active_agent_config(agent_id)).version}
     else:
         now = _versions(await _active_readers(agent_id))
         if now:
@@ -312,6 +352,8 @@ async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, w
     row = await _version(s, agent_id, version)
     if row.status not in ("draft", "shadow"):
         raise HTTPException(409, f"La versión está en estado {row.status}")
+    if row.provider == "mock":
+        raise HTTPException(409, "Un modelo simulado no se promociona ni pasa a Shadow: úsalo en pruebas")
     if not row.evaluation or not row.evaluation["passed"]:
         raise HTTPException(409, "Bloqueado: la versión no ha superado el Golden Dataset")
     if blocker := await new_cases_blocker(s, agent_id, row.evaluation):
@@ -332,7 +374,7 @@ async def _activate(agent_id: str, version: str, status: str, s: AsyncSession, w
         if changed and not row.evaluation.get("prompt_tested"):
             raise HTTPException(
                 409,
-                "El prompt cambia y el lector simulado no lo lee: evalúa con un modelo real (MOCK_LLM=false)",
+                "El prompt cambia y el lector simulado no lo lee: evalúa con un modelo real, local o de un proveedor (MOCK_LLM=false)",
             )
     demoted = "retired" if status == "active" else "draft"
     await s.execute(
@@ -357,6 +399,108 @@ async def shadow(agent_id: str, version: str, s: Db, ident: Identity = Depends(a
 @router.post("/agents/{agent_id}/versions/{version}/promote")
 async def promote(agent_id: str, version: str, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
     return await _activate(agent_id, version, "active", s, ident)
+
+
+# --- Modo de pruebas (ADR 019) ---------------------------------------------------
+class Trial(BaseModel):
+    """Una versión que ya existe o, sin ella, el modelo con el prompt de la activa."""
+
+    version: str | None = None
+    provider: Literal["ollama", "mock"] | None = None
+    model: str = ""
+
+
+@router.post("/agents/{agent_id}/trial")
+async def start_trial(agent_id: str, body: Trial, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+    """Los Expedientes nuevos usan ese modelo sin pasar por el Golden Dataset. La versión activa no cambia."""
+    if not config.MODEL_PLAYGROUND:
+        raise HTTPException(409, PLAYGROUND_OFF)
+    rows, active = await _versions_of(s, agent_id)
+    if body.version:
+        row = next((r for r in rows if r.version == body.version), None)
+        if row is None:
+            raise HTTPException(404, "Versión inexistente")
+        if row.status not in ("draft", "trial"):
+            raise HTTPException(409, f"La versión está en estado {row.status}")
+        if row.provider not in ("ollama", "mock"):
+            raise HTTPException(422, "Solo se prueban así los modelos simulados y los locales")
+    else:
+        if not body.provider or not body.model.strip():
+            raise HTTPException(422, "Indica una versión, o un proveedor y un modelo")
+        _check_model(body.provider, body.model.strip())
+        same = (body.provider, body.model.strip(), active.prompt_template)
+        row = next(
+            (
+                r
+                for r in rows
+                if r.status in ("draft", "trial") and (r.provider, r.model, r.prompt_template) == same
+            ),
+            None,
+        )
+        if row is None:
+            n = rows[0].number + 1
+            row = AgentVersion(
+                agent_id=agent_id,
+                version=f"v{n}",
+                number=n,
+                status="draft",
+                provider=body.provider,
+                model=same[1],
+                fallback_provider=active.fallback_provider,
+                fallback_model=active.fallback_model,
+                prompt_version=active.prompt_version,
+                prompt_template=active.prompt_template,
+                tool_allowlist=active.tool_allowlist,
+                thresholds=active.thresholds,
+                notes="Creada para el modo de pruebas",
+                created_by=ident.sub,
+            )
+            s.add(row)
+    for other in rows:
+        if other.status == "trial":
+            other.status = "draft"
+    row.status, row.responsible = "trial", ident.sub
+    details = {"agent": agent_id, "version": row.version, "provider": row.provider, "model": row.model}
+    await _audit(s, ident, "CONFIG_TRIAL", details)
+    await s.commit()
+    await s.refresh(row)
+    return _version_view(row)
+
+
+@router.delete("/agents/{agent_id}/trial")
+async def stop_trial(agent_id: str, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+    """Los Expedientes nuevos vuelven a la versión activa. Los que ya empezaron acaban con la que tenían."""
+    rows, active = await _versions_of(s, agent_id)
+    row = next((r for r in rows if r.status == "trial"), None)
+    if row is None:
+        raise HTTPException(409, "Este agente no tiene ningún modelo en pruebas")
+    row.status = "draft"
+    await _audit(s, ident, "CONFIG_TRIAL_STOPPED", {"agent": agent_id, "version": row.version})
+    await s.commit()
+    return _version_view(active)
+
+
+@router.get("/trials")
+async def trials(s: Db, _: Identity = Depends(require(*STAFF))) -> list[dict[str, Any]]:
+    """Qué agentes trabajan ahora con un modelo en pruebas. El portal lo avisa en todas las pantallas."""
+    if not config.MODEL_PLAYGROUND:
+        return []
+    found = await s.execute(
+        select(AgentVersion, KillSwitch.label)
+        .join(KillSwitch, KillSwitch.agent_id == AgentVersion.agent_id)
+        .where(AgentVersion.status == "trial")
+        .order_by(AgentVersion.agent_id)
+    )
+    return [
+        {
+            "agent_id": row.agent_id,
+            "label": label,
+            "version": row.version,
+            "provider": row.provider,
+            "model": row.model,
+        }
+        for row, label in found
+    ]
 
 
 @router.get("/audit")

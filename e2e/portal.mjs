@@ -271,7 +271,7 @@ await step("Kill Switch: Property pasa a cola humana al instante", async () => {
   await as("carlos.qa");
   await module("Underwriter Workbench");
   await item(id).getByText(/Kill Switch/).waitFor();
-  await as("admin.arch");
+  await as("nuria.gov");
   await module("Gobierno IA");
   await panel.getByRole("button", { name: "Reactivar" }).click();
   await panel.getByRole("button", { name: "Pausar" }).waitFor();
@@ -291,8 +291,10 @@ await step("Producto: una tarifa nueva se evalúa y se promociona", async () => 
     await draft.getByRole("button", { name: "Evaluar" }).click();
     await draft.getByText("Superada", { exact: true }).waitFor();
     if (deductible === "200") await shot("10-producto");
+    await as("marta.senior");
     await draft.getByRole("button", { name: "Promocionar" }).click();
     await gone(draft);
+    await as("carlos.qa");
   };
   await publish("200", "Subida de oficinas y Franquicia de 200 EUR");
   await publish("150", "Vuelta a los valores anteriores");

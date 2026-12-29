@@ -9,8 +9,11 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
+
+from opentelemetry import trace as otel
 
 from .. import config
 from ..contracts import AgentConfig, Evidence, Extraction, Gap
@@ -20,6 +23,9 @@ from .redaction import Redactor, injection_flags
 from .schemas import EXPECTED, OUTPUT_SCHEMA, SPECS, is_blank, normalize
 
 MAX_OUTPUT_TOKENS = 8000
+tracer = otel.get_tracer("aip.llm")
+# Lo que queda del presupuesto para la respuesta de la llamada en curso.
+OUTPUT_LIMIT: ContextVar[int] = ContextVar("aip_output_limit", default=MAX_OUTPUT_TOKENS)
 
 
 class ProviderError(Exception):
@@ -34,6 +40,24 @@ class RawAnswer:
     tokens_in: int
     tokens_out: int
     latency_ms: int
+
+
+@dataclass
+class Attempt:
+    """Una llamada a un proveedor, con lo que se le envió (ya redactado) y lo que contestó."""
+
+    provider: str
+    model: str
+    system: str
+    user: str
+    response: dict[str, Any] | None
+    error: str | None
+    tokens_in: int
+    tokens_out: int
+    latency_ms: int
+
+
+Tracer = Callable[[Attempt], Awaitable[None]]
 
 
 def build_prompt(cfg: AgentConfig, kind: str, pages: list[str]) -> tuple[str, str]:
@@ -68,7 +92,7 @@ async def _call_anthropic(model: str, kind: str, system: str, user: str, pages: 
         try:
             r = await c.messages.create(
                 model=model,
-                max_tokens=MAX_OUTPUT_TOKENS,
+                max_tokens=OUTPUT_LIMIT.get(),
                 system=system,
                 messages=[{"role": "user", "content": user}],
                 output_config={
@@ -91,7 +115,7 @@ async def _call_openai(model: str, kind: str, system: str, user: str, pages: lis
         try:
             r = await c.chat.completions.create(
                 model=model,
-                max_completion_tokens=MAX_OUTPUT_TOKENS,
+                max_completion_tokens=OUTPUT_LIMIT.get(),
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
@@ -151,25 +175,57 @@ async def extract(
     kind: str,
     pages: list[str],
     reserve: Callable[[int], Awaitable[None]] | None = None,
+    trace: Tracer | None = None,
 ) -> tuple[Extraction, int]:
     """Devuelve la extracción verificada y la latencia en ms.
 
     `reserve` recibe la estimación de tokens antes de cada llamada y puede vetarla.
     """
     redactor = Redactor()
-    safe = [redactor.redact(p) for p in pages]
+    safe = redactor.redact_pages(pages)
     system, user = build_prompt(cfg, kind, safe)
     last: ProviderError | None = None
     for provider, model in _chain(cfg):
         if reserve:
             await reserve(estimate_tokens(system + user))
         started = time.monotonic()
-        try:
-            raw = await PROVIDERS[provider](model, kind, system, user, safe)
-        except ProviderError as e:
-            last = e
-            continue
+        with tracer.start_as_current_span("llm.extract") as span:
+            span.set_attributes(
+                {
+                    "gen_ai.system": provider,
+                    "gen_ai.request.model": model,
+                    "aip.agent": cfg.agent_id,
+                    "aip.prompt_version": cfg.prompt_version,
+                    "aip.kind": kind,
+                }
+            )
+            try:
+                raw = await PROVIDERS[provider](model, kind, system, user, safe)
+            except ProviderError as e:
+                last = e
+                span.set_status(otel.StatusCode.ERROR, str(e))
+                if trace:
+                    elapsed = int((time.monotonic() - started) * 1000)
+                    await trace(Attempt(provider, model, system, user, None, str(e), 0, 0, elapsed))
+                continue
+            span.set_attributes(
+                {"gen_ai.usage.input_tokens": raw.tokens_in, "gen_ai.usage.output_tokens": raw.tokens_out}
+            )
         latency = int((time.monotonic() - started) * 1000)
+        if trace:
+            await trace(
+                Attempt(
+                    raw.provider,
+                    raw.model,
+                    system,
+                    user,
+                    raw.payload,
+                    None,
+                    raw.tokens_in,
+                    raw.tokens_out,
+                    latency,
+                )
+            )
         result = Extraction(
             fields=traces.explain_gaps(kind, verify(kind, raw.payload["fields"], pages, redactor), pages),
             summary=redactor.restore(str(raw.payload.get("summary", ""))),

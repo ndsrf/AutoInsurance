@@ -42,6 +42,7 @@ ACTIONS = {
 }
 REVIEWER = {"UNDERWRITING": "ana.underwriter", "CLAIMS": "laura.claims", "FINANCE": "david.finance1"}
 OWNER = "carlos.qa"  # el producto lo cambia suscripción sénior
+APPROVER = "marta.senior"  # 4 ojos: promociona otra persona
 SCREEN = {"CLAIM": "/operations", "PAYOUT": "/operations?tab=payouts", "PREMIUM": "/operations?tab=premiums"}
 
 
@@ -184,6 +185,27 @@ def cmd_responder(args: argparse.Namespace) -> Any:
 
 def cmd_ver(args: argparse.Namespace) -> Any:
     return evidence(case(args.expediente))
+
+
+def cmd_traza(args: argparse.Namespace) -> Any:
+    """Sin número de llamada, las lista; con él, lo enviado al modelo y lo que contestó."""
+    if args.llamada is None:
+        calls = case(args.expediente)["llm_calls"]
+        return [{k: c[k] for k in ("id", "at", "provider", "model", "error", "trace_sha256")} for c in calls]
+    return ok(api(args.como, "GET", f"/cases/{args.expediente}/llm/{args.llamada}"))
+
+
+def cmd_auditoria(args: argparse.Namespace) -> Any:
+    """Recalcula la cadena de hashes de la auditoría."""
+    return ok(api("admin.arch", "GET", "/governance/audit/verify"))
+
+
+def cmd_alertas(args: argparse.Namespace) -> Any:
+    if args.evaluar:
+        ok(api("admin.arch", "POST", "/alerts/evaluate"))
+    if args.visto:
+        ok(api(args.como, "POST", f"/alerts/{args.visto}/ack"))
+    return ok(api(args.como, "GET", "/alerts"))
 
 
 MODES = {"AUTOMATIC": "automatico", "MANUAL": "persona", "EXTERNAL": "tercero"}
@@ -336,7 +358,8 @@ def cmd_banco(args: argparse.Namespace) -> Any:
 def cmd_agente(args: argparse.Namespace) -> Any:
     if args.agente:
         body = {"engaged": args.operacion == "pausar"}
-        ok(api("admin.arch", "PUT", f"/governance/kill-switches/{args.agente}", json=body))
+        who = "admin.arch" if body["engaged"] else "nuria.gov"  # 4 ojos: reactiva otra persona
+        ok(api(who, "PUT", f"/governance/kill-switches/{args.agente}", json=body))
     return ok(api("admin.arch", "GET", "/governance/kill-switches"))
 
 
@@ -345,7 +368,8 @@ def cmd_producto(args: argparse.Namespace) -> Any:
     path = f"/product/{args.ramo}"
     if args.operacion in ("evaluar", "promocionar"):
         action = {"evaluar": "evaluate", "promocionar": "promote"}[args.operacion]
-        row = ok(api(OWNER, "POST", f"{path}/versions/{args.version}/{action}"))
+        who = APPROVER if args.operacion == "promocionar" else OWNER
+        row = ok(api(who, "POST", f"{path}/versions/{args.version}/{action}"))
         if args.operacion == "evaluar" and not row["evaluation"]["passed"]:
             raise Mismatch(product_view(row))
         return product_view(row)
@@ -533,6 +557,15 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--de", metavar="REMITENTE", help="por defecto, el bróker del expediente")
     s = add("ver", cmd_ver, "Estado, motivos, citas y eventos de un expediente")
     s.add_argument("expediente")
+    s = add("traza", cmd_traza, "Lo que se envió al modelo en cada llamada de un expediente")
+    s.add_argument("expediente")
+    s.add_argument("llamada", nargs="?", type=int)
+    s.add_argument("--como", metavar="USUARIO", default="admin.arch")
+    add("auditoria", cmd_auditoria, "Comprueba que nadie ha cambiado la auditoría")
+    s = add("alertas", cmd_alertas, "Lo que necesita atención ahora mismo")
+    s.add_argument("--evaluar", action="store_true", help="medir ahora, sin esperar a la siguiente ronda")
+    s.add_argument("--visto", metavar="CLAVE", help="marcarla como vista: deja de recordarse")
+    s.add_argument("--como", metavar="USUARIO", default="admin.arch")
     s = add(
         "historial",
         cmd_historial,

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { SessionProvider, useSession } from "@/lib/session";
+import { SessionProvider, useApi, useSession } from "@/lib/session";
 import { Simulator } from "./simulator";
 
 const NAV = [
@@ -14,6 +14,7 @@ const NAV = [
   ["/operations", "Claims y Finanzas"],
   ["/product", "Producto"],
   ["/governance", "Gobierno IA"],
+  ["/alerts", "Alertas"],
 ];
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -28,6 +29,8 @@ function Frame({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { user, users, switchTo, toasts, dismiss } = useSession();
   const [open, setOpen] = useState(true);
+  const alerts = useApi<{ status: string }[]>("/alerts", 10000);
+  const unseen = alerts.data?.filter((a) => a.status === "OPEN").length ?? 0;
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-6 gap-y-2 bg-brand-dark px-5 py-2.5 text-white">
@@ -43,6 +46,9 @@ function Frame({ children }: { children: ReactNode }) {
               }`}
             >
               {label}
+              {href === "/alerts" && unseen > 0 && (
+                <span className="ml-1.5 rounded-full bg-bad px-1.5 text-xs font-semibold text-white">{unseen}</span>
+              )}
             </Link>
           ))}
         </nav>

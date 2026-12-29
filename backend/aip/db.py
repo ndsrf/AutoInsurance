@@ -7,7 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Identity, Numeric, String, Text, func, select
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, Numeric, String, Text, func, select
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -113,6 +113,18 @@ class AuditEvent(Base):
     details: Mapped[dict[str, Any]] = mapped_column(default=dict)
     dedupe_key: Mapped[str | None] = mapped_column(unique=True)
     at: Mapped[datetime] = created()
+    # Los rellena PostgreSQL al insertar (migración 0006): orden y hash encadenado.
+    chain_seq: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    hash: Mapped[str | None]
+
+
+class ArchiveMark(Base):
+    """Hasta dónde ha llegado el archivo WORM."""
+
+    __tablename__ = "archive_marks"
+    __table_args__ = {"schema": "core"}
+    name: Mapped[str] = mapped_column(primary_key=True)
+    position: Mapped[int]
 
 
 class AgentVersion(Base):
@@ -178,7 +190,27 @@ class LlmCall(Base):
     tokens_in: Mapped[int]
     tokens_out: Mapped[int]
     latency_ms: Mapped[int]
+    error: Mapped[str | None]
+    trace_uri: Mapped[str | None]
+    trace_sha256: Mapped[str | None]
     at: Mapped[datetime] = created()
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+    __table_args__ = {"schema": "core"}
+    key: Mapped[str] = mapped_column(primary_key=True)
+    severity: Mapped[str]
+    title: Mapped[str]
+    status: Mapped[str]
+    count: Mapped[int]
+    notified_count: Mapped[int]
+    notifications: Mapped[int]
+    acknowledged_by: Mapped[str | None]
+    opened_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    notified_at: Mapped[datetime]
+    resolved_at: Mapped[datetime | None]
 
 
 class QaReview(Base):

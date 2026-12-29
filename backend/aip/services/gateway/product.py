@@ -104,6 +104,8 @@ async def promote(lob: Lob, version: str, s: Db, ident: Identity = Depends(owner
     row, active = _pick(await _versions(s, lob), version)
     if blocker := promotion_blocker(row.status, row.evaluation, active.version):
         raise HTTPException(409, blocker)
+    if row.created_by == ident.sub:
+        raise HTTPException(409, "4 ojos: promociona una persona distinta de quien creó la versión")
     if blocker := await new_cases_blocker(s, AGENT_BY_KIND[lob], row.evaluation):
         raise HTTPException(409, blocker)
     active.status = "retired"

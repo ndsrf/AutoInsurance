@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import io
+import json
 from datetime import UTC, datetime, timedelta
 
 from minio import Minio
@@ -42,8 +43,22 @@ async def store_document(case_id: str, filename: str, data: bytes, pages: int) -
     )
 
 
+async def store_trace(key_id: str, record: dict) -> tuple[str, str]:
+    """Lo enviado al modelo y lo que contestó, cifrado con la clave del expediente."""
+    data = json.dumps(record, ensure_ascii=False, sort_keys=True).encode()
+    digest = hashlib.sha256(data).hexdigest()
+    blob = seal(await _keys.get(key_id, create=True), key_id, data)
+    name = f"{key_id}/llm/{digest}.json.enc"
+    await asyncio.to_thread(client().put_object, config.BUCKET_DOCUMENTS, name, io.BytesIO(blob), len(blob))
+    return f"s3://{config.BUCKET_DOCUMENTS}/{name}", digest
+
+
 async def load_document(ref: DocumentRef) -> bytes:
-    bucket, name = ref.uri.removeprefix("s3://").split("/", 1)
+    return await load_sealed(ref.uri, ref.sha256)
+
+
+async def load_sealed(uri: str, sha256: str) -> bytes:
+    bucket, name = uri.removeprefix("s3://").split("/", 1)
 
     def read() -> bytes:
         r = client().get_object(bucket, name)
@@ -55,8 +70,8 @@ async def load_document(ref: DocumentRef) -> bytes:
 
     key_id = name.split("/", 1)[0]
     data = unseal(await _keys.get(key_id, create=False), key_id, await asyncio.to_thread(read))
-    if hashlib.sha256(data).hexdigest() != ref.sha256:
-        raise IntegrityError(ref.uri)
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise IntegrityError(uri)
     return data
 
 

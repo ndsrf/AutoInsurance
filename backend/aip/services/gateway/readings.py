@@ -1,6 +1,7 @@
 """Revisión de lecturas: qué se entendió de cada PDF y cuánto se acierta con cada formato."""
 
 import asyncio
+import hashlib
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -8,10 +9,12 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import select
+from temporalio.exceptions import ApplicationError
 
+from ...activities.budget import reservation
 from ...activities.core import load_agent_config
 from ...contracts import Identity, Kind
-from ...db import AuditEvent, Case, ReadingReview, dump
+from ...db import AuditEvent, Case, LlmCall, ReadingReview, dump
 from ...documents.classify import classify
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError
@@ -153,9 +156,10 @@ async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(st
 
 @router.post("/preview")
 async def preview(
+    s: Db,
     file: Annotated[UploadFile, File()],
     kind: Annotated[Kind | None, Form()] = None,
-    _: Identity = Depends(staff),
+    ident: Identity = Depends(staff),
 ) -> dict[str, Any]:
     """Qué se entendería de un PDF, sin abrir ningún Expediente ni guardar el documento."""
     data = await file.read()
@@ -167,9 +171,29 @@ async def preview(
     kind = kind or classify([p.text for p in pages])
     if kind not in SPECS:
         raise HTTPException(422, "No se reconoce el tipo de documento. Indícalo")
+    cfg = await load_agent_config(AGENT_BY_KIND[kind])
     try:
-        ex, _latency = await interpret(await load_agent_config(AGENT_BY_KIND[kind]), kind, pages)
+        ex, latency = await interpret(cfg, kind, pages, reservation(cfg, None))
     except ProviderError as e:
         raise HTTPException(503, str(e)) from e
+    except ApplicationError as e:
+        raise HTTPException(409, e.message) from e
+    if ex.provider != "none":
+        # Sin Expediente, pero el consumo cuenta igual.
+        s.add(
+            LlmCall(
+                workflow_id=f"preview:{ident.sub}",
+                agent_id=cfg.agent_id,
+                config_version=cfg.version,
+                prompt_version=cfg.prompt_version,
+                provider=ex.provider,
+                model=ex.model,
+                document_sha256=hashlib.sha256(data).hexdigest(),
+                tokens_in=ex.tokens_in,
+                tokens_out=ex.tokens_out,
+                latency_ms=latency,
+            )
+        )
+        await s.commit()
     reason = confirmation_reason(ex.reading)
     return {"kind": kind, "needs_person": reason, "extraction": ex.model_dump(mode="json")}

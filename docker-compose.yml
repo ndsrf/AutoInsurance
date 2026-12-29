@@ -11,7 +11,8 @@ x-backend: &backend
   init: true
 
 x-env: &env
-  DATABASE_URL: postgresql+psycopg://aip:aip-dev-only@postgres:5432/aip
+  # Usuario sin propiedad de las tablas. Solo `bootstrap` entra como dueño.
+  DATABASE_URL: postgresql+psycopg://aip_app:aip-app-dev-only@postgres:5432/aip
   TEMPORAL_ADDRESS: temporal:7233
   AUTH_URL: http://auth:8001
   CODEC_URL: http://codec:8002
@@ -20,6 +21,8 @@ x-env: &env
   FRAUD_URL: http://fraud:8005
   BANK_URL: http://bank:8006
   GATEWAY_URL: http://gateway:8000
+  # Trazas. Para apagarlas: OTEL_EXPORTER_OTLP_ENDPOINT= en el entorno.
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
   MINIO_ENDPOINT: minio:9000
   MINIO_ACCESS_KEY: aipadmin
   MINIO_SECRET_KEY: aipadmin-dev-only
@@ -84,6 +87,12 @@ services:
     depends_on: { temporal: { condition: service_healthy } }
     restart: unless-stopped
 
+  # Recibe las trazas OpenTelemetry y las enseña en http://localhost:16686. En memoria.
+  jaeger:
+    image: jaegertracing/jaeger:2.14.1
+    ports: ["127.0.0.1:16686:16686", "127.0.0.1:4318:4318"]
+    restart: unless-stopped
+
   minio:
     # Fork comunitario: la imagen minio/minio ya no está publicada en Docker Hub.
     image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
@@ -96,7 +105,11 @@ services:
   bootstrap:
     <<: *backend
     command: python -m aip.bootstrap
-    environment: { <<: *env, SAMPLES_DIR: /data/samples }
+    environment:
+      <<: *env
+      DATABASE_URL: postgresql+psycopg://aip:aip-dev-only@postgres:5432/aip
+      APP_DB_PASSWORD: aip-app-dev-only
+      SAMPLES_DIR: /data/samples
     volumes: ["./data/samples:/data/samples"]
     depends_on:
       postgres: { condition: service_healthy }

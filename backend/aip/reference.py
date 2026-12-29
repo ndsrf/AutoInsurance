@@ -22,6 +22,9 @@ USERS = [
     ("david.finance1", "David Soler", "Finanzas (firmante 1)", ["finance"]),
     ("elena.finance2", "Elena Prat", "Finanzas (firmante 2)", ["finance"]),
     ("admin.arch", "Alex Molina", "Gobierno IA / Arquitectura", ["ai_governance"]),
+    # Segundas firmas: quien propone un cambio o pausa un agente no lo aprueba ni lo reactiva.
+    ("marta.senior", "Marta Vidal", "Suscriptora sénior", ["underwriter", "senior_underwriter"]),
+    ("nuria.gov", "Nuria Sanz", "Gobierno IA (segunda firma)", ["ai_governance"]),
 ]
 
 

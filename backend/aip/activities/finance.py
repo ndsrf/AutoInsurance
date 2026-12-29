@@ -67,7 +67,13 @@ async def release_daily_cap() -> None:
 @activity.defn
 async def execute_transfer(order: PayoutInput, automatic: bool, agent_id: str) -> dict[str, Any]:
     """Ordena la transferencia. El Kill Switch se lee aquí, en el último instante."""
+    key = payout_key(order.claim_id)
     if automatic and await kill_switch_engaged(agent_id):
+        # Un intento anterior pudo ejecutarla y perder la respuesta: parar ahora no la deshace.
+        if sent := await call(
+            "GET", f"{config.BANK_URL}/transfers/{key}", headers=_headers(), missing_ok=True
+        ):
+            return sent | {"replayed": True}
         raise ApplicationError("Kill Switch de pagos activado", type="KillSwitchActive", non_retryable=True)
     return await call(
         "POST",
@@ -78,7 +84,7 @@ async def execute_transfer(order: PayoutInput, automatic: bool, agent_id: str) -
             "amount": order.amount,
             "concept": f"Siniestro {order.claim_id}",
         },
-        headers=_headers(payout_key(order.claim_id)),
+        headers=_headers(key),
     )
 
 

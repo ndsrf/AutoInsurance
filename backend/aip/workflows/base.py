@@ -280,6 +280,9 @@ class CaseWorkflow:
                 continue
             if self._asking:
                 await workflow.wait_condition(lambda: not self._asking)
+            if self.version >= 6 and self._deciding:
+                # La decisión ya está firmada: un aviso que llegue ahora no la reabre.
+                await workflow.wait_condition(lambda: self._outcome is not None)
             if self._outcome is not None:
                 break
             if self._inbox:
@@ -397,8 +400,7 @@ class CaseWorkflow:
             self._notices.insert(0, f"Respuesta del bróker: confirma {confirm}")
         elif not self._notices and not self.ex.conflicts:
             self._notices.append("La respuesta del bróker no trae ningún dato nuevo que se haya entendido")
-        # Una firma previa se dio sobre otros datos: deja de valer.
-        self.approvals = []
+        self._discard_signatures()
         await self.assess()
         self._explain()
         self.required = self.signatures()
@@ -408,6 +410,12 @@ class CaseWorkflow:
             details={"fields": requests.labels(self.kind, given)},
         )
         self._recomputing = False
+
+    def _discard_signatures(self) -> None:
+        """Una firma previa, y la prima que ajustó, se dieron sobre otros datos: dejan de valer."""
+        self.approvals = []
+        if self.version >= 6:
+            self.adjusted_premium = None
 
     def _explain(self) -> None:
         """Añade a la decisión lo que las reglas no saben: qué ha pasado con el bróker."""
@@ -431,8 +439,7 @@ class CaseWorkflow:
                     note="Corregido a mano",
                 )
                 self.ex.conflicts.pop(spec.name, None)
-        # Una firma previa se dio sobre otros datos: deja de valer.
-        self.approvals = []
+        self._discard_signatures()
         await self.assess()
         event = "FIELDS_CORRECTED" if pending else "CASE_REFRESHED"
         details = {"fields": sorted(pending)}

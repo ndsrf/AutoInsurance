@@ -1,6 +1,7 @@
 """Expedientes: colas, evidencias y decisiones."""
 
 import asyncio
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -13,8 +14,8 @@ from ...db import AuditEvent, Case, LlmCall, Notification, dump
 from ...documents.reader import InvalidDocument, render_page
 from ...llm.schemas import SPECS
 from ...security.crypto import KeyDestroyed
-from ...security.identity import STAFF, require
-from ...storage import load_document
+from ...security.identity import STAFF, Role, require
+from ...storage import load_document, load_sealed
 from ..common import Db
 from .deps import case_view, check_visible, http, visible_kinds, workflow_update
 
@@ -66,6 +67,23 @@ async def get_case(case_id: str, s: Db, ident: Identity = Depends(staff)) -> dic
         dump(n) for n in await s.scalars(select(Notification).where(Notification.case_id == case_id))
     ]
     return out
+
+
+@router.get("/cases/{case_id}/llm/{call_id}")
+async def llm_trace(
+    case_id: str, call_id: int, s: Db, ident: Identity = Depends(require(Role.GOVERNANCE))
+) -> dict[str, Any]:
+    """Lo que se envió al modelo y lo que contestó. Lo ve Gobierno IA y queda anotado."""
+    call = await s.get(LlmCall, call_id)
+    if not call or call.workflow_id != case_id or not call.trace_uri:
+        raise HTTPException(404, "Esa llamada no tiene traza")
+    try:
+        data = await load_sealed(call.trace_uri, call.trace_sha256)
+    except KeyDestroyed as e:
+        raise HTTPException(410, "Traza ilegible: la clave del cliente se destruyó") from e
+    s.add(AuditEvent(case_id=case_id, actor=ident.sub, event="LLM_TRACE_READ", details={"call": call_id}))
+    await s.commit()
+    return dump(call) | {"trace": json.loads(data)}
 
 
 async def document_of(case: Case, source: int = 0) -> bytes:

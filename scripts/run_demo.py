@@ -392,6 +392,11 @@ def endorsements() -> None:
     ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Falta informe de tasación"))
     wait(c["id"], "REJECTED")
     check("Aumento del 90 % escalado y rechazado por la suscriptora", True)
+    text = "Póliza: POL-2026-1002\nCobertura adicional: Terremoto"
+    sent = send_email("produccion@nortebrokers.example", uuid.uuid4().hex, subject="Suplemento", body=text)
+    c = wait(opened(ok(sent)), "PENDING_REVIEW")
+    check("Una cobertura que el ramo no ofrece la ve una persona", "Terremoto" in reasons(c), reasons(c))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="El ramo no la ofrece"))
 
 
 def claims() -> None:

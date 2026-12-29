@@ -279,6 +279,25 @@ def endorsement_changes(ex: Extraction, terms: dict[str, Any]) -> dict[str, Any]
     return out
 
 
+def offered_coverages(
+    changes: dict[str, Any], terms: dict[str, Any], offered: Sequence[str]
+) -> tuple[dict[str, Any], list[str]]:
+    """Quita del cambio la cobertura que el ramo no ofrece, y dice cuál. Una póliza conserva las que ya tenía."""
+    current = terms.get("coberturas", [])
+    names = {c.casefold(): c for c in [*offered, *current]}
+    out, unknown = dict(changes), []
+    added = []
+    for asked in out.pop("coberturas", [])[len(current) :]:
+        found = names.get(asked.strip().casefold())
+        if found is None:
+            unknown.append(f"El ramo no tiene la cobertura {asked}")
+        elif found not in current:
+            added.append(found)
+    if added:
+        out["coberturas"] = [*current, *added]
+    return out, unknown
+
+
 def endorsement_diff(changes: dict[str, Any], terms: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"field": k, "before": terms.get(k), "after": v} for k, v in changes.items()]
 

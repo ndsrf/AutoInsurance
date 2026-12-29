@@ -242,6 +242,14 @@ async def endorsement_moved_open(h):
     return handle
 
 
+async def endorsement_unknown_cover_open(h):
+    data = scenario("endorsement_auto") | {"cobertura": "Terremoto"}
+    inp = case_input("ENDORSEMENT", "SUP", data)
+    handle = await h.start("EndorsementWorkflow", inp, inp.case_id)
+    await reviewing(h, handle)
+    return handle
+
+
 async def endorsement_auto(h):
     handle = await start_case(h, "EndorsementWorkflow", "ENDORSEMENT", "SUP", "endorsement_auto")
     await result(handle)
@@ -359,6 +367,7 @@ SITUATIONS = [
     endorsement_auto,
     endorsement_moved_open,
     endorsement_review_open,
+    endorsement_unknown_cover_open,
     claim_paid,
     claim_review_open,
     payout_auto,

@@ -412,6 +412,7 @@ async def extract(
 
 
 FIGURE = re.compile(r"[A-Z]?\d[\d.,/-]*[A-Z]?")
+YES_NO = re.compile(r"(?i)\b(?:s[ií]|no|nunca)\b")
 
 
 def _supported(value: Any, quote: str, kind: str) -> bool:
@@ -419,6 +420,10 @@ def _supported(value: Any, quote: str, kind: str) -> bool:
     if kind == "text":
         # Sin esto, un modelo podía citar el renglón de los antecedentes y responder «Ninguno».
         return contains_quote(quote, str(value))
+    if kind == "bool":
+        # Solo se rechaza la contradicción clara: «Sí» citando «No fuma», o al revés.
+        said = {"no" if w.lower() != "si" and w.lower() != "sí" else "si" for w in YES_NO.findall(quote)}
+        return said != {"no" if value else "si"}
     if kind not in ("money", "int", "number", "date", "nif"):
         return True
     return any(normalize(t.rstrip(".,/-"), kind) == value for t in FIGURE.findall(quote))

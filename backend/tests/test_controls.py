@@ -193,3 +193,18 @@ def test_restore_refuses_to_write_over_existing_data(tmp_path):
     )
     assert result.returncode == 1 and "ya existe" in result.stderr
     assert calls.read_text().startswith("volume inspect") and len(calls.read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize(
+    "value,quote,ok",
+    [
+        (True, "Fumador: No", False),
+        (False, "Fuma: Sí", False),
+        (True, "No fuma", False),
+        (False, "No fuma", True),
+        (True, "Sí, fuma", True),
+        (True, "Fumador habitual", True),
+    ],
+)
+def test_a_yes_that_the_quote_denies_is_not_verified(value, quote, ok):
+    assert client._supported(value, quote, "bool") is ok

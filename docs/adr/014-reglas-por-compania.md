@@ -24,7 +24,8 @@ tendrían las mismas reglas, y cambiar una exigía desplegar.
 - El Expediente fija su versión al empezar, y la conserva hasta que se cierra. Un sénior puede pasarlo a la que rige, con un motivo: se recalcula y las firmas
   se anulan. No se hace solo ni en bloque. Un pago no cambia nunca de reglas.
 - Una póliza emitida conserva sus precios. Un Suplemento usa los precios de su póliza y los límites que rigen ese día.
-- Una versión cubre todas las partes. La aprueba, parte a parte, quien responde de cada una, y nunca quien la ha escrito o editado.
+- Una versión cubre todas las partes. La aprueba, parte a parte, quien responde de cada una, y nunca quien la ha escrito o editado: el sénior de suscripción, el de
+  siniestros o el de Finanzas. Gobierno IA puede escribirlas, pero no aprobarlas.
 - La Redacción de reglas (`rules-agent`) lee un manual y propone. El código descarta lo que no lleva una cita literal, y una persona elige.
 
 ## Alternativas descartadas

@@ -12,7 +12,7 @@ from ... import config, workflow_versions
 from ...contracts import Action, ChangeRules, DocumentRef, Identity, ReassignRequest, ReviewAck, ReviewRequest
 from ...db import AuditEvent, Case, LlmCall, Notification, dump
 from ...documents.reader import InvalidDocument, render_page
-from ...security.access import CASEWORK, STAFF, UW, VIEW
+from ...security.access import CASEWORK, STAFF
 from ...security.crypto import KeyDestroyed
 from ...security.identity import Role, require
 from ...storage import load_document, load_sealed
@@ -176,18 +176,15 @@ async def change_rules(
     case_id: str,
     body: ChangeRules,
     s: Db,
-    ident: Identity = Depends(require(Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)),
+    ident: Identity = Depends(require(Role.SENIOR_UNDERWRITER, Role.SENIOR_CLAIMS)),
 ) -> dict[str, str]:
     """Pasa un Expediente abierto a las reglas que rigen hoy. Se recalcula y se anulan las firmas dadas.
 
-    Lo hace quien aprueba esas reglas. En Siniestros es Gobierno IA, por su número: sigue sin ver el Expediente."""
+    Lo hace el sénior del área. Un pago y un cobro siguen con las suyas hasta el final."""
     case = await s.get(Case, case_id)
     if case is None:
         raise HTTPException(404, "Expediente inexistente")
-    if Role.GOVERNANCE not in ident.roles:
-        await require_case_authority(s, ident, check_visible(case, ident))
-    elif VIEW[case.kind] == UW:
-        raise HTTPException(403, "Las reglas de este Expediente las cambia suscripción sénior")
+    await require_case_authority(s, ident, check_visible(case, ident))
     version = await workflow_update(case, "change_rules", body, str)
     return {"id": case_id, "rules_version": version}
 

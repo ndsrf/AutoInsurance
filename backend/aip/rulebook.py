@@ -114,15 +114,6 @@ SECTION_OF = {
     "PAYOUT": "pagos",
     "PREMIUM": "primas",
 }
-# Quién las aprueba. Quien paga no fija cuándo sale un pago sin firmas: eso lo aprueba Gobierno.
-AREA_OF = {
-    "property": "suscripcion",
-    "life": "suscripcion",
-    "suplementos": "suscripcion",
-    "siniestros": "operaciones",
-    "pagos": "operaciones",
-    "primas": "operaciones",
-}
 KIND_OF = {section: kind for kind, section in SECTION_OF.items()}
 BASES = {"property": "suma_asegurada", "life": "capital"}
 # Solo suscripción rechaza por una regla de la Compañía, y en Life es una propuesta. El dinero que ya se debe

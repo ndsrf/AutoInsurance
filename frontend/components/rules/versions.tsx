@@ -96,7 +96,6 @@ export function VersionsTab({
       {editor && (
         <>
           <Importer onImported={async (v) => { await reload(); onSelect(v); }} />
-          <MoveCase />
         </>
       )}
     </div>
@@ -339,39 +338,3 @@ const pathText = (path: string) =>
     .map((p) => PART[p] ?? p.replaceAll("_", " "))
     .filter(Boolean)
     .join(" · ");
-
-function MoveCase() {
-  const { call } = useSession();
-  const { busy, run } = useAction();
-  const [id, setId] = useState("");
-  const [reason, setReason] = useState("");
-  return (
-    <Panel title="Pasar un expediente abierto a las reglas en vigor">
-      <form
-        className="space-y-3 p-4 text-sm"
-        onSubmit={(e) => {
-          e.preventDefault();
-          run(async () => {
-            const r = await call<{ id: string; rules_version: string }>(`/cases/${encodeURIComponent(id.trim())}/rules`, "POST", { reason });
-            setId("");
-            setReason("");
-            return `${r.id} usa ahora las reglas ${r.rules_version}`;
-          });
-        }}
-      >
-        <p className="text-muted">El expediente se recalcula y las firmas que tuviera dejan de valer.</p>
-        <div className="flex flex-wrap items-end gap-2">
-          <Labelled label="Número de expediente">
-            <input required value={id} onChange={(e) => setId(e.target.value)} className={INPUT} />
-          </Labelled>
-          <Labelled label="Motivo del cambio de reglas" className="flex-1 basis-56">
-            <input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} className={INPUT} />
-          </Labelled>
-          <Button type="submit" disabled={busy || !id.trim() || !reason.trim()}>
-            Cambiar sus reglas
-          </Button>
-        </div>
-      </form>
-    </Panel>
-  );
-}

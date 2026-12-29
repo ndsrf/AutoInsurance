@@ -44,7 +44,9 @@ class Role(StrEnum):
     UNDERWRITER = "underwriter"
     SENIOR_UNDERWRITER = "senior_underwriter"
     CLAIMS = "claims_handler"
+    SENIOR_CLAIMS = "senior_claims"
     FINANCE = "finance"
+    SENIOR_FINANCE = "senior_finance"
     GOVERNANCE = "ai_governance"
     BROKER = "broker"
     SUPERUSER = "superuser"  # lo ve todo y gestiona usuarios; no decide

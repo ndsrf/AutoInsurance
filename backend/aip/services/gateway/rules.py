@@ -22,7 +22,7 @@ from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError
 from ...llm.manual import MAX_PROPOSALS, Proposal, apply, propose
 from ...registry import AGENT_BY_KIND, READERS, RULES_WRITER
-from ...rulebook import AREA_OF, BASES, KIND_OF, SECTIONS, Package
+from ...rulebook import KIND_OF, SECTIONS, Package
 from ...rulebook_files import MAX_BYTES, MAX_FILES, InvalidPackage, as_zip, parse
 from ...rulebook_files import check as validate
 from ...rulebook_files import dump as to_files
@@ -37,9 +37,16 @@ from .golden import new_cases_blocker, saved_cases
 
 router = APIRouter(prefix="/rules", tags=["Reglas"])
 viewer = require(*SCREENS["/rules"])
-# Redactar no cambia nada, así que lo hace cualquiera de los dos. Aprobar, solo el del área que cambia.
-editor = require(Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
-APPROVER = {"suscripcion": Role.SENIOR_UNDERWRITER, "operaciones": Role.GOVERNANCE}
+# Redactar no cambia nada, así que lo hacen los sénior y Gobierno IA. Aprobar, solo el sénior del área que cambia.
+editor = require(*SCREENS["/rules"])
+APPROVER = {
+    "property": Role.SENIOR_UNDERWRITER,
+    "life": Role.SENIOR_UNDERWRITER,
+    "suplementos": Role.SENIOR_UNDERWRITER,
+    "siniestros": Role.SENIOR_CLAIMS,
+    "pagos": Role.SENIOR_FINANCE,
+    "primas": Role.SENIOR_FINANCE,
+}
 MANUAL_BYTES = 10 * 1024 * 1024
 RECENT = 200  # Expedientes con los que se calcula el efecto de un borrador
 
@@ -124,7 +131,7 @@ def _section(name: str, package: Package) -> dict[str, Any]:
     return {
         "key": name,
         "label": SECTIONS[name],
-        "approver": APPROVER[AREA_OF[name]],
+        "approver": APPROVER[name],
         "kind": KIND_OF[name],
         "actions": rulebook.ACTIONS[name],
         "base": rulebook.BASES.get(name),
@@ -436,16 +443,15 @@ class Approval(BaseModel):
 
 
 async def _mine(s: AsyncSession, ident: Identity, sections: list[str]) -> list[str]:
-    """Las secciones que esta persona puede aprobar: con el rol y, en suscripción, con Autorización en el ramo."""
+    """Las secciones que esta persona puede aprobar: con el rol y con Autorización en el área."""
     out = []
     for section in sections:
-        if APPROVER[AREA_OF[section]] not in ident.roles:
+        # Los Suplementos no son de un solo ramo: basta con tener Autorización en alguno.
+        area = None if section == "suplementos" else KIND_OF[section]
+        if APPROVER[section] not in ident.roles:
             continue
-        if AREA_OF[section] == "suscripcion":
-            # Los Suplementos no son de un solo ramo: basta con tener Autorización en alguno.
-            who = await staffing.authority_of(s, ident.sub, KIND_OF[section] if section in BASES else None)
-            if authority.denial(who, KIND_OF[section] if section in BASES else None):
-                continue
+        if authority.denial(await staffing.authority_of(s, ident.sub, area), area):
+            continue
         out.append(section)
     return out
 

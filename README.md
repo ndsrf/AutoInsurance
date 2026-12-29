@@ -15,7 +15,7 @@ Si algo falla, o para copiar y recuperar los datos, mira [docs/runbooks.md](docs
 
 ## Controles de empresa
 
-- **Cuatro ojos** para promocionar un agente o cambiar las reglas (`carlos.qa` y `marta.senior`) y para reactivar un
+- **Cuatro ojos** para promocionar un agente o cambiar las reglas (`carlos.qa` y `marta.senior`, por ejemplo) y para reactivar un
   agente (`admin.arch` y `nuria.gov`).
 - **Límites por persona** en cada ramo, en siniestros, en pagos y en primas. Cada una aprueba hasta el suyo; con 0 no puede
   hacer nada en esa área, aunque sea sénior. Ver [Quién decide cada expediente](#quién-decide-cada-expediente).
@@ -421,6 +421,8 @@ En siniestros y Finanzas no hay reparto: la cola es de todo el equipo, y aprueba
 | David Soler | | 10.000 € | 5.000 € |
 | Elena Prat | | 250.000 € | 100.000 € |
 | Sergio Lago | | 250.000 € | 0 |
+| Rosa Campos, sénior | 250.000 € | | |
+| Pablo Rey, sénior | | 250.000 € | 100.000 € |
 
 - En siniestros cuenta lo que se va a pagar. En un pago, cada una de las dos firmas tiene que cubrir el importe entero. En una prima,
   la mayor cantidad entre la esperada y la recibida.
@@ -444,10 +446,10 @@ Ver [ADR 007](docs/adr/007-reparto-y-autorizaciones.md).
 
 ## Añadir, editar y borrar usuarios
 
-Entra como **Superusuario** y abre **Usuarios**. Cada persona tiene un perfil: suscripción, suscripción sénior, siniestros, Finanzas,
-Gobierno IA o superusuario.
+Entra como **Superusuario** y abre **Usuarios**. Cada persona tiene un perfil: suscripción, siniestros o Finanzas, cada una también
+sénior, Gobierno IA o superusuario.
 
-![Pantalla Usuarios: quién tiene acceso, con su perfil, y las personas borradas](docs/capturas/usuarios.webp)
+![Pantalla Usuarios: quién tiene acceso, con su perfil](docs/capturas/usuarios.webp)
 
 - Una persona nueva puede entrar enseguida, pero no aprueba nada hasta que Gobierno IA le fija un límite en **Equipo**.
 - Un cambio de perfil o un borrado vale al momento, también si la persona tiene la sesión abierta.
@@ -548,10 +550,10 @@ versiones del portal, y se pueden descargar. Desde la terminal:
 ./seguros reglas proponer manual.pdf              # la IA propone, con su cita; con --elegir se crea el borrador
 ```
 
-- **Quién las aprueba.** Una persona distinta de quien las escribe. Property, Life y suplementos, suscripción sénior con límite en ese ramo.
-  Siniestros, pagos y primas, Gobierno IA.
+- **Quién las aprueba.** Una persona distinta de quien las escribe. Property, Life y suplementos, suscripción sénior. Siniestros, siniestros
+  sénior (Rosa Campos). Pagos y primas, Finanzas sénior (Pablo Rey). Cada uno necesita límite en su área.
 - **Nada se edita.** Cada cambio es otra versión. Volver a la `v1` crea una nueva con su contenido.
-- **Los expedientes abiertos siguen con las suyas.** Un sénior puede pasar uno a las nuevas desde su ficha o con
+- **Los expedientes abiertos siguen con las suyas.** El sénior de suscripción o de siniestros puede pasar uno a las nuevas desde su ficha o con
   `./seguros reglas expediente`: se recalcula y hay que volver a firmarlo. Las pólizas emitidas no cambian.
 - **La evaluación no juzga si el precio es bueno.** Bloquea lo que cambia una decisión esperada. Mira también las primas y los expedientes que
   cambiarían.

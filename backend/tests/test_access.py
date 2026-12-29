@@ -107,6 +107,8 @@ def test_the_menu_only_offers_what_the_role_can_see():
         "/team",
         "/alerts",
     ]
+    for senior in ("carlos.qa", "rosa.claims", "pablo.finance"):
+        assert "/rules" in screens_for(ROLES[senior])
     assert kinds_for(ROLES["admin.arch"]) == []
 
 

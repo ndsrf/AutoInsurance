@@ -12,6 +12,8 @@ UW = frozenset({Role.UNDERWRITER, Role.SENIOR_UNDERWRITER})
 OPS = frozenset({Role.CLAIMS, Role.FINANCE})
 # Quien trabaja con Expedientes y pólizas. Gobierno IA no: supervisa los agentes, no a los clientes.
 CASEWORK = UW | OPS
+# Responden de las reglas de su área.
+SENIORS = frozenset({Role.SENIOR_UNDERWRITER, Role.SENIOR_CLAIMS, Role.SENIOR_FINANCE})
 STAFF = CASEWORK | {Role.GOVERNANCE}
 
 # Los perfiles que se pueden dar a una persona. Uno cada vez: mezclarlos dejaría firmar dos veces, o decidir y
@@ -20,7 +22,9 @@ PROFILES: dict[str, list[Role]] = {
     "underwriter": [Role.UNDERWRITER],
     "senior_underwriter": [Role.UNDERWRITER, Role.SENIOR_UNDERWRITER],
     "claims_handler": [Role.CLAIMS],
+    "senior_claims": [Role.CLAIMS, Role.SENIOR_CLAIMS],
     "finance": [Role.FINANCE],
+    "senior_finance": [Role.FINANCE, Role.SENIOR_FINANCE],
     "ai_governance": [Role.GOVERNANCE],
     "superuser": [Role.SUPERUSER],
 }
@@ -45,7 +49,7 @@ SCREENS: dict[str, frozenset[Role]] = {
     "/governance": frozenset({Role.GOVERNANCE}),
     "/team": STAFF,
     "/qa": UW | {Role.GOVERNANCE},
-    "/rules": frozenset({Role.SENIOR_UNDERWRITER, Role.GOVERNANCE}),
+    "/rules": SENIORS | {Role.GOVERNANCE},
     "/alerts": STAFF,
     "/users": frozenset(),  # solo el superusuario
 }

@@ -41,7 +41,9 @@ PROFILES = [
     "underwriter",
     "senior_underwriter",
     "claims_handler",
+    "senior_claims",
     "finance",
+    "senior_finance",
     "ai_governance",
     "superuser",
 ]
@@ -679,8 +681,14 @@ def cmd_agente(args: argparse.Namespace) -> Any:
 
 # Quién aprueba cada sección. Son personas distintas de quien escribe el borrador (4 ojos).
 RULES_WRITER = "carlos.qa"
-RULES_APPROVER = {"property": "marta.senior", "life": "lucia.vida", "suplementos": "marta.senior"}
-RULES_GOVERNANCE = "nuria.gov"
+RULES_APPROVER = {
+    "property": "marta.senior",
+    "life": "lucia.vida",
+    "suplementos": "marta.senior",
+    "siniestros": "rosa.claims",
+    "pagos": "pablo.finance",
+    "primas": "pablo.finance",
+}
 
 
 def rules_files(paths: list[str]) -> list[tuple[str, tuple[str, bytes]]]:
@@ -736,7 +744,7 @@ def rules_approve(version: str, who: str | None, since: str | None) -> dict[str,
     body = {"effective_at": since} if since else {}
     while True:
         section = (row.get("needs") or ["property"])[0]
-        approver = who or RULES_APPROVER.get(section, RULES_GOVERNANCE)
+        approver = who or RULES_APPROVER[section]
         row = ok(api(approver, "POST", f"/rules/versions/{version}/approve", json=body))
         if row["status"] != "draft" or who:
             return row
@@ -783,8 +791,7 @@ def cmd_reglas(args: argparse.Namespace) -> Any:
         return rules_view(ok(api(writer, "POST", "/rules/proposals/draft", json=body)))
     if args.operacion == "expediente":
         kind = case(args.expediente)["kind"]
-        money = kind in ("CLAIM", "PAYOUT", "PREMIUM")
-        who = args.como or (RULES_GOVERNANCE if money else OWNER.get(kind, RULES_WRITER))
+        who = args.como or ("rosa.claims" if kind == "CLAIM" else OWNER.get(kind, RULES_WRITER))
         return ok(api(who, "POST", f"/cases/{args.expediente}/rules", json={"reason": args.motivo}))
     path = f"/rules/versions/{args.version}"
     if args.operacion == "aprobar":

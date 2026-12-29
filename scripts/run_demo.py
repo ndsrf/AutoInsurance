@@ -680,6 +680,11 @@ def company_rules() -> None:
     def approve(who: str, name: str, **body: Any) -> httpx.Response:
         return api(who, "POST", f"/rules/versions/{name}/approve", json=body)
 
+    def publish(name: str, **body: Any) -> None:
+        """Cambian dos áreas: hace falta el sénior de cada una."""
+        ok(approve("marta.senior", name, **body))
+        ok(approve("pablo.finance", name, **body))
+
     def policy_of(case_id: str) -> tuple[str, float]:
         c = wait(case_id, "PENDING_SIGNATURE")
         row = http.get(f"{PAS}/policies/{c['policy_id']}").json()
@@ -690,6 +695,7 @@ def company_rules() -> None:
     old = content["property"]["condiciones"]["franquicia"]
     changed = copy.deepcopy(content)
     changed["property"]["condiciones"]["franquicia"] = old + 50
+    changed["pagos"]["condiciones"]["tope_diario"] -= 1000
     r = api("ana.underwriter", "POST", "/rules/drafts", json={"content": changed})
     check("Una suscriptora no cambia las reglas", r.status_code == 403, r.text)
     bad = copy.deepcopy(changed)
@@ -700,7 +706,7 @@ def company_rules() -> None:
     )
     waiting = wait(launch("property_low_confidence"), "PENDING_REVIEW")
     moved = wait(launch("property_low_confidence"), "PENDING_REVIEW")
-    new = draft(changed, "Franquicia +50 EUR, creado por make demo")
+    new = draft(changed, "Franquicia +50 EUR y menos tope diario, creado por make demo")
     check("Un borrador no toca las reglas en vigor", version(before)["status"] == "active")
     check("Sin evaluar no se aprueba", approve("marta.senior", new).status_code == 409)
     report = evaluate(new)
@@ -710,12 +716,16 @@ def company_rules() -> None:
         report,
     )
     check("Quien las escribe no las aprueba", approve("carlos.qa", new).status_code == 409)
-    check("Gobierno IA no aprueba las de Property", approve("nuria.gov", new).status_code == 403)
+    check("Gobierno IA no aprueba reglas", approve("nuria.gov", new).status_code == 403)
+    check("El sénior de siniestros no aprueba las de pagos", approve("rosa.claims", new).status_code == 403)
     tomorrow = (datetime.now(UTC) + timedelta(days=1)).isoformat()
     ok(approve("marta.senior", new, effective_at=tomorrow))
+    check("Faltan las de pagos: no rigen", version(new)["needs"] == ["pagos"])
+    ok(approve("pablo.finance", new))
     check("Con fecha, quedan programadas", version(new)["status"] == "scheduled")
     ok(api("carlos.qa", "POST", f"/rules/versions/{new}/cancel", json={"reason": "Creado por make demo"}))
-    ok(approve("marta.senior", new))
+    evaluate(new)
+    publish(new)
     try:
         check("La póliza nueva guarda sus reglas", policy_of(launch("property_auto")) == (new, old + 50))
         ok(decide(assignee(waiting["id"]), waiting["id"]))
@@ -739,7 +749,7 @@ def company_rules() -> None:
         body = {"notes": "Vuelta a las reglas anteriores, creado por make demo"}
         back = ok(api("carlos.qa", "POST", f"/rules/versions/{before}/restore", json=body))["version"]
         evaluate(back)
-        ok(approve("marta.senior", back))
+        publish(back)
     check("Volver atrás es una versión nueva con el contenido anterior", version(back)["content"] == content)
     manual = ("manual.md", b"1. Multirriesgo Property\n\nLa franquicia general es de 180 euros.\n")
     found = ok(api("carlos.qa", "POST", "/rules/proposals", files={"file": manual}))

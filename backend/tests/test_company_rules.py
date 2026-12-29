@@ -20,7 +20,7 @@ from aip.contracts import ChangeRules, Identity
 from aip.rulebook import Step
 
 live = pytest.mark.asyncio(loop_scope="session")
-ALEX = Identity(sub="admin.arch", name="Alex", roles=["ai_governance"])
+ROSA = Identity(sub="rosa.claims", name="Rosa", roles=["claims_handler", "senior_claims"])
 WHY = ChangeRules(reason="El cliente pide las condiciones nuevas")
 
 
@@ -126,7 +126,9 @@ async def test_a_claim_follows_the_rules_of_the_company(harness):
     assert harness.world.reasons() == ["Importe por encima del límite automático (100 EUR)"]
     harness.world.use_rules("siniestros", automatico_hasta=5000)
     assert "Tu rol no permite" in await refused(harness, case, LAURA, WHY)
-    assert await harness.update(case, ALEX, "change_rules", WHY) == "v3"
+    assert "no tiene autorización" in await refused(harness, case, ROSA, WHY)
+    harness.world.limits[ROSA.sub] = {"CLAIM": 1}
+    assert await harness.update(case, ROSA, "change_rules", WHY) == "v3"
     await until(harness, "RULES_CHANGED")
     await asyncio.sleep(0.3)
     # Aunque ahora se aprobaría sola, sigue decidiendo una persona.

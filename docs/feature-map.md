@@ -30,7 +30,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/underwriting/spec.md](../openspec/specs/underwriting/spec.md)  
 **Pantalla:** `/underwriting`, y `/team` para las autorizaciones y el reparto  
-**Workflow:** `PropertyUnderwritingWorkflow`, `LifeUnderwritingWorkflow`  
+**Workflow:** `LineUnderwritingWorkflow`. Los Expedientes anteriores a la versión 12 terminan en `PropertyUnderwritingWorkflow` y `LifeUnderwritingWorkflow`  
 **Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/authority.py`, `backend/aip/staffing.py`, `backend/aip/services/gateway/team.py`, `backend/tests/test_authority.py`, `frontend/app/team/page.tsx`, `frontend/components/team.tsx`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `backend/aip/rules/requests.py`, `backend/aip/llm/traces.py`, `backend/tests/test_requests.py`, `backend/aip/workflows/research.py`, `backend/aip/rules/research.py`, `backend/aip/lookups.py`, `backend/tests/test_research.py`, `frontend/app/underwriting/page.tsx`, `frontend/components/broker-request.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
@@ -55,12 +55,12 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Workflow:** todos  
 **Código:** `companias/compania-a/paquete.yaml`, `companias/compania-b/paquete.yaml`, `backend/aip/rulebook.py`, `backend/aip/rulebook_files.py`, `backend/aip/rulebook_store.py`, `backend/aip/rules/engine.py`, `backend/aip/rules/form.py`, `backend/aip/rules/company.py`, `backend/aip/services/gateway/rules.py`, `backend/aip/services/rules_evaluation.py`, `backend/aip/llm/manual.py`, `backend/aip/products.py`, `backend/tests/test_rulebook.py`, `backend/tests/test_company_rules.py`, `backend/tests/test_rules_lifecycle.py`, `backend/tests/test_product.py`, `scripts/cli.py`, `frontend/app/rules/page.tsx`, `frontend/components/rules/editor.tsx`
 
-## `configurable-lines` · Ramos configurables
+## `configurable-lines` · Ramos
 
 **Especificación:** [openspec/specs/configurable-lines/spec.md](../openspec/specs/configurable-lines/spec.md)  
 **Pantalla:** `/rules` para definirlos, y `/underwriting` y `/operations` para sus Expedientes  
 **Workflow:** `LineUnderwritingWorkflow`, `ClaimsProcessingWorkflow`, `EndorsementWorkflow`  
-**Código:** `companias/compania-a/ramos/ciber/ramo.yaml`, `backend/aip/lines.py`, `backend/aip/rulebook.py`, `backend/aip/rulebook_files.py`, `backend/aip/rules/engine.py`, `backend/aip/rules/company.py`, `backend/aip/lookups.py`, `backend/aip/workflows/underwriting.py`, `backend/aip/documents/generator.py`, `backend/aip/documents/formats.py`, `backend/tests/test_lines.py`, `frontend/components/rules/editor.tsx`
+**Código:** `companias/compania-a/ramos/property/ramo.yaml`, `companias/compania-a/ramos/life/ramo.yaml`, `companias/compania-a/ramos/ciber/ramo.yaml`, `backend/aip/lines.py`, `backend/aip/rulebook.py`, `backend/aip/rulebook_files.py`, `backend/aip/rules/engine.py`, `backend/aip/rules/company.py`, `backend/aip/lookups.py`, `backend/aip/workflows/underwriting.py`, `backend/aip/documents/generator.py`, `backend/aip/documents/formats.py`, `backend/aip/rulebook_v1.py`, `backend/tests/test_lines.py`, `backend/tests/test_old_rules.py`, `frontend/components/rules/editor.tsx`, `frontend/components/rules/line.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |

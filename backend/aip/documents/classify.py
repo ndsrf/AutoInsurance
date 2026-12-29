@@ -19,21 +19,17 @@ TITLES = [
     (Kind.PREMIUM, r"justificante de transferencia|bordereau"),
     (Kind.CLAIM, r"parte de siniestro|declaración de siniestro"),
     (Kind.ENDORSEMENT, r"suplemento"),
-    (Kind.LIFE, r"seguro de vida"),
-    (Kind.PROPERTY, r"multirriesgo|property"),
 ]
 # Después, de qué habla. Hacen falta dos indicios y que ningún otro tipo tenga tantos.
 HINTS = {
     Kind.PREMIUM: ("transferencia", "ordenante", "recibo de prima", "pago de la prima", "concepto"),
     Kind.CLAIM: ("siniestro", "factura", "daños", "reparación", "ocurrencia", "reclama", "indemniza"),
     Kind.ENDORSEMENT: ("modificar", "modificación", "ampliar la", "ampliación", "póliza vigente"),
-    Kind.LIFE: ("fumador", "tabaco", "antecedentes médicos", "fallecimiento", "masa corporal", "profesión"),
-    Kind.PROPERTY: ("cubierta", "inmueble", "edificio", "superficie", "contra incendios", "construcción"),
 }
 
 
 class Known(Protocol):
-    """Lo que hace falta saber de un Ramo configurable para reconocer sus solicitudes."""
+    """Lo que hace falta saber de un Ramo para reconocer sus solicitudes."""
 
     @property
     def id(self) -> str: ...
@@ -95,10 +91,8 @@ MIN_TEXT = 20
 SUGGESTS = {DocType.MEDICAL: Kind.LIFE, DocType.INVOICE: Kind.CLAIM}
 
 POLICY = re.compile(r"\b(?:POL|END)-\d{4}-\d+\b", re.IGNORECASE)
-# Lo que distingue a dos solicitudes del mismo tipo.
+# Lo que distingue a dos solicitudes del mismo tipo. En un Ramo, el tomador y, si la pide, la dirección.
 IDENTITY = {
-    Kind.PROPERTY: ("nif", "direccion"),
-    Kind.LIFE: ("nif",),
     Kind.ENDORSEMENT: ("poliza",),
     Kind.CLAIM: ("poliza", "fecha", "factura"),
     Kind.PREMIUM: ("referencia", "ref_banco"),
@@ -143,7 +137,7 @@ def identity(kind: str, pages: list[str]) -> dict[str, str]:
     """Lo que identifica a una solicitud, leído de sus casillas. Vacío si no las lleva."""
     found = {}
     for spec in specs_of(kind):
-        if spec.name not in IDENTITY.get(kind, ("nif",)):
+        if spec.name not in IDENTITY.get(kind, ("nif", "direccion")):
             continue
         for page in pages:
             if m := re.search(rf"(?mi)^[ \t]*{re.escape(spec.label)}:?[ \t]+(\S.*?)[ \t]*$", page):

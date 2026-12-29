@@ -34,7 +34,6 @@ from aip.contracts import (
     ProductConfig,
     RulesConfig,
 )
-from aip.lines import is_line
 from aip.llm import research
 from aip.llm.client import from_structured
 from aip.lookups import CATALOGUE, LOOKUPS
@@ -63,6 +62,11 @@ DAVID = Identity(sub="david.finance1", name="David", roles=["finance"])
 ELENA = Identity(sub="elena.finance2", name="Elena", roles=["finance"])
 
 
+def part(raw: dict[str, Any], section: str) -> dict[str, Any]:
+    """Una sección del paquete, sea fija o un Ramo, para cambiarla."""
+    return raw[section] if section in raw else next(x for x in raw["ramos"] if x["id"] == section)
+
+
 def policy(pid: str = "POL-2026-1001") -> dict[str, Any]:
     p = next(p for p in SEED_POLICIES if p["id"] == pid)
     start, end = (date.today() + timedelta(days=d) for d in p["days"])
@@ -74,7 +78,7 @@ def policy(pid: str = "POL-2026-1001") -> dict[str, Any]:
         "effective_to": end.isoformat(),
         "in_force": p["signed"] and date.today() <= end,
         # Las demás son de antes de las reglas por compañía.
-        **({"rules_version": "v1"} if is_line(p["lob"]) else {}),
+        **({"rules_version": "v1"} if p["lob"] not in products.INITIAL else {}),
     }
 
 
@@ -137,7 +141,7 @@ class World:
     def use_rules(self, section: str, **terms: Any) -> str:
         """Publica una versión con otras condiciones en una sección. Rige para los Expedientes nuevos."""
         raw = list(self.rules.values())[-1].model_dump(mode="json")
-        raw[section]["condiciones"] |= terms
+        part(raw, section)["condiciones"] |= terms
         return self.publish(check(raw))
 
     def publish(self, package: Package) -> str:
@@ -258,12 +262,13 @@ class World:
             return await research.choose(cfg, kind, about["actividad"], steps, [])
 
         @activity.defn
-        async def run_lookup(tool: str, value: str) -> dict[str, Any]:
+        async def run_lookup(tool: str, value: Any) -> dict[str, Any]:
             if tool == w.broken_lookup:
                 raise RuntimeError("la fuente no responde")
             w.lookups.append((tool, value))
-            path = CATALOGUE[tool].path
-            return getattr(evaluation, "exposure" if path == "domain" else path)(value)
+            names = {"domain": "exposure", "actuarial/mortality": "mortality"}
+            ask = getattr(evaluation, names.get(path := CATALOGUE[tool].path, path))
+            return ask(*value) if isinstance(value, list | tuple) else ask(value)
 
         @activity.defn
         async def score_fraud(check: dict[str, Any]) -> dict[str, Any]:

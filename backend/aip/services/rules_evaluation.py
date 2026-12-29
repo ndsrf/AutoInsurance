@@ -9,15 +9,14 @@ from ..db import Case, RuleVersion
 from ..evals.runner import DATASET, MIN_ROUTE_ACCURACY, assess, decides, expected_route, groups, pages_of
 from ..lines import is_line
 from ..llm.client import extract
-from ..registry import AGENT_BY_KIND, LINE_AGENT, agent_for
-from ..rulebook import SECTION_OF, Package, section_of
+from ..registry import agent_for
+from ..rulebook import Package, section_of
 from ..rules import claims, company
 from ..rules.engine import try_example, untried
 from ..rules.finance import RULES_ENGINE
 from ..rules.form import fields
 from ..rules.underwriting import risk_values
 
-KINDS = ("PROPERTY", "LIFE", "CLAIM")
 SHOWN = 100  # Expedientes que se listan uno a uno
 
 
@@ -68,9 +67,7 @@ def _application(case: Case, p: Package, minimum: float) -> tuple[str, float | N
 
 def _claim(case: Case, p: Package, minimum: float) -> tuple[str, float | None]:
     ex, policy = Extraction(**case.data["extraction"]), case.data["policy"]
-    cover = claims.coverage(
-        risk_values(ex), policy, company.coverage_types(p, policy.get("lob") or "PROPERTY")
-    )
+    cover = claims.coverage(risk_values(ex), policy, company.coverage_types(p, policy.get("lob")))
     sent = company.papers_of(case.data.get("replies", []))
     return str(company.decide_claim(ex, policy, cover, case.data["fraud"], p, minimum, sent).route), None
 
@@ -91,16 +88,17 @@ def _premium(case: Case, p: Package, _: float) -> tuple[str, float | None]:
 Replay = Callable[[Case, Package, float], tuple[str, float | None]]
 # Cómo se vuelve a decidir cada tipo y qué datos hacen falta. Un Suplemento no guarda los suficientes.
 REPLAYS: dict[str, tuple[Replay, tuple[str, ...]]] = {
-    "PROPERTY": (_application, ("extraction", "enrichment")),
-    "LIFE": (_application, ("extraction", "enrichment")),
     "CLAIM": (_claim, ("extraction", "policy", "fraud")),
     "PAYOUT": (_payout, ("payout",)),
     "PREMIUM": (_premium, ("reconciliation",)),
 }
 
 
+APPLICATION: tuple[Replay, tuple[str, ...]] = (_application, ("extraction", "enrichment"))
+
+
 def _replay_of(kind: str) -> tuple[Replay, tuple[str, ...]] | None:
-    return REPLAYS["PROPERTY"] if is_line(kind) else REPLAYS.get(kind)
+    return APPLICATION if is_line(kind) else REPLAYS.get(kind)
 
 
 def _replayable(case: Case, packages: Sequence[Package]) -> bool:
@@ -129,7 +127,7 @@ def impact(
         if how is None or not _replayable(case, (active, draft)):
             skipped += 1
             continue
-        replay, low = how[0], minimum.get("RAMOS" if is_line(case.kind) else case.kind, 1.0)
+        replay, low = how[0], minimum.get(agent_for(case.kind), 1.0)
         (before, was), (after, now) = replay(case, active, low), replay(case, draft, low)
         k = kinds.setdefault(
             case.kind,
@@ -173,13 +171,12 @@ async def evaluate(
     ]
     failed = [c for c in own if not c["ok"]]
     # Unas reglas sin ningún caso no las ha probado nadie.
-    missing = untried(draft)
+    missing = untried(draft, before)
     minimum = {
-        kind: agents[agent].thresholds["min_confidence"]
-        for kind, agent in AGENT_BY_KIND.items()
-        if kind in SECTION_OF and "min_confidence" in agents[agent].thresholds
+        agent: cfg.thresholds["min_confidence"]
+        for agent, cfg in agents.items()
+        if "min_confidence" in cfg.thresholds
     }
-    minimum["RAMOS"] = agents[LINE_AGENT].thresholds["min_confidence"]
     return {
         "compared_with": active.version,
         "digest": draft.digest(),

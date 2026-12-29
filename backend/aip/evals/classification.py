@@ -30,9 +30,7 @@ def dataset() -> list[dict[str, Any]]:
 
 
 async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package | None = None) -> dict[str, Any]:
-    known = case_package(case, package)
-    ramos = known.ramos if known else ()
-    p = await propose(cfg, case["pages"], ramos=ramos)
+    p = await propose(cfg, case["pages"], ramos=case_package(case, package).ramos)
     got = label_of(p.type, p.kind) if accepted(p, cfg.thresholds["min_confidence"]) else UNSORTED
     expected = case["expected"]["label"]
     return {
@@ -87,7 +85,7 @@ async def run_classification(
     worse = [t for t, g in before.items() if types[t]["right"] < g["right"]]
     missed = [r["id"] for r in results if r["expected"] == STRICT and not r["ok"]]
     accuracy = _accuracy(results)
-    # Ni los casos guardados ni los de un Ramo configurable pueden diluir un fallo de los demás.
+    # Ni los casos guardados ni los de otro Ramo pueden diluir un fallo de los demás.
     alone = [
         [r for r, c in zip(results, source, strict=False) if ("company" in c) is own] for own in (False, True)
     ]
@@ -119,7 +117,10 @@ def main() -> int:
     print()
     for name, g in report["types"].items():
         print(f"{name:<12} {g['right']}/{g['cases']}")
-    words = sum(label_of(*classify_document(c["pages"])) == c["expected"]["label"] for c in dataset())
+    words = sum(
+        label_of(*classify_document(c["pages"], ramos=case_package(c, None).ramos)) == c["expected"]["label"]
+        for c in dataset()
+    )
     print(
         f"\nTipos {report['field_accuracy']:.0%} (mínimo {MIN_FIELD_ACCURACY:.0%}) | "
         f"Documentos médicos fallados {len(report['medical_missed'])} | "

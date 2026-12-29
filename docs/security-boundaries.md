@@ -35,14 +35,14 @@ La Clasificación recibe las 4 primeras páginas de todo documento sin Formato c
 - La actividad la escribe un tercero. Si intenta dar instrucciones, lo peor que consigue es que el agente consulte de menos, y entonces
   decide una persona. El texto libre del modelo solo llega al catálogo de actividades y a la pantalla.
 
-## Ramos configurables
+## Ramos
 
 - Quien define un ramo elige datos, no pasos. Los 4 ojos, el Kill Switch, el tope diario, la Cita verificada y el paso a SIU son del producto y ninguna
   definición los quita (`backend/aip/rules/company.py`).
 - Las Consultas de un ramo salen de una lista cerrada y son de lectura. Al analizar un dominio solo se envía ese dominio, tal como lo escribe el bróker: es un
   tercero y puede poner el de otra empresa. En la demo la fuente es ficticia; con una real habría que limitarla a análisis que no toquen los sistemas ajenos.
 - La descripción de un ramo llega al prompt de la Clasificación. La escribe un sénior o Gobierno IA y la aprueba otra persona; ocupa un renglón y 200 caracteres como mucho.
-- Los Expedientes de un Ramo configurable los ven los mismos que los de Property y Life. No hay permisos distintos por ramo: lo que se limita es quién puede aprobar.
+- Los Expedientes de cualquier Ramo los ve suscripción. No hay permisos distintos por ramo: lo que se limita es quién puede aprobar.
 
 ## Casos guardados en el Golden Dataset
 
@@ -75,7 +75,7 @@ La Clasificación recibe las 4 primeras páginas de todo documento sin Formato c
 - La identidad viaja con las llamadas a Temporal y las activities actúan en nombre de quien decidió.
 - El validador del update `submit_decision` comprueba rol, Responsable, justificación y firmas dentro del workflow, así que ninguna interfaz puede saltárselo. La cookie de sesión solo se acepta en el portal para lecturas.
 - Cada persona tiene un límite en cada ramo, en siniestros, en pagos o en primas, según su rol ([ADR 007](adr/007-reparto-y-autorizaciones.md)). La API y el workflow lo leen de la base de datos en cada acción, no de la sesión: quitarlo vale al momento. Lo fija Gobierno IA, con un motivo, y nadie cambia el suyo.
-- Lo que se decide sin intervención consta como Sistema, con las versiones aplicadas y la persona que responde de cada una. En Life el sistema no rechaza: lo hace una persona.
+- Lo que se decide sin intervención consta como Sistema, con las versiones aplicadas y la persona que responde de cada una. En un seguro de personas, como Life, el sistema no rechaza: lo hace una persona.
 - Se exigen 4 ojos en toda revisión de pago y en suscripción por encima de 10.000.000 EUR (Property) o 1.000.000 EUR (Life). Suplementos, siniestros y primas tienen una sola firma.
 - Las reglas las escriben los sénior y Gobierno IA. Las aprueba el sénior del área con Autorización en ella: suscripción (Property, Life y Suplementos), siniestros o Finanzas (pagos y primas). Gobierno IA no aprueba ninguna. Nunca las aprueba quien las escribió o editó ([ADR 014](adr/014-reglas-por-compania.md)). Quien pausa un agente no puede reactivarlo.
 - Un Paquete de reglas son datos que se validan enteros: no ejecuta código, y no puede quitar los controles de `backend/aip/rules/company.py`. Un disparador de PostgreSQL impide cambiar una versión aprobada.

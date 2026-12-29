@@ -41,7 +41,7 @@ async def me(ident: Identity = Depends(staff)) -> dict[str, Any]:
 
 @router.get("/lines")
 async def lines(s: Db, _: Identity = Depends(staff)) -> list[dict[str, Any]]:
-    """Los Ramos configurables que ha habido y cómo se llaman. `active`: la Compañía lo ofrece hoy."""
+    """Los Ramos que ha habido y cómo se llaman. `active`: la Compañía lo ofrece hoy."""
     now = {x.id for x in (await rules_now(s)).ramos}
     names = {
         x.id: x.nombre

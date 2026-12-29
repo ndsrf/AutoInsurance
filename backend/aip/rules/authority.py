@@ -6,13 +6,11 @@ from dataclasses import dataclass
 from .. import lines
 from ..contracts import Action, Approval, Authority, Role
 from ..money import euros
-from ..products import LABELS
 
-# Un Suplemento usa el ramo de su póliza.
-LOBS = tuple(LABELS)
-# Áreas con autorización propia y el rol que hace falta en cada una.
-AREAS = LABELS | {"CLAIM": "siniestros", "PAYOUT": "pagos", "PREMIUM": "cobro de primas"}
-ROLE_OF = dict.fromkeys(LOBS, Role.UNDERWRITER) | {
+# Áreas con autorización propia y el rol que hace falta en cada una. Cada Ramo es otra, y un Suplemento usa la de
+# su póliza.
+AREAS = {"CLAIM": "siniestros", "PAYOUT": "pagos", "PREMIUM": "cobro de primas"}
+ROLE_OF = {
     "CLAIM": Role.CLAIMS,
     "PAYOUT": Role.FINANCE,
     "PREMIUM": Role.FINANCE,
@@ -30,7 +28,7 @@ class Candidate:
 
 
 def role_for(area: str | None) -> Role:
-    """Los Ramos configurables son de suscripción, como Property y Life."""
+    """Todos los Ramos son de suscripción."""
     return ROLE_OF.get(area or "", Role.UNDERWRITER)
 
 

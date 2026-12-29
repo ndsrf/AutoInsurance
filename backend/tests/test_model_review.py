@@ -19,11 +19,11 @@ from aip.contracts import Action, PremiumInput, ReviewRequest
 from aip.samples import SCENARIOS
 from aip.security.identity import current_identity
 from aip.workflows.finance import PremiumReconciliationWorkflow
-from aip.workflows.underwriting import LifeUnderwritingWorkflow, PropertyUnderwritingWorkflow
+from aip.workflows.underwriting import LineUnderwritingWorkflow
 
 WORKFLOWS = {
-    "PROPERTY": PropertyUnderwritingWorkflow,
-    "LIFE": LifeUnderwritingWorkflow,
+    "PROPERTY": LineUnderwritingWorkflow,
+    "LIFE": LineUnderwritingWorkflow,
     "PREMIUM": PremiumReconciliationWorkflow,
 }
 CASES = ["property_low_confidence", "property_high_sum", "life_review"]

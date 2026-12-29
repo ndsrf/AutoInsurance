@@ -7,11 +7,11 @@ import { num, parseEur } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 import type { Area } from "@/lib/types";
 
-/** Los Ramos configurables van con los suscriptores. */
+/** Los Ramos van con los suscriptores. */
 const GROUPS: { title: string; areas: Area[]; note: string }[] = [
   {
     title: "Suscriptores",
-    areas: ["PROPERTY", "LIFE"],
+    areas: [],
     note:
       "Cada expediente va a la persona disponible con menos carga y con límite suficiente en su ramo. La carga suma la " +
       "dificultad de cada expediente y lo cerca que está su plazo. Quien sale del reparto conserva lo que ya tenía " +
@@ -127,12 +127,12 @@ function LimitForm({ team, reload }: { team: Team; reload: () => Promise<void> }
   const { call } = useSession();
   const { busy, run } = useAction();
   const [who, setWho] = useState(members[0]?.username ?? "");
-  const [picked, setPicked] = useState<Area>("PROPERTY");
+  const [picked, setPicked] = useState<Area | null>(null);
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const m = members.find((x) => x.username === who);
   const areas = Object.keys(m?.limits ?? {}) as Area[];
-  const area = areas.includes(picked) ? picked : areas[0];
+  const area = picked && areas.includes(picked) ? picked : areas[0];
 
   const save = () =>
     run(async () => {

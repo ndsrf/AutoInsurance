@@ -34,7 +34,7 @@
 | Aprender formatos solo | Un formato nuevo se añade a mano a `backend/aip/documents/formats.py`. Las revisiones no cambian la Lectura. |
 | Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). Los Golden Datasets prueban el recorrido, no la calidad de un modelo. Con una clave, el de lectura y el de Clasificación sí comparan modelos, pero son 24 y 43 casos ficticios. |
 | Aplicar la lista de herramientas a lo que el workflow consulta siempre | `tool_allowlist` limita lo que elige la Investigación, que es el único agente que elige. En los demás describe las consultas fijas de su workflow, y nadie la comprueba ([ADR 011](adr/011-investigacion-con-lista-cerrada.md)). |
-| Investigar en otros ramos | Solo Property, y solo si la tarifa no reconoce la actividad. Un Ramo configurable hace siempre las Consultas de su definición. |
+| Investigar algo que no sea la actividad | La Investigación solo busca una actividad que la tarifa no reconoce, en los ramos que la piden, como Property. Las Consultas de la definición de un ramo se hacen siempre. |
 | Registro mercantil, catálogo CNAE e inspecciones reales | Unas pocas fichas ficticias en `backend/aip/reference.py`. Los códigos llevan peligros y clases inventados. |
 | Cambiar la lista de Consultas desde el portal | Se ve en Gobierno IA. Un borrador conserva la lista de la versión activa. |
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
@@ -42,11 +42,10 @@
 | Contraseñas, invitaciones y directorio de empresa | El superusuario crea usuarios que entran sin contraseña, como los demás de la demo. No se sincronizan con ningún directorio ni se avisa por correo a la persona. |
 | Eliminar del todo a un usuario | Borrarlo le quita el acceso, pero la fila se conserva para que lo que hizo tenga nombre ([ADR 012](adr/012-gestion-de-usuarios.md)). |
 | Turnos y vacaciones | Cada persona se marca como disponible o no. Lo que ya tenía lo reasigna un sénior. |
-| Pasos distintos en un Ramo configurable | Todos siguen los mismos. Una auditoría técnica antes de emitir, por ejemplo, sigue siendo código ([ADR 015](adr/015-ramos-configurables.md)). |
-| Property y Life como Ramos configurables | Siguen con su workflow y sus reglas de siempre. |
+| Pasos distintos en un Ramo | Todos siguen los mismos. Una auditoría técnica antes de emitir, por ejemplo, sigue siendo código ([ADR 015](adr/015-ramos-configurables.md)). |
 | Añadir una fuente externa desde el portal | Un ramo elige Consultas de `backend/aip/lookups.py`. Una fuente nueva se programa una vez y sirve para todos. |
 | Una Franquicia en horas | Es un importe. La pérdida de beneficios de Ciber no está entre sus coberturas. |
-| Suplementos de cualquier dato de un Ramo configurable | Se recalculan solos la suma y las coberturas. Lo demás lo decide una persona. |
+| Suplementos de cualquier dato de un Ramo | Se recalculan solos la suma y las coberturas. En los ramos que consultan una dirección, también la dirección. Lo demás lo decide una persona. |
 | Análisis real de dominios, tasas y límites de Ciber de verdad | Son ficticios: cinco dominios en `backend/aip/reference.py` y las cifras de `companias/compania-a/ramos/ciber/`. |
 | Llevar Ciber a una instalación que ya funcionaba | Sus reglas están en la base de datos, no en los ficheros. Se importa la carpeta desde Reglas y se aprueba, como cualquier cambio. |
 | Varias Compañías en una instalación | Cada una tiene la suya, con su base de datos ([ADR 014](adr/014-reglas-por-compania.md)). |
@@ -54,6 +53,6 @@
 | Reglas en modo Shadow, o en solo una parte de los Expedientes | Una Versión de reglas se aplica a todos los que empiezan desde que rige. Antes, la evaluación dice cuáles de los recientes cambiarían, sin contar los Suplementos. |
 | Trasladar las tarifas cambiadas en el Registro de producto | Quien las cambió las vuelve a poner en Reglas. El arranque avisa de que las había. |
 | Golden Dataset de la Redacción de reglas | No lo tiene, así que no se puede promocionar una versión nueva de ese agente. Con el modelo simulado solo reconoce unas pocas frases. |
-| Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Un Ramo configurable se examina con los casos de su definición. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
+| Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Cualquier otro Ramo se examina con los casos de su definición. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
 | Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life, Ciber y siniestros. Investigación y Clasificación tienen su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

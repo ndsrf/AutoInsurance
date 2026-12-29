@@ -25,9 +25,10 @@ from .workflows.underwriting import (
 
 log = logging.getLogger("aip.worker")
 
+# Los de Property y Life solo terminan los Expedientes que empezaron con ellos (ADR 016).
 WORKFLOWS = {
-    config.NS_PROPERTY: [PropertyUnderwritingWorkflow, EndorsementWorkflow],
-    config.NS_LIFE: [LifeUnderwritingWorkflow, EndorsementWorkflow],
+    config.NS_PROPERTY: [LineUnderwritingWorkflow, PropertyUnderwritingWorkflow, EndorsementWorkflow],
+    config.NS_LIFE: [LineUnderwritingWorkflow, LifeUnderwritingWorkflow, EndorsementWorkflow],
     config.NS_LINES: [LineUnderwritingWorkflow, EndorsementWorkflow],
     config.NS_CLAIMS: [ClaimsProcessingWorkflow],
     config.NS_FINANCE: [LowValuePayoutWorkflow, PremiumReconciliationWorkflow],

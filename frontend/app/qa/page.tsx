@@ -53,7 +53,7 @@ const AGENTS: Record<string, string> = {
   LIFE: "life-uw-agent",
   ENDORSEMENT: "endorsement-agent",
 };
-/** Uno para todos los Ramos configurables. */
+/** El de los demás Ramos. */
 const LINE_AGENT = "line-uw-agent";
 const CATEGORY: Record<string, string> = {
   EXTRACCION: "Extracción",
@@ -92,7 +92,7 @@ export default function Inspection() {
             className="rounded-md border border-line bg-surface px-2 py-1.5 text-ink"
           >
             <option value="">Todos</option>
-            {[...Object.keys(AGENTS), ...lines.map((l) => l.kind)].map((x) => (
+            {[...new Set([...Object.keys(AGENTS), ...lines.map((l) => l.kind)])].map((x) => (
               <option key={x} value={x}>
                 {KIND[x]}
               </option>

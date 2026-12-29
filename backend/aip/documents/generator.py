@@ -13,7 +13,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.platypus import HRFlowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
-from ..lines import form_title, is_line
+from ..lines import form_title
 from ..money import euros
 from .formats import MAIL_TITLE
 
@@ -256,7 +256,7 @@ GENERATORS: dict[str, Callable[[dict[str, Any]], bytes]] = {
 
 
 def line_application(kind: str) -> Callable[[dict[str, Any]], bytes]:
-    """El formulario de un Ramo configurable sale de su definición: no hay que diseñar ninguno."""
+    """El formulario de un Ramo sale de su definición: no hay que diseñar ninguno."""
 
     def draw(d: dict[str, Any]) -> bytes:
         return _pdf(
@@ -283,7 +283,7 @@ def line_application(kind: str) -> Callable[[dict[str, Any]], bytes]:
 
 
 def generator_of(kind: str) -> Callable[[dict[str, Any]], bytes]:
-    return line_application(kind) if is_line(kind) else GENERATORS[kind]
+    return GENERATORS.get(kind) or line_application(kind)
 
 
 # --- Lo que acompaña a una solicitud ---------------------------------------------

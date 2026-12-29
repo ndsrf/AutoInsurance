@@ -19,10 +19,8 @@ from ...evals import reading
 from ...evals.classification import run_classification
 from ...evals.research import run_research
 from ...evals.runner import cases_for, run_evals
-from ...lines import FIXED
 from ...llm.client import ProviderError
 from ...rulebook import Package
-from ...rules.authority import AREAS
 from ...security.access import STAFF
 from ...security.codec import EncryptionCodec
 from ...security.crypto import KeyDestroyed, KmsKeys
@@ -75,8 +73,10 @@ async def set_switch(
     if Role.GOVERNANCE not in ident.roles and not can_stop:
         raise HTTPException(403, "Tu rol no permite cambiar este Kill Switch")
     if Role.GOVERNANCE not in ident.roles:
-        # Los Suplementos y los Ramos configurables no son de un solo ramo: basta con tener autorización en alguno.
-        area = next((k for k in AREAS if registry.agent_for(k) == agent_id), None)
+        # Los Suplementos y el agente de los demás Ramos no son de un solo ramo: basta con tener autorización en uno.
+        area = next(
+            (k for k, a in registry.AGENT_BY_KIND.items() if a == agent_id and k != "ENDORSEMENT"), None
+        )
         await require_authority(s, ident, area)
     row.engaged, row.changed_by, row.changed_at = body.engaged, ident.sub, datetime.now(UTC)
     await _audit(s, ident, "KILL_SWITCH", {"agent": agent_id, "engaged": body.engaged})
@@ -98,7 +98,9 @@ def step_of(agent_id: str) -> str | None:
 async def _shadow_stats(s: AsyncSession, agent_id: str, version: str) -> dict[str, int]:
     """En cuántos Expedientes recientes la versión en Shadow habría decidido otra cosa."""
     kinds = [kind for kind, agent in registry.AGENT_BY_KIND.items() if agent == agent_id]
-    mine = Case.kind.not_in(FIXED) if agent_id == registry.LINE_AGENT else Case.kind.in_(kinds)
+    mine = (
+        Case.kind.not_in(registry.AGENT_BY_KIND) if agent_id == registry.LINE_AGENT else Case.kind.in_(kinds)
+    )
     rows = await s.scalars(select(Case.data).where(mine).order_by(Case.created_at.desc()).limit(500))
     seen = [d["shadow"] for d in rows if d and (d.get("shadow") or {}).get("version") == version]
     return {"compared": len(seen), "differ": sum(not x["agrees"] for x in seen)}

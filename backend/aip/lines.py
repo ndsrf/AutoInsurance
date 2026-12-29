@@ -1,13 +1,15 @@
-"""Cómo se nombran los Ramos configurables (ADR 015).
+"""Cómo se nombran los Ramos (ADR 015 y 016).
 
-Un Ramo `ciber` abre Expedientes de tipo `CIBER`. Lo que no es un tipo fijo del producto es un Ramo que ha
-definido la Compañía; si existe o no lo dice su paquete de reglas.
+Un Ramo `ciber` abre Expedientes de tipo `CIBER`. Lo que no es un trámite fijo del producto es un Ramo, también
+Property y Life; si la Compañía lo tiene o no lo dice su paquete de reglas.
 """
 
-FIXED = ("PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PAYOUT", "PREMIUM")
+FIXED = ("ENDORSEMENT", "CLAIM", "PAYOUT", "PREMIUM")
 # Nombres que ya significan otra cosa para la Clasificación o para los permisos.
 RESERVED = {*FIXED, "MEDICAL", "REPORT", "INVOICE", "NODATA", "OTHER", "UNKNOWN", "APPLICATION", "RAMOS"}
-CLAIMS = "siniestros_"  # prefijo de la sección de siniestros de un Ramo
+CLAIMS = "siniestros_"  # prefijo de la sección de un Ramo con reglas de siniestros propias
+# Seguros de personas: en ellos un rechazo es siempre una propuesta, lo escriba como lo escriba la Compañía.
+ON_PEOPLE = {"life"}
 KIND = r"^[A-Z][A-Z0-9]{2,19}$"
 
 

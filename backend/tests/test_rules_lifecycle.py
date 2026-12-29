@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from conftest import CARLOS, COMPANY_A, COMPANY_B, MARTA
+from conftest import CARLOS, COMPANY_A, COMPANY_B, MARTA, part
 from sqlalchemy import select
 from test_model_support import Database, with_rules
 
@@ -36,7 +36,7 @@ def content(**sections) -> dict:
     """El paquete A con otras condiciones: `property={"franquicia": 200}`."""
     raw = COMPANY_A.model_dump(mode="json")
     for name, terms in sections.items():
-        raw[name]["condiciones"] |= terms
+        part(raw, name)["condiciones"] |= terms
     return raw
 
 
@@ -133,7 +133,7 @@ async def test_invalid_rules_are_explained_and_not_saved(api):
 
 async def test_a_draft_can_be_tried_before_saving_it(api):
     raw = content()
-    raw["property"]["prima"]["prima_minima"] = 5000
+    part(raw, "property")["prima"]["prima_minima"] = 5000
     found = await api.call(CARLOS, "POST", "/try", json={"content": raw})
     failed = [c["id"] for c in found["own"] if not c["ok"]]
     assert "oficina-normal" in failed and await api.statuses() == {"v1": "active"}
@@ -281,11 +281,11 @@ async def test_the_company_can_take_its_rules_and_bring_them_back(api):
     with zipfile.ZipFile(io.BytesIO(r.content)) as z:
         texts = {n.removeprefix("compania-a-v1/"): z.read(n).decode() for n in z.namelist()}
     assert parse(texts) == COMPANY_A
-    texts["property/condiciones.yaml"] = texts["property/condiciones.yaml"].replace("150", "175")
+    texts["ramos/property/condiciones.yaml"] = texts["ramos/property/condiciones.yaml"].replace("150", "175")
     loose = [("file", (f"mis-reglas/{n}", t.encode())) for n, t in texts.items()]
     found = await api.call(CARLOS, "POST", "/import", 201, files=loose)
     assert found["changed"] == ["property"] and found["origin"]["type"] == "ficheros"
-    assert found["content"]["property"]["condiciones"]["franquicia"] == 175
+    assert part(found["content"], "property")["condiciones"]["franquicia"] == 175
 
 
 async def test_the_files_of_another_company_are_not_mixed_up(api):
@@ -315,7 +315,7 @@ async def report(draft: dict, saved=(), recent=()) -> dict:
 
 async def test_the_evaluation_shows_the_price_change():
     raw = content()
-    rates = raw["property"]["prima"]["pasos"][0]["valores"]
+    rates = part(raw, "property")["prima"]["pasos"][0]["valores"]
     next(r for r in rates if r["es"] == "oficina")["vale"] = 0.99
     found = await report(raw)
     office = next(d for d in found["documents"] if d["id"] == "G01")
@@ -326,8 +326,8 @@ async def test_the_evaluation_shows_the_price_change():
 
 async def test_the_evaluation_blocks_rules_that_approve_too_much():
     raw = content(property={"automatico_hasta": 9_000_000})
-    raw["property"]["criterios"] = []
-    raw["property"]["pruebas"]["casos"] = raw["property"]["pruebas"]["casos"][:1]
+    part(raw, "property")["criterios"] = []
+    part(raw, "property")["pruebas"]["casos"] = part(raw, "property")["pruebas"]["casos"][:1]
     found = await report(raw)
     assert not found["passed"] and found["unsafe_approvals"]
 
@@ -386,7 +386,7 @@ async def test_the_chosen_proposals_become_a_draft_like_any_other(api):
     chosen = {"file": "manual.md", "base": found["base"], "proposals": found["proposals"][:3]}
     draft = await api.call(CARLOS, "POST", "/proposals/draft", 201, json=chosen)
     assert (draft["status"], draft["origin"]["type"], draft["changed"]) == ("draft", "manual", ["property"])
-    now = draft["content"]["property"]
+    now = part(draft["content"], "property")
     assert now["condiciones"]["franquicia"] == 180
     assert {"es": "hotel", "vale": 1.75} in now["prima"]["pasos"][0]["valores"]
     assert now["criterios"][-1]["si"][0]["valor"] == ["casinos", "discotecas"]

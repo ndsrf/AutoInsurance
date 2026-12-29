@@ -44,6 +44,8 @@ class FieldSpec:
 
 F = FieldSpec
 SPECS: dict[str, list[FieldSpec]] = {
+    # Property y Life: las casillas de su formulario estándar, y los campos de los Expedientes que empezaron antes
+    # de que hubiera reglas por Compañía. Lo que se pide hoy está en `ramos/` de cada Compañía.
     "PROPERTY": [
         F("tomador", "Tomador", "text"),
         F("nif", "NIF/CIF", "nif"),
@@ -103,17 +105,24 @@ SPECS: dict[str, list[FieldSpec]] = {
     ],
 }  # fmt: skip
 
-# Lo que lleva la solicitud de cualquier Ramo configurable. Lo demás son campos de la Compañía.
-LINE_SPECS = [
-    F("tomador", "Tomador", "text"),
-    F("nif", "NIF/CIF", "nif"),
-    F("suma_asegurada", "Suma asegurada", "money"),
-    F("efecto", "Fecha de efecto", "date", False),
-]
+
+def line_specs(total: str = "suma_asegurada", label: str = "Suma asegurada") -> list[FieldSpec]:
+    """Lo que lleva la solicitud de cualquier Ramo. Lo demás son los campos de su definición."""
+    return [
+        F("tomador", "Tomador", "text"),
+        F("nif", "NIF/CIF", "nif"),
+        F(total, label, "money"),
+        F("efecto", "Fecha de efecto", "date", False),
+    ]
+
+
+LINE_SPECS = line_specs()
 
 
 def specs_of(kind: str) -> list[FieldSpec]:
-    """Los campos que el producto conoce de un trámite. Vacío si no se lee ningún documento."""
+    """Los campos que el producto conoce de un trámite. Vacío si no se lee ningún documento.
+
+    Los de un Ramo los dice su definición: ver `rules/form.py`."""
     return SPECS.get(kind) or (LINE_SPECS if is_line(kind) else [])
 
 

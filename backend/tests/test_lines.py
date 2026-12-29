@@ -1,4 +1,4 @@
-"""Ramos configurables: un producto entero escrito con datos (ADR 015).
+"""Ramos: un producto entero escrito con datos (ADR 015).
 
 «Mascotas» solo existe aquí. Todo lo que hace pasa por el mismo código que Ciber: si un ramo nuevo necesitara
 programar algo, estas pruebas lo dirían.
@@ -8,7 +8,7 @@ import copy
 from unittest import mock
 
 import pytest
-from conftest import COMPANY_A, COMPANY_B, MARTA, case_input, policy
+from conftest import COMPANY_A, COMPANY_B, MARTA, case_input, part, policy
 from sqlalchemy import select
 from test_company_rules import until
 from test_model_support import Database, with_rules
@@ -90,7 +90,7 @@ casos:
 
 
 def with_pets(**files: str) -> Package:
-    """La Compañía B, que no tiene ningún Ramo configurable, con «Mascotas»."""
+    """La Compañía B, que solo tiene Property y Life, con «Mascotas»."""
     return parse(dump(COMPANY_B) | {f"ramos/mascotas/{n}": t for n, t in (PETS | files).items()})
 
 
@@ -121,20 +121,12 @@ def last(h, key):
 # --- La definición -------------------------------------------------------------------------------
 def test_a_line_is_written_in_files():
     assert parse(dump(PET_COMPANY)) == PET_COMPANY
-    assert [x.id for x in PET_COMPANY.ramos] == ["mascotas"]
+    assert [x.id for x in PET_COMPANY.ramos] == ["life", "mascotas", "property"]
     assert PET_COMPANY.sections()["siniestros_mascotas"] == "Siniestros de Mascotas"
     for package in (COMPANY_A, PET_COMPANY):
         for section in package.sections():
             for case in package.section(section).pruebas.casos:
                 assert try_example(section, package, case)["ok"], case.id
-
-
-def test_a_company_without_lines_keeps_the_same_fingerprint():
-    assert "ramos" not in COMPANY_B.model_dump()
-    raw = COMPANY_A.model_dump(mode="json")
-    raw.pop("ramos")
-    plain = check(raw)
-    assert plain.property == COMPANY_A.property and plain.life == COMPANY_A.life
 
 
 @pytest.mark.parametrize(
@@ -148,7 +140,7 @@ def test_a_company_without_lines_keeps_the_same_fingerprint():
         ("prima.yaml", "base: suma_asegurada", "base: edad_animal", "importe que siempre conste"),
         ("criterios.yaml", "edad_animal > 12", "peso > 12", "peso"),
         ("ramo.yaml", "titulos: [seguro para mi mascota]", "consultas: {hacienda: nif}", "Consultas que existen"),
-        ("ramo.yaml", "titulos: [seguro para mi mascota]", "consultas: {dominio: vacunas}", "campo de texto"),
+        ("ramo.yaml", "titulos: [seguro para mi mascota]", "consultas: {dominio: vacunas}", "campo de tipo texto"),
         ("ramo.yaml", "nombre: Mascotas", "nombre: Life", "mismo nombre"),
         ("siniestros/criterios.yaml", "[]", "- {id: x, si: [importe > 1], entonces: rechazar, motivo: No se paga}",
          "rechazar"),
@@ -261,9 +253,7 @@ async def test_an_open_case_keeps_the_definition_it_started_with(harness):
     data = {k: v for k, v in scenario("ciber_auto").items() if k != "copias"}
     handle = await apply(harness, "CIBER", data)
     await status(handle, "WAITING_BROKER")
-    raw = COMPANY_A.model_dump(mode="json")
-    raw["ramos"] = []
-    harness.world.publish(check(raw))  # el ramo se retira con el Expediente a medias
+    harness.world.publish(without_ciber())  # el ramo se retira con el Expediente a medias
     await correct_and_approve(harness, handle, {"copias": "diarias"})
     assert (await result(handle)).status == "PENDING_SIGNATURE"
     assert harness.world.pas["policy"]["rules_version"] == "v1"
@@ -383,8 +373,13 @@ async def test_a_new_line_starts_without_limits_for_anyone():
     base = Database()
     with_rules(base, PET_COMPANY)
     async with base.session() as s:
-        assert list(await team._areas(s))[:3] == ["PROPERTY", "LIFE", "MASCOTAS"]
+        assert list(await team._areas(s))[:3] == ["LIFE", "MASCOTAS", "PROPERTY"]
     assert base.rows(select(AuthorityLimit).where(AuthorityLimit.area == "MASCOTAS")) == []
+
+
+def without_ciber() -> Package:
+    raw = COMPANY_A.model_dump(mode="json")
+    return check(raw | {"ramos": [x for x in raw["ramos"] if x["id"] != "ciber"]})
 
 
 def package_with(line: dict) -> dict:
@@ -393,7 +388,7 @@ def package_with(line: dict) -> dict:
 
 
 async def test_a_new_line_is_approved_by_two_areas_and_never_by_its_author(api):  # noqa: F811
-    pets = PET_COMPANY.model_dump(mode="json")["ramos"][0]
+    pets = part(PET_COMPANY.model_dump(mode="json"), "mascotas")
     draft = await api.call(CARLOS, "POST", "/drafts", 201, json={"content": package_with(pets)})
     assert draft["changed"] == draft["needs"] == ["mascotas", "siniestros_mascotas"]
     version = draft["version"]
@@ -435,18 +430,22 @@ async def test_the_screen_describes_each_line(api):  # noqa: F811
 async def test_the_screen_knows_how_to_describe_a_line_that_does_not_exist_yet(api):  # noqa: F811
     new = (await api.call(ALEX, "GET", ""))["new_line"]
     assert {f["name"] for f in new["facts"]} == {"suma_asegurada", "prima"}
-    assert {x["id"] for x in new["lookups"]} == {"dominio", "siniestralidad", "ubicacion"}
+    assert {x["id"] for x in new["lookups"]} == {
+        "dominio", "siniestralidad", "ubicacion", "catastro", "mortalidad",
+    }  # fmt: skip
     assert "rechazar" in new["actions"] and "rechazar" not in new["claim_actions"]
 
 
 async def test_a_line_no_longer_sold_keeps_its_name():
     base = Database()
     with_rules(base, COMPANY_A)
-    raw = COMPANY_A.model_dump(mode="json")
-    raw.pop("ramos")
-    with_rules(base, check(raw), "v2")
+    with_rules(base, without_ciber(), "v2")
     async with base.session() as s:
-        assert await cases.lines(s) == [{"kind": "CIBER", "label": "Ciber", "active": False}]
+        assert await cases.lines(s) == [
+            {"kind": "CIBER", "label": "Ciber", "active": False},
+            {"kind": "LIFE", "label": "Life", "active": True},
+            {"kind": "PROPERTY", "label": "Property", "active": True},
+        ]
 
 
 async def test_an_installation_is_not_examined_on_lines_it_does_not_have():

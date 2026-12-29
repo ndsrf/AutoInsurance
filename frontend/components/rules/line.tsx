@@ -3,9 +3,26 @@
 import { useState } from "react";
 import { Button, Panel } from "../ui";
 import { INPUT, Labelled, ListInput } from "./inputs";
-import { SECTION_KEYS, emptyLine, slug, unique, type Catalogue, type RuleLine } from "./model";
+import {
+  REJECTION,
+  SECTION_KEYS,
+  TYPE_LABEL,
+  asked,
+  emptyClaims,
+  emptyLine,
+  onPeople,
+  renameFact,
+  slug,
+  unique,
+  type Catalogue,
+  type FieldType,
+  type RuleLine,
+  type SumName,
+} from "./model";
 
-/** La ficha de un Ramo configurable: cómo se llama, cómo se reconoce y qué se consulta fuera. */
+const SUM: Record<SumName, string> = { suma_asegurada: "Suma asegurada", capital: "Capital asegurado" };
+
+/** La ficha de un Ramo: cómo se llama, cómo se reconoce, qué limita sus decisiones y qué se consulta fuera. */
 export function LineEditor({
   line,
   lookups,
@@ -17,11 +34,23 @@ export function LineEditor({
   update: (change: (l: RuleLine) => void) => void;
   onRemove: () => void;
 }) {
-  // Se pregunta con el NIF o con un texto que siempre conste.
-  const known = [
-    { id: "nif", etiqueta: "NIF del tomador" },
-    ...line.campos.filter((f) => f.id && f.tipo === "texto" && f.si_falta === "pedir" && !f.solo_si.length),
+  // Se pregunta con el NIF o con un campo que siempre conste.
+  const askable = (type: FieldType) => [
+    ...(type === "texto" ? [{ id: "nif", etiqueta: "NIF del tomador" }] : []),
+    ...line.campos.filter((f) => f.tipo === type && asked(f)),
   ];
+  const texts = askable("texto").filter((f) => f.id !== "nif");
+  const people = onPeople(line);
+
+  const ask = (id: string, types: FieldType[], k: number, value: string) =>
+    update((x) => {
+      const now = [x.consultas.find((u) => u.consulta === id)?.con ?? []].flat();
+      const con = types.map((_, j) => (j === k ? value : (now[j] ?? "")));
+      const next = { consulta: id, con: types.length > 1 ? con : con[0] };
+      x.consultas = lookups.flatMap((l) => (l.id !== id ? x.consultas.filter((u) => u.consulta === l.id) : con.some(Boolean) ? [next] : []));
+      if (onPeople(x)) x.rechazo = "propuesta";
+    });
+
   return (
     <Panel title="Ficha del ramo" aside={<Button onClick={onRemove}>Quitar el ramo</Button>}>
       <div className="grid items-start gap-3 p-4 sm:grid-cols-2">
@@ -37,33 +66,109 @@ export function LineEditor({
         <Labelled label="Palabras con las que se reconoce" hint="Separadas por comas. Hacen falta dos a la vez.">
           <ListInput value={line.palabras} onChange={(v) => update((l) => void (l.palabras = v))} />
         </Labelled>
+        <Labelled label="Importe asegurado" hint="Limita quién decide y cuántas firmas hacen falta.">
+          <select
+            value={line.suma.campo}
+            onChange={(e) =>
+              update((l) => {
+                const campo = e.target.value as SumName;
+                renameFact(l, l.suma.campo, campo);
+                l.suma = { campo, etiqueta: SUM[campo] };
+              })
+            }
+            className={INPUT}
+          >
+            {Object.entries(SUM).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </Labelled>
+        <Labelled label="Etiqueta del importe asegurado" hint="Como viene en las solicitudes.">
+          <input required minLength={3} maxLength={48} value={line.suma.etiqueta} onChange={(e) => update((l) => void (l.suma.etiqueta = e.target.value))} className={INPUT} />
+        </Labelled>
+        <Labelled label="Qué pasa con un rechazo" hint={people ? "En un seguro de personas lo firma siempre una persona." : undefined}>
+          <select disabled={people} value={people ? "propuesta" : line.rechazo} onChange={(e) => update((l) => void (l.rechazo = e.target.value as RuleLine["rechazo"]))} className={INPUT}>
+            {Object.entries(REJECTION).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </Labelled>
+        <Labelled label="Reglas de sus siniestros">
+          <select
+            value={line.siniestros ? "propias" : "comunes"}
+            onChange={(e) => update((l) => void (l.siniestros = e.target.value === "propias" ? emptyClaims() : null))}
+            className={INPUT}
+          >
+            <option value="comunes">Las comunes de la compañía</option>
+            <option value="propias">Propias de este ramo</option>
+          </select>
+        </Labelled>
       </div>
       <fieldset className="space-y-3 border-t border-line p-4">
         <legend className="float-left mb-2 w-full text-sm font-semibold">Qué se consulta fuera</legend>
-        {lookups.map((l) => (
-          <Labelled key={l.id} label={l.label} hint={l.description} className="clear-both">
+        {lookups.map((l) => {
+          const now = [line.consultas.find((u) => u.consulta === l.id)?.con ?? []].flat();
+          return (
+            <div key={l.id} className="clear-both grid gap-3 sm:auto-cols-fr sm:grid-flow-col">
+              {l.types.map((type, k) => (
+                <Labelled key={k} label={l.types.length > 1 ? `${l.label}: ${TYPE_LABEL[type].toLowerCase()}` : l.label} hint={k ? undefined : l.description}>
+                  <select value={now[k] ?? ""} required={now.length > 0 && l.types.length > 1} onChange={(e) => ask(l.id, l.types, k, e.target.value)} className={INPUT}>
+                    <option value="">No se consulta</option>
+                    {askable(type).map((f) => (
+                      <option key={f.id} value={f.id}>
+                        Con {f.etiqueta}
+                      </option>
+                    ))}
+                  </select>
+                </Labelled>
+              ))}
+            </div>
+          );
+        })}
+      </fieldset>
+      <fieldset className="border-t border-line p-4">
+        <legend className="float-left mb-2 w-full text-sm font-semibold">Investigación de la actividad</legend>
+        <div className="clear-both grid items-start gap-3 sm:grid-cols-2">
+          <Labelled label="Actividad que se investiga" hint="Si la tarifa no la reconoce, un agente la busca y lo que encuentra lo valora el código.">
             <select
-              value={line.consultas.find((u) => u.consulta === l.id)?.con ?? ""}
+              value={line.investigacion?.actividad ?? ""}
               onChange={(e) =>
-                update((x) => {
-                  const con = e.target.value;
-                  x.consultas = lookups.flatMap(({ id }) => {
-                    const now = id === l.id ? con : x.consultas.find((u) => u.consulta === id)?.con;
-                    return now ? [{ consulta: id, con: now }] : [];
-                  });
+                update((l) => {
+                  const actividad = e.target.value;
+                  l.investigacion = actividad ? { actividad, direccion: l.investigacion?.direccion ?? null } : null;
                 })
               }
               className={INPUT}
             >
-              <option value="">No se consulta</option>
-              {known.map((f) => (
+              <option value="">No se investiga</option>
+              {texts.map((f) => (
                 <option key={f.id} value={f.id}>
-                  Con {f.etiqueta}
+                  {f.etiqueta}
                 </option>
               ))}
             </select>
           </Labelled>
-        ))}
+          {line.investigacion && (
+            <Labelled label="Dirección para consultar la última inspección">
+              <select
+                value={line.investigacion.direccion ?? ""}
+                onChange={(e) => update((l) => void (l.investigacion!.direccion = e.target.value || null))}
+                className={INPUT}
+              >
+                <option value="">No se consulta</option>
+                {texts.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.etiqueta}
+                  </option>
+                ))}
+              </select>
+            </Labelled>
+          )}
+        </div>
       </fieldset>
     </Panel>
   );

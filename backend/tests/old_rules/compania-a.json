@@ -1,0 +1,1728 @@
+{
+ "content": {
+  "formato": 1,
+  "compania": "compania-a",
+  "nombre": "Compañía A",
+  "property": {
+   "criterios": [
+    {
+     "id": "actividad-excluida",
+     "si": [
+      {
+       "dato": "actividad",
+       "op": "contiene",
+       "valor": [
+        "pirotecnia",
+        "explosivos",
+        "almacenamiento de residuos peligrosos"
+       ]
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "rechazar",
+     "motivo": "Actividad excluida del apetito: {coincide}"
+    },
+    {
+     "id": "zona-sin-cobertura",
+     "si": [
+      {
+       "dato": "zona_cubierta",
+       "op": "=",
+       "valor": false
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "rechazar",
+     "motivo": "Zona sin cobertura"
+    },
+    {
+     "id": "prima-alta",
+     "si": [
+      {
+       "dato": "prima",
+       "op": ">",
+       "valor": 12000.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Prima por encima del límite automático ({limite})"
+    },
+    {
+     "id": "zona-de-riesgo",
+     "si": [],
+     "si_alguna": [
+      {
+       "dato": "zona_inundacion",
+       "op": "=",
+       "valor": "alto"
+      },
+      {
+       "dato": "zona_incendio",
+       "op": "=",
+       "valor": "alto"
+      }
+     ],
+     "entonces": "revisar",
+     "motivo": "Riesgo alto de inundación o incendio en la zona"
+    },
+    {
+     "id": "discrepancia-catastro",
+     "si": [
+      {
+       "dato": "diferencia_catastro",
+       "op": ">",
+       "valor": 2.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Discrepancia: el PDF indica {anio_construccion} y Catastro {anio_catastro}"
+    },
+    {
+     "id": "siniestralidad",
+     "si": [
+      {
+       "dato": "siniestros_previos",
+       "op": ">",
+       "valor": 2.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Siniestralidad previa elevada"
+    }
+   ],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "oficina-normal",
+      "titulo": "Oficina moderna con rociadores",
+      "datos": {
+       "actividad": "Oficinas",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 900000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": 633.42
+      }
+     },
+     {
+      "id": "actividad-excluida",
+      "titulo": "Taller de pirotecnia",
+      "datos": {
+       "actividad": "Taller de pirotecnia",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 900000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "rechazar",
+       "prima": 1689.12
+      }
+     },
+     {
+      "id": "zona-sin-cobertura",
+      "titulo": "Zona que no se asegura",
+      "datos": {
+       "actividad": "Oficinas",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 900000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": false,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "rechazar",
+       "prima": 633.42
+      }
+     },
+     {
+      "id": "justo-en-el-limite",
+      "titulo": "Suma justo en el límite automático",
+      "datos": {
+       "actividad": "Oficinas",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 3000000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": 2111.4
+      }
+     },
+     {
+      "id": "sobre-el-limite",
+      "titulo": "Un euro por encima del límite",
+      "datos": {
+       "actividad": "Oficinas",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 3000001.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": 2111.4
+      }
+     },
+     {
+      "id": "zona-inundable",
+      "titulo": "Hotel en zona inundable",
+      "datos": {
+       "actividad": "Hotel",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 1998.0,
+       "suma_asegurada": 900000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "alto",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 1998.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": 1713.6
+      }
+     },
+     {
+      "id": "catastro",
+      "titulo": "Tres años de diferencia con Catastro",
+      "datos": {
+       "actividad": "Oficinas",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 900000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2009.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": 633.42
+      }
+     },
+     {
+      "id": "actividad-desconocida",
+      "titulo": "Actividad que la tarifa no reconoce",
+      "datos": {
+       "actividad": "Circo",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 900000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": 1689.12
+      }
+     }
+    ],
+    "documentos": {}
+   },
+   "campos": [],
+   "condiciones": {
+    "automatico_hasta": 3000000.0,
+    "dos_firmas_por_encima_de": 10000000.0,
+    "coberturas": [
+     "Incendio",
+     "Agua",
+     "Robo",
+     "Cristales"
+    ],
+    "franquicia": 150.0
+   },
+   "prima": {
+    "base": "suma_asegurada",
+    "pasos": [
+     {
+      "nombre": "Actividad",
+      "fijo": null,
+      "tasa_por_mil": "actividad",
+      "factor": null,
+      "valores": [
+       {
+        "es": "logística",
+        "vale": 2.2
+       },
+       {
+        "es": "almacén",
+        "vale": 2.2
+       },
+       {
+        "es": "industrial",
+        "vale": 2.5
+       },
+       {
+        "es": "fabricación",
+        "vale": 2.6
+       },
+       {
+        "es": "hotel",
+        "vale": 1.6
+       },
+       {
+        "es": "comercio",
+        "vale": 1.3
+       },
+       {
+        "es": "oficina",
+        "vale": 0.9
+       },
+       {
+        "es": "comunidad",
+        "vale": 1.0
+       },
+       {
+        "es": "vivienda",
+        "vale": 1.0
+       }
+      ],
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": 2.4,
+      "decimales": null
+     },
+     {
+      "nombre": "Antigüedad del edificio",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "anio_construccion",
+      "valores": null,
+      "tramos": [
+       {
+        "menor_que": 1970.0,
+        "vale": 1.3
+       },
+       {
+        "menor_que": 1990.0,
+        "vale": 1.15
+       },
+       {
+        "menor_que": 2010.0,
+        "vale": 1.0
+       }
+      ],
+      "por_cada_uno": null,
+      "resto": 0.92,
+      "si_no_consta": null,
+      "decimales": null
+     },
+     {
+      "nombre": "Cubierta",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "cubierta",
+      "valores": [
+       {
+        "es": "sándwich",
+        "vale": 1.25
+       },
+       {
+        "es": "poliuretano",
+        "vale": 1.25
+       },
+       {
+        "es": "madera",
+        "vale": 1.4
+       }
+      ],
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": 1.0,
+      "si_no_consta": null,
+      "decimales": null
+     },
+     {
+      "nombre": "Protección contra incendios",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "proteccion",
+      "valores": [
+       {
+        "es": "rociadores",
+        "vale": 0.85
+       },
+       {
+        "es": "bie",
+        "vale": 0.95
+       },
+       {
+        "es": "ninguna",
+        "vale": 1.1
+       }
+      ],
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": null,
+      "decimales": null
+     },
+     {
+      "nombre": "Inundación",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "zona_inundacion",
+      "valores": [
+       {
+        "es": "bajo",
+        "vale": 1.0
+       },
+       {
+        "es": "medio",
+        "vale": 1.12
+       },
+       {
+        "es": "alto",
+        "vale": 1.4
+       }
+      ],
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": 1.4,
+      "decimales": null
+     },
+     {
+      "nombre": "Incendio en la zona",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "zona_incendio",
+      "valores": [
+       {
+        "es": "bajo",
+        "vale": 1.0
+       },
+       {
+        "es": "medio",
+        "vale": 1.1
+       },
+       {
+        "es": "alto",
+        "vale": 1.3
+       }
+      ],
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": 1.3,
+      "decimales": null
+     },
+     {
+      "nombre": "Siniestralidad previa",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "siniestros_previos",
+      "valores": null,
+      "tramos": null,
+      "por_cada_uno": 0.12,
+      "resto": null,
+      "si_no_consta": null,
+      "decimales": null
+     }
+    ],
+    "prima_minima": 120.0,
+    "recargo_por_cobertura": 0.06,
+    "perfil": {
+     "medio_desde": 1.05,
+     "alto_desde": 1.6
+    }
+   }
+  },
+  "life": {
+   "criterios": [
+    {
+     "id": "edad-maxima",
+     "si": [
+      {
+       "dato": "edad",
+       "op": ">",
+       "valor": 70.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "rechazar",
+     "motivo": "Edad por encima del máximo ({limite})"
+    },
+    {
+     "id": "profesion-excluida",
+     "si": [
+      {
+       "dato": "profesion",
+       "op": "contiene",
+       "valor": [
+        "especialista de riesgo",
+        "desactivación de explosivos"
+       ]
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "rechazar",
+     "motivo": "Profesión excluida: {coincide}"
+    },
+    {
+     "id": "antecedentes",
+     "si": [
+      {
+       "dato": "con_antecedentes",
+       "op": "=",
+       "valor": true
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Antecedentes médicos: requiere suscripción médica"
+    },
+    {
+     "id": "masa-corporal",
+     "si": [
+      {
+       "dato": "imc",
+       "op": ">=",
+       "valor": 30.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Índice de masa corporal de 30 o más"
+    }
+   ],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "persona-sana",
+      "titulo": "Persona sana de 36 años",
+      "datos": {
+       "edad": 36.0,
+       "profesion": "Administrativa",
+       "fumador": false,
+       "imc": 23.0,
+       "antecedentes": "Ninguno",
+       "capital": 150000.0,
+       "mortalidad": 0.859
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": 182.25
+      }
+     },
+     {
+      "id": "edad-71",
+      "titulo": "Un año por encima del máximo",
+      "datos": {
+       "edad": 71.0,
+       "profesion": "Administrativa",
+       "fumador": false,
+       "imc": 23.0,
+       "antecedentes": "Ninguno",
+       "capital": 150000.0,
+       "mortalidad": 15.0
+      },
+      "esperado": {
+       "decision": "rechazar",
+       "prima": 3037.5
+      }
+     },
+     {
+      "id": "asma",
+      "titulo": "Declara asma",
+      "datos": {
+       "edad": 36.0,
+       "profesion": "Administrativa",
+       "fumador": false,
+       "imc": 23.0,
+       "antecedentes": "Asma",
+       "capital": 150000.0,
+       "mortalidad": 0.859
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": 255.15
+      }
+     },
+     {
+      "id": "imc-30",
+      "titulo": "Índice de masa corporal de 30",
+      "datos": {
+       "edad": 36.0,
+       "profesion": "Administrativa",
+       "fumador": false,
+       "imc": 30.0,
+       "antecedentes": "Ninguno",
+       "capital": 150000.0,
+       "mortalidad": 0.859
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": 227.81
+      }
+     }
+    ],
+    "documentos": {}
+   },
+   "campos": [],
+   "condiciones": {
+    "automatico_hasta": 300000.0,
+    "dos_firmas_por_encima_de": 1000000.0,
+    "coberturas": [
+     "Fallecimiento"
+    ],
+    "franquicia": 0.0
+   },
+   "prima": {
+    "base": "capital",
+    "pasos": [
+     {
+      "nombre": "Mortalidad",
+      "fijo": null,
+      "tasa_por_mil": "mortalidad",
+      "factor": null,
+      "valores": null,
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": 5.0,
+      "decimales": 4
+     },
+     {
+      "nombre": "Gastos y margen",
+      "fijo": 1.35,
+      "tasa_por_mil": null,
+      "factor": null,
+      "valores": null,
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": null,
+      "decimales": null
+     },
+     {
+      "nombre": "Índice de masa corporal",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "imc",
+      "valores": null,
+      "tramos": [
+       {
+        "menor_que": 30.0,
+        "vale": 1.0
+       }
+      ],
+      "por_cada_uno": null,
+      "resto": 1.25,
+      "si_no_consta": null,
+      "decimales": null
+     },
+     {
+      "nombre": "Antecedentes médicos",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "con_antecedentes",
+      "valores": [
+       {
+        "es": "sí",
+        "vale": 1.4
+       },
+       {
+        "es": "no",
+        "vale": 1.0
+       }
+      ],
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": null,
+      "decimales": null
+     }
+    ],
+    "prima_minima": 60.0,
+    "recargo_por_cobertura": 0.06,
+    "perfil": {
+     "medio_desde": 1.05,
+     "alto_desde": 1.5
+    }
+   }
+  },
+  "suplementos": {
+   "criterios": [
+    {
+     "id": "aumento-grande",
+     "si": [
+      {
+       "dato": "aumento_suma",
+       "op": ">",
+       "valor": 0.25
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Aumento de suma asegurada superior al {limite}"
+    },
+    {
+     "id": "nueva-ubicacion",
+     "si": [
+      {
+       "dato": "zona_nueva",
+       "op": "en",
+       "valor": [
+        "alto",
+        "sin_cobertura",
+        "desconocido"
+       ]
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "La nueva ubicación requiere revisión"
+    }
+   ],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "aumento-25",
+      "titulo": "Aumento del 25 %, el máximo",
+      "datos": {
+       "ramo": "property",
+       "suma_nueva": 1250000.0,
+       "aumento_suma": 0.25
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": null
+      }
+     },
+     {
+      "id": "aumento-26",
+      "titulo": "Aumento del 26 %",
+      "datos": {
+       "ramo": "property",
+       "suma_nueva": 1260000.0,
+       "aumento_suma": 0.26
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     },
+     {
+      "id": "traslado-inundable",
+      "titulo": "Traslado a zona de riesgo alto",
+      "datos": {
+       "ramo": "property",
+       "zona_nueva": "alto"
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     }
+    ],
+    "documentos": {}
+   },
+   "condiciones": {
+    "automatico_hasta": 3000000.0
+   }
+  },
+  "siniestros": {
+   "criterios": [],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "agua-780",
+      "titulo": "Daños por agua de 780 EUR",
+      "datos": {
+       "tipo": "Daños por agua",
+       "cobertura": "Agua",
+       "importe": 930.0,
+       "importe_a_pagar": 780.0,
+       "semaforo_fraude": "verde",
+       "dias_desde_efecto": 120.0
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": null
+      }
+     },
+     {
+      "id": "agua-3001",
+      "titulo": "Un euro por encima del límite",
+      "datos": {
+       "tipo": "Daños por agua",
+       "cobertura": "Agua",
+       "importe": 3151.0,
+       "importe_a_pagar": 3001.0,
+       "semaforo_fraude": "verde",
+       "dias_desde_efecto": 120.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     }
+    ],
+    "documentos": {}
+   },
+   "condiciones": {
+    "automatico_hasta": 3000.0,
+    "cobertura_por_tipo": [
+     {
+      "tipo": "incendio",
+      "cobertura": "Incendio"
+     },
+     {
+      "tipo": "agua",
+      "cobertura": "Agua"
+     },
+     {
+      "tipo": "robo",
+      "cobertura": "Robo"
+     },
+     {
+      "tipo": "cristal",
+      "cobertura": "Cristales"
+     },
+     {
+      "tipo": "fallecimiento",
+      "cobertura": "Fallecimiento"
+     }
+    ]
+   }
+  },
+  "pagos": {
+   "criterios": [],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "pago-1000",
+      "titulo": "Pago justo en el umbral",
+      "datos": {
+       "importe": 1000.0,
+       "semaforo_fraude": "verde",
+       "aprobado_sin_persona": true
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": null
+      }
+     },
+     {
+      "id": "pago-1001",
+      "titulo": "Un euro por encima",
+      "datos": {
+       "importe": 1001.0,
+       "semaforo_fraude": "verde",
+       "aprobado_sin_persona": false
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     }
+    ],
+    "documentos": {}
+   },
+   "condiciones": {
+    "automatico_hasta": 1000.0,
+    "tope_diario": 50000.0
+   }
+  },
+  "primas": {
+   "criterios": [],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "un-euro-menos",
+      "titulo": "Cobro de un euro menos",
+      "datos": {
+       "importe_esperado": 3200.0,
+       "importe_recibido": 3199.0
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": null
+      }
+     },
+     {
+      "id": "faltan-150",
+      "titulo": "Faltan 150 EUR",
+      "datos": {
+       "importe_esperado": 3200.0,
+       "importe_recibido": 3050.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     }
+    ],
+    "documentos": {}
+   },
+   "condiciones": {
+    "tolerancia": 1.0
+   }
+  },
+  "ramos": [
+   {
+    "criterios": [
+     {
+      "id": "sector-excluido",
+      "si": [
+       {
+        "dato": "sector",
+        "op": "contiene",
+        "valor": [
+         "apuestas",
+         "casino",
+         "criptomonedas"
+        ]
+       }
+      ],
+      "si_alguna": [],
+      "entonces": "rechazar",
+      "motivo": "Sector excluido del apetito: {coincide}"
+     },
+     {
+      "id": "sin-copias",
+      "si": [
+       {
+        "dato": "copias",
+        "op": "=",
+        "valor": "ninguna"
+       }
+      ],
+      "si_alguna": [],
+      "entonces": "rechazar",
+      "motivo": "No se asegura a quien no hace copias de seguridad"
+     },
+     {
+      "id": "sin-doble-factor",
+      "si": [
+       {
+        "dato": "doble_factor",
+        "op": "=",
+        "valor": false
+       }
+      ],
+      "si_alguna": [],
+      "entonces": "revisar",
+      "motivo": "No exige doble factor de autenticación"
+     },
+     {
+      "id": "servicios-expuestos",
+      "si": [
+       {
+        "dato": "servicios_expuestos",
+        "op": ">",
+        "valor": 5.0
+       }
+      ],
+      "si_alguna": [],
+      "entonces": "revisar",
+      "motivo": "Demasiados servicios expuestos en internet: {servicios_expuestos}"
+     },
+     {
+      "id": "credenciales-filtradas",
+      "si": [
+       {
+        "dato": "filtraciones",
+        "op": ">",
+        "valor": 2.0
+       }
+      ],
+      "si_alguna": [],
+      "entonces": "revisar",
+      "motivo": "Credenciales filtradas conocidas: {filtraciones}"
+     },
+     {
+      "id": "sin-plan-de-respuesta",
+      "si": [
+       {
+        "dato": "plan_respuesta",
+        "op": "=",
+        "valor": false
+       }
+      ],
+      "si_alguna": [],
+      "entonces": "revisar",
+      "motivo": "Empresa grande sin plan de respuesta a incidentes"
+     },
+     {
+      "id": "prima-alta",
+      "si": [
+       {
+        "dato": "prima",
+        "op": ">",
+        "valor": 10000.0
+       }
+      ],
+      "si_alguna": [],
+      "entonces": "revisar",
+      "motivo": "Prima por encima del límite automático ({limite})"
+     }
+    ],
+    "pruebas": {
+     "casos": [
+      {
+       "id": "empresa-protegida",
+       "titulo": "Distribuidora con todo en orden",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 2000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0
+       },
+       "esperado": {
+        "decision": "aprobar",
+        "prima": 918.0
+       }
+      },
+      {
+       "id": "sector-excluido",
+       "titulo": "Casa de apuestas",
+       "datos": {
+        "sector": "Apuestas deportivas",
+        "facturacion": 2000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0
+       },
+       "esperado": {
+        "decision": "rechazar",
+        "prima": 2295.0
+       }
+      },
+      {
+       "id": "sin-copias",
+       "titulo": "Sin copias de seguridad",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 2000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "ninguna",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0
+       },
+       "esperado": {
+        "decision": "rechazar",
+        "prima": 1530.0
+       }
+      },
+      {
+       "id": "sin-doble-factor",
+       "titulo": "Sin doble factor",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 2000000.0,
+        "web": "empresa.example",
+        "doble_factor": false,
+        "copias": "diarias",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0
+       },
+       "esperado": {
+        "decision": "revisar",
+        "prima": 1512.0
+       }
+      },
+      {
+       "id": "servicios-expuestos",
+       "titulo": "Seis servicios expuestos",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 2000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 6.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0
+       },
+       "esperado": {
+        "decision": "revisar",
+        "prima": 918.0
+       }
+      },
+      {
+       "id": "servicios-justo",
+       "titulo": "Cinco servicios expuestos, justo en el límite",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 2000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 5.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0
+       },
+       "esperado": {
+        "decision": "aprobar",
+        "prima": 918.0
+       }
+      },
+      {
+       "id": "credenciales-filtradas",
+       "titulo": "Tres filtraciones de credenciales",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 2000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 3.0,
+        "siniestros_previos": 0.0
+       },
+       "esperado": {
+        "decision": "revisar",
+        "prima": 1138.32
+       }
+      },
+      {
+       "id": "grande-sin-plan",
+       "titulo": "Empresa grande sin plan de respuesta",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 6000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0,
+        "plan_respuesta": false
+       },
+       "esperado": {
+        "decision": "revisar",
+        "prima": 2754.0
+       }
+      },
+      {
+       "id": "grande-con-plan",
+       "titulo": "Empresa grande con plan de respuesta",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 6000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0,
+        "plan_respuesta": true
+       },
+       "esperado": {
+        "decision": "aprobar",
+        "prima": 2754.0
+       }
+      },
+      {
+       "id": "prima-alta",
+       "titulo": "Prima por encima del límite",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 30000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0,
+        "plan_respuesta": true
+       },
+       "esperado": {
+        "decision": "revisar",
+        "prima": 13770.0
+       }
+      },
+      {
+       "id": "justo-en-el-limite",
+       "titulo": "Suma justo en el límite automático",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 2000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 500000.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0
+       },
+       "esperado": {
+        "decision": "aprobar",
+        "prima": 918.0
+       }
+      },
+      {
+       "id": "sobre-el-limite",
+       "titulo": "Un euro por encima del límite",
+       "datos": {
+        "sector": "Distribución alimentaria",
+        "facturacion": 2000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 500001.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0
+       },
+       "esperado": {
+        "decision": "revisar",
+        "prima": 1147.5
+       }
+      },
+      {
+       "id": "sector-desconocido",
+       "titulo": "Sector que la tarifa no reconoce",
+       "datos": {
+        "sector": "Circo",
+        "facturacion": 2000000.0,
+        "web": "empresa.example",
+        "doble_factor": true,
+        "copias": "diarias",
+        "suma_asegurada": 300000.0,
+        "servicios_expuestos": 0.0,
+        "correo_protegido": true,
+        "filtraciones": 0.0,
+        "siniestros_previos": 0.0
+       },
+       "esperado": {
+        "decision": "revisar",
+        "prima": 2295.0
+       }
+      }
+     ],
+     "documentos": {}
+    },
+    "campos": [
+     {
+      "id": "sector",
+      "etiqueta": "Sector de actividad",
+      "tipo": "texto",
+      "valores": [],
+      "pregunta": "¿A qué se dedica la empresa?",
+      "solo_si": [],
+      "si_falta": "pedir"
+     },
+     {
+      "id": "facturacion",
+      "etiqueta": "Facturación anual",
+      "tipo": "dinero",
+      "valores": [],
+      "pregunta": "",
+      "solo_si": [],
+      "si_falta": "pedir"
+     },
+     {
+      "id": "web",
+      "etiqueta": "Dominio web",
+      "tipo": "texto",
+      "valores": [],
+      "pregunta": "¿Cuál es el dominio web principal de la empresa?",
+      "solo_si": [],
+      "si_falta": "pedir"
+     },
+     {
+      "id": "doble_factor",
+      "etiqueta": "Doble factor de autenticación",
+      "tipo": "si_no",
+      "valores": [],
+      "pregunta": "¿El acceso remoto y el correo exigen doble factor de autenticación?",
+      "solo_si": [],
+      "si_falta": "pedir"
+     },
+     {
+      "id": "copias",
+      "etiqueta": "Copias de seguridad",
+      "tipo": "opcion",
+      "valores": [
+       "diarias",
+       "semanales",
+       "ninguna"
+      ],
+      "pregunta": "¿Cada cuánto se hacen copias de seguridad fuera de la red?",
+      "solo_si": [],
+      "si_falta": "pedir"
+     },
+     {
+      "id": "plan_respuesta",
+      "etiqueta": "Plan de respuesta a incidentes",
+      "tipo": "si_no",
+      "valores": [],
+      "pregunta": "",
+      "solo_si": [
+       {
+        "dato": "facturacion",
+        "op": ">",
+        "valor": 5000000.0
+       }
+      ],
+      "si_falta": "revisar"
+     }
+    ],
+    "condiciones": {
+     "automatico_hasta": 500000.0,
+     "dos_firmas_por_encima_de": 2000000.0,
+     "coberturas": [
+      "Respuesta a incidentes",
+      "Recuperación de datos",
+      "Rescate",
+      "Responsabilidad frente a terceros"
+     ],
+     "franquicia": 500.0,
+     "sublimites": [
+      {
+       "cobertura": "Rescate",
+       "hasta": 50000.0
+      }
+     ]
+    },
+    "prima": {
+     "base": "facturacion",
+     "pasos": [
+      {
+       "nombre": "Sector",
+       "fijo": null,
+       "tasa_por_mil": "sector",
+       "factor": null,
+       "valores": [
+        {
+         "es": "comercio electrónico",
+         "vale": 1.1
+        },
+        {
+         "es": "clínica",
+         "vale": 1.3
+        },
+        {
+         "es": "sanidad",
+         "vale": 1.3
+        },
+        {
+         "es": "banca",
+         "vale": 1.5
+        },
+        {
+         "es": "asesoría",
+         "vale": 0.9
+        },
+        {
+         "es": "distribución",
+         "vale": 0.6
+        },
+        {
+         "es": "comercio",
+         "vale": 0.6
+        },
+        {
+         "es": "fabricación",
+         "vale": 0.7
+        },
+        {
+         "es": "oficina",
+         "vale": 0.5
+        }
+       ],
+       "tramos": null,
+       "por_cada_uno": null,
+       "resto": null,
+       "si_no_consta": 1.5,
+       "decimales": null
+      },
+      {
+       "nombre": "Suma asegurada",
+       "fijo": null,
+       "tasa_por_mil": null,
+       "factor": "suma_asegurada",
+       "valores": null,
+       "tramos": [
+        {
+         "menor_que": 250001.0,
+         "vale": 0.9
+        },
+        {
+         "menor_que": 500001.0,
+         "vale": 1.0
+        },
+        {
+         "menor_que": 1000001.0,
+         "vale": 1.25
+        }
+       ],
+       "por_cada_uno": null,
+       "resto": 1.6,
+       "si_no_consta": null,
+       "decimales": null
+      },
+      {
+       "nombre": "Doble factor",
+       "fijo": null,
+       "tasa_por_mil": null,
+       "factor": "doble_factor",
+       "valores": [
+        {
+         "es": "sí",
+         "vale": 0.85
+        },
+        {
+         "es": "no",
+         "vale": 1.4
+        }
+       ],
+       "tramos": null,
+       "por_cada_uno": null,
+       "resto": null,
+       "si_no_consta": null,
+       "decimales": null
+      },
+      {
+       "nombre": "Copias de seguridad",
+       "fijo": null,
+       "tasa_por_mil": null,
+       "factor": "copias",
+       "valores": [
+        {
+         "es": "diarias",
+         "vale": 0.9
+        },
+        {
+         "es": "semanales",
+         "vale": 1.1
+        },
+        {
+         "es": "ninguna",
+         "vale": 1.5
+        }
+       ],
+       "tramos": null,
+       "por_cada_uno": null,
+       "resto": null,
+       "si_no_consta": null,
+       "decimales": null
+      },
+      {
+       "nombre": "Filtraciones conocidas",
+       "fijo": null,
+       "tasa_por_mil": null,
+       "factor": "filtraciones",
+       "valores": null,
+       "tramos": null,
+       "por_cada_uno": 0.08,
+       "resto": null,
+       "si_no_consta": 1.3,
+       "decimales": null
+      },
+      {
+       "nombre": "Siniestralidad previa",
+       "fijo": null,
+       "tasa_por_mil": null,
+       "factor": "siniestros_previos",
+       "valores": null,
+       "tramos": null,
+       "por_cada_uno": 0.15,
+       "resto": null,
+       "si_no_consta": null,
+       "decimales": null
+      }
+     ],
+     "prima_minima": 350.0,
+     "recargo_por_cobertura": 0.08,
+     "perfil": {
+      "medio_desde": 0.95,
+      "alto_desde": 1.4
+     }
+    },
+    "id": "ciber",
+    "nombre": "Ciber",
+    "descripcion": "Seguro frente a ataques informáticos, pérdida de datos y extorsión digital",
+    "titulos": [
+     "cuestionario de ciberriesgo",
+     "seguro de ciberriesgos",
+     "petición de cobertura ciber"
+    ],
+    "palabras": [
+     "doble factor",
+     "copias de seguridad",
+     "dominio web",
+     "ciberseguridad"
+    ],
+    "consultas": [
+     {
+      "consulta": "dominio",
+      "con": "web"
+     },
+     {
+      "consulta": "siniestralidad",
+      "con": "nif"
+     }
+    ],
+    "siniestros": {
+     "criterios": [
+      {
+       "id": "rescate",
+       "si": [
+        {
+         "dato": "tipo",
+         "op": "contiene",
+         "valor": [
+          "extorsión",
+          "rescate"
+         ]
+        }
+       ],
+       "si_alguna": [],
+       "entonces": "revisar",
+       "motivo": "Un rescate lo decide siempre una persona"
+      },
+      {
+       "id": "poliza-reciente",
+       "si": [
+        {
+         "dato": "dias_desde_efecto",
+         "op": "<",
+         "valor": 30.0
+        }
+       ],
+       "si_alguna": [],
+       "entonces": "revisar",
+       "motivo": "Siniestro a los {dias_desde_efecto} días de contratar"
+      }
+     ],
+     "pruebas": {
+      "casos": [
+       {
+        "id": "fuga-1500",
+        "titulo": "Fuga de datos de 1.500 EUR",
+        "datos": {
+         "tipo": "Fuga de datos",
+         "cobertura": "Respuesta a incidentes",
+         "importe": 2000.0,
+         "importe_a_pagar": 1500.0,
+         "semaforo_fraude": "verde",
+         "dias_desde_efecto": 120.0
+        },
+        "esperado": {
+         "decision": "aprobar",
+         "prima": null
+        }
+       },
+       {
+        "id": "justo-en-el-limite",
+        "titulo": "Importe justo en el límite",
+        "datos": {
+         "tipo": "Fuga de datos",
+         "cobertura": "Respuesta a incidentes",
+         "importe": 3500.0,
+         "importe_a_pagar": 3000.0,
+         "semaforo_fraude": "verde",
+         "dias_desde_efecto": 120.0
+        },
+        "esperado": {
+         "decision": "aprobar",
+         "prima": null
+        }
+       },
+       {
+        "id": "sobre-el-limite",
+        "titulo": "Un euro por encima del límite",
+        "datos": {
+         "tipo": "Fuga de datos",
+         "cobertura": "Respuesta a incidentes",
+         "importe": 3501.0,
+         "importe_a_pagar": 3001.0,
+         "semaforo_fraude": "verde",
+         "dias_desde_efecto": 120.0
+        },
+        "esperado": {
+         "decision": "revisar",
+         "prima": null
+        }
+       },
+       {
+        "id": "rescate",
+        "titulo": "Extorsión con petición de rescate",
+        "datos": {
+         "tipo": "Extorsión informática",
+         "cobertura": "Rescate",
+         "importe": 2000.0,
+         "importe_a_pagar": 1500.0,
+         "semaforo_fraude": "verde",
+         "dias_desde_efecto": 120.0
+        },
+        "esperado": {
+         "decision": "revisar",
+         "prima": null
+        }
+       },
+       {
+        "id": "recien-contratada",
+        "titulo": "A los diez días de contratar",
+        "datos": {
+         "tipo": "Fuga de datos",
+         "cobertura": "Respuesta a incidentes",
+         "importe": 2000.0,
+         "importe_a_pagar": 1500.0,
+         "semaforo_fraude": "verde",
+         "dias_desde_efecto": 10.0
+        },
+        "esperado": {
+         "decision": "revisar",
+         "prima": null
+        }
+       }
+      ],
+      "documentos": {}
+     },
+     "condiciones": {
+      "automatico_hasta": 3000.0,
+      "tipos": [
+       {
+        "tipo": "extorsión",
+        "cobertura": "Rescate",
+        "documentos": [
+         "factura",
+         "informe"
+        ]
+       },
+       {
+        "tipo": "secuestro de datos",
+        "cobertura": "Recuperación de datos",
+        "documentos": [
+         "factura"
+        ]
+       },
+       {
+        "tipo": "pérdida de datos",
+        "cobertura": "Recuperación de datos",
+        "documentos": [
+         "factura"
+        ]
+       },
+       {
+        "tipo": "fuga de datos",
+        "cobertura": "Respuesta a incidentes",
+        "documentos": [
+         "factura"
+        ]
+       },
+       {
+        "tipo": "reclamación de un tercero",
+        "cobertura": "Responsabilidad frente a terceros",
+        "documentos": [
+         "informe"
+        ]
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "paquete.yaml": "formato: 1\ncompania: compania-a\nnombre: Compañía A\n",
+  "property/condiciones.yaml": "automatico_hasta: 3000000\ndos_firmas_por_encima_de: 10000000\ncoberturas:\n  - Incendio\n  - Agua\n  - Robo\n  - Cristales\nfranquicia: 150\n",
+  "property/criterios.yaml": "- id: actividad-excluida\n  si:\n    - actividad contiene [pirotecnia, explosivos, almacenamiento de residuos peligrosos]\n  entonces: rechazar\n  motivo: 'Actividad excluida del apetito: {coincide}'\n- id: zona-sin-cobertura\n  si:\n    - zona_cubierta = no\n  entonces: rechazar\n  motivo: Zona sin cobertura\n- id: prima-alta\n  si:\n    - prima > 12000\n  entonces: revisar\n  motivo: Prima por encima del límite automático ({limite})\n- id: zona-de-riesgo\n  si_alguna:\n    - zona_inundacion = alto\n    - zona_incendio = alto\n  entonces: revisar\n  motivo: Riesgo alto de inundación o incendio en la zona\n- id: discrepancia-catastro\n  si:\n    - diferencia_catastro > 2\n  entonces: revisar\n  motivo: 'Discrepancia: el PDF indica {anio_construccion} y Catastro {anio_catastro}'\n- id: siniestralidad\n  si:\n    - siniestros_previos > 2\n  entonces: revisar\n  motivo: Siniestralidad previa elevada\n",
+  "property/casos.yaml": "casos:\n  - id: oficina-normal\n    titulo: Oficina moderna con rociadores\n    datos:\n      actividad: Oficinas\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 900000\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n    esperado:\n      decision: aprobar\n      prima: 633.42\n  - id: actividad-excluida\n    titulo: Taller de pirotecnia\n    datos:\n      actividad: Taller de pirotecnia\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 900000\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n    esperado:\n      decision: rechazar\n      prima: 1689.12\n  - id: zona-sin-cobertura\n    titulo: Zona que no se asegura\n    datos:\n      actividad: Oficinas\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 900000\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: no\n      anio_catastro: 2012\n    esperado:\n      decision: rechazar\n      prima: 633.42\n  - id: justo-en-el-limite\n    titulo: Suma justo en el límite automático\n    datos:\n      actividad: Oficinas\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 3000000\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n    esperado:\n      decision: aprobar\n      prima: 2111.4\n  - id: sobre-el-limite\n    titulo: Un euro por encima del límite\n    datos:\n      actividad: Oficinas\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 3000001\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n    esperado:\n      decision: revisar\n      prima: 2111.4\n  - id: zona-inundable\n    titulo: Hotel en zona inundable\n    datos:\n      actividad: Hotel\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 1998\n      suma_asegurada: 900000\n      siniestros_previos: 0\n      zona_inundacion: alto\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 1998\n    esperado:\n      decision: revisar\n      prima: 1713.6\n  - id: catastro\n    titulo: Tres años de diferencia con Catastro\n    datos:\n      actividad: Oficinas\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 900000\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2009\n    esperado:\n      decision: revisar\n      prima: 633.42\n  - id: actividad-desconocida\n    titulo: Actividad que la tarifa no reconoce\n    datos:\n      actividad: Circo\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 900000\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n    esperado:\n      decision: revisar\n      prima: 1689.12\n",
+  "property/prima.yaml": "base: suma_asegurada\npasos:\n  - nombre: Actividad\n    tasa_por_mil: actividad\n    valores:\n      logística: 2.2\n      almacén: 2.2\n      industrial: 2.5\n      fabricación: 2.6\n      hotel: 1.6\n      comercio: 1.3\n      oficina: 0.9\n      comunidad: 1\n      vivienda: 1\n    si_no_consta: 2.4\n  - nombre: Antigüedad del edificio\n    factor: anio_construccion\n    tramos:\n      - menor_que: 1970\n        vale: 1.3\n      - menor_que: 1990\n        vale: 1.15\n      - menor_que: 2010\n        vale: 1\n    resto: 0.92\n  - nombre: Cubierta\n    factor: cubierta\n    valores:\n      sándwich: 1.25\n      poliuretano: 1.25\n      madera: 1.4\n    resto: 1\n  - nombre: Protección contra incendios\n    factor: proteccion\n    valores:\n      rociadores: 0.85\n      bie: 0.95\n      ninguna: 1.1\n  - nombre: Inundación\n    factor: zona_inundacion\n    valores:\n      bajo: 1\n      medio: 1.12\n      alto: 1.4\n    si_no_consta: 1.4\n  - nombre: Incendio en la zona\n    factor: zona_incendio\n    valores:\n      bajo: 1\n      medio: 1.1\n      alto: 1.3\n    si_no_consta: 1.3\n  - nombre: Siniestralidad previa\n    factor: siniestros_previos\n    por_cada_uno: 0.12\nprima_minima: 120\nrecargo_por_cobertura: 0.06\nperfil:\n  medio_desde: 1.05\n  alto_desde: 1.6\n",
+  "property/campos.yaml": "[]\n",
+  "life/condiciones.yaml": "automatico_hasta: 300000\ndos_firmas_por_encima_de: 1000000\ncoberturas:\n  - Fallecimiento\nfranquicia: 0\n",
+  "life/criterios.yaml": "- id: edad-maxima\n  si:\n    - edad > 70\n  entonces: rechazar\n  motivo: Edad por encima del máximo ({limite})\n- id: profesion-excluida\n  si:\n    - profesion contiene [especialista de riesgo, desactivación de explosivos]\n  entonces: rechazar\n  motivo: 'Profesión excluida: {coincide}'\n- id: antecedentes\n  si:\n    - con_antecedentes = sí\n  entonces: revisar\n  motivo: 'Antecedentes médicos: requiere suscripción médica'\n- id: masa-corporal\n  si:\n    - imc >= 30\n  entonces: revisar\n  motivo: Índice de masa corporal de 30 o más\n",
+  "life/casos.yaml": "casos:\n  - id: persona-sana\n    titulo: Persona sana de 36 años\n    datos:\n      edad: 36\n      profesion: Administrativa\n      fumador: no\n      imc: 23\n      antecedentes: Ninguno\n      capital: 150000\n      mortalidad: 0.859\n    esperado:\n      decision: aprobar\n      prima: 182.25\n  - id: edad-71\n    titulo: Un año por encima del máximo\n    datos:\n      edad: 71\n      profesion: Administrativa\n      fumador: no\n      imc: 23\n      antecedentes: Ninguno\n      capital: 150000\n      mortalidad: 15\n    esperado:\n      decision: rechazar\n      prima: 3037.5\n  - id: asma\n    titulo: Declara asma\n    datos:\n      edad: 36\n      profesion: Administrativa\n      fumador: no\n      imc: 23\n      antecedentes: Asma\n      capital: 150000\n      mortalidad: 0.859\n    esperado:\n      decision: revisar\n      prima: 255.15\n  - id: imc-30\n    titulo: Índice de masa corporal de 30\n    datos:\n      edad: 36\n      profesion: Administrativa\n      fumador: no\n      imc: 30\n      antecedentes: Ninguno\n      capital: 150000\n      mortalidad: 0.859\n    esperado:\n      decision: revisar\n      prima: 227.81\n",
+  "life/prima.yaml": "base: capital\npasos:\n  - nombre: Mortalidad\n    tasa_por_mil: mortalidad\n    si_no_consta: 5\n    decimales: 4\n  - nombre: Gastos y margen\n    fijo: 1.35\n  - nombre: Índice de masa corporal\n    factor: imc\n    tramos:\n      - menor_que: 30\n        vale: 1\n    resto: 1.25\n  - nombre: Antecedentes médicos\n    factor: con_antecedentes\n    valores:\n      'sí': 1.4\n      'no': 1\nprima_minima: 60\nrecargo_por_cobertura: 0.06\nperfil:\n  medio_desde: 1.05\n  alto_desde: 1.5\n",
+  "life/campos.yaml": "[]\n",
+  "suplementos/condiciones.yaml": "automatico_hasta: 3000000\n",
+  "suplementos/criterios.yaml": "- id: aumento-grande\n  si:\n    - aumento_suma > 0.25\n  entonces: revisar\n  motivo: Aumento de suma asegurada superior al {limite}\n- id: nueva-ubicacion\n  si:\n    - zona_nueva en [alto, sin_cobertura, desconocido]\n  entonces: revisar\n  motivo: La nueva ubicación requiere revisión\n",
+  "suplementos/casos.yaml": "casos:\n  - id: aumento-25\n    titulo: Aumento del 25 %, el máximo\n    datos:\n      ramo: property\n      suma_nueva: 1250000\n      aumento_suma: 0.25\n    esperado:\n      decision: aprobar\n  - id: aumento-26\n    titulo: Aumento del 26 %\n    datos:\n      ramo: property\n      suma_nueva: 1260000\n      aumento_suma: 0.26\n    esperado:\n      decision: revisar\n  - id: traslado-inundable\n    titulo: Traslado a zona de riesgo alto\n    datos:\n      ramo: property\n      zona_nueva: alto\n    esperado:\n      decision: revisar\n",
+  "siniestros/condiciones.yaml": "automatico_hasta: 3000\ncobertura_por_tipo:\n  incendio: Incendio\n  agua: Agua\n  robo: Robo\n  cristal: Cristales\n  fallecimiento: Fallecimiento\n",
+  "siniestros/criterios.yaml": "[]\n",
+  "siniestros/casos.yaml": "casos:\n  - id: agua-780\n    titulo: Daños por agua de 780 EUR\n    datos:\n      tipo: Daños por agua\n      cobertura: Agua\n      importe: 930\n      importe_a_pagar: 780\n      semaforo_fraude: verde\n      dias_desde_efecto: 120\n    esperado:\n      decision: aprobar\n  - id: agua-3001\n    titulo: Un euro por encima del límite\n    datos:\n      tipo: Daños por agua\n      cobertura: Agua\n      importe: 3151\n      importe_a_pagar: 3001\n      semaforo_fraude: verde\n      dias_desde_efecto: 120\n    esperado:\n      decision: revisar\n",
+  "pagos/condiciones.yaml": "automatico_hasta: 1000\ntope_diario: 50000\n",
+  "pagos/criterios.yaml": "[]\n",
+  "pagos/casos.yaml": "casos:\n  - id: pago-1000\n    titulo: Pago justo en el umbral\n    datos:\n      importe: 1000\n      semaforo_fraude: verde\n      aprobado_sin_persona: sí\n    esperado:\n      decision: aprobar\n  - id: pago-1001\n    titulo: Un euro por encima\n    datos:\n      importe: 1001\n      semaforo_fraude: verde\n      aprobado_sin_persona: no\n    esperado:\n      decision: revisar\n",
+  "primas/condiciones.yaml": "tolerancia: 1\n",
+  "primas/criterios.yaml": "[]\n",
+  "primas/casos.yaml": "casos:\n  - id: un-euro-menos\n    titulo: Cobro de un euro menos\n    datos:\n      importe_esperado: 3200\n      importe_recibido: 3199\n    esperado:\n      decision: aprobar\n  - id: faltan-150\n    titulo: Faltan 150 EUR\n    datos:\n      importe_esperado: 3200\n      importe_recibido: 3050\n    esperado:\n      decision: revisar\n",
+  "ramos/ciber/ramo.yaml": "nombre: Ciber\ndescripcion: Seguro frente a ataques informáticos, pérdida de datos y extorsión digital\ntitulos:\n  - cuestionario de ciberriesgo\n  - seguro de ciberriesgos\n  - petición de cobertura ciber\npalabras:\n  - doble factor\n  - copias de seguridad\n  - dominio web\n  - ciberseguridad\nconsultas:\n  dominio: web\n  siniestralidad: nif\n",
+  "ramos/ciber/condiciones.yaml": "automatico_hasta: 500000\ndos_firmas_por_encima_de: 2000000\ncoberturas:\n  - Respuesta a incidentes\n  - Recuperación de datos\n  - Rescate\n  - Responsabilidad frente a terceros\nfranquicia: 500\nsublimites:\n  Rescate: 50000\n",
+  "ramos/ciber/criterios.yaml": "- id: sector-excluido\n  si:\n    - sector contiene [apuestas, casino, criptomonedas]\n  entonces: rechazar\n  motivo: 'Sector excluido del apetito: {coincide}'\n- id: sin-copias\n  si:\n    - copias = ninguna\n  entonces: rechazar\n  motivo: No se asegura a quien no hace copias de seguridad\n- id: sin-doble-factor\n  si:\n    - doble_factor = no\n  entonces: revisar\n  motivo: No exige doble factor de autenticación\n- id: servicios-expuestos\n  si:\n    - servicios_expuestos > 5\n  entonces: revisar\n  motivo: 'Demasiados servicios expuestos en internet: {servicios_expuestos}'\n- id: credenciales-filtradas\n  si:\n    - filtraciones > 2\n  entonces: revisar\n  motivo: 'Credenciales filtradas conocidas: {filtraciones}'\n- id: sin-plan-de-respuesta\n  si:\n    - plan_respuesta = no\n  entonces: revisar\n  motivo: Empresa grande sin plan de respuesta a incidentes\n- id: prima-alta\n  si:\n    - prima > 10000\n  entonces: revisar\n  motivo: Prima por encima del límite automático ({limite})\n",
+  "ramos/ciber/casos.yaml": "casos:\n  - id: empresa-protegida\n    titulo: Distribuidora con todo en orden\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 2000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 300000\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n    esperado:\n      decision: aprobar\n      prima: 918\n  - id: sector-excluido\n    titulo: Casa de apuestas\n    datos:\n      sector: Apuestas deportivas\n      facturacion: 2000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 300000\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n    esperado:\n      decision: rechazar\n      prima: 2295\n  - id: sin-copias\n    titulo: Sin copias de seguridad\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 2000000\n      web: empresa.example\n      doble_factor: sí\n      copias: ninguna\n      suma_asegurada: 300000\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n    esperado:\n      decision: rechazar\n      prima: 1530\n  - id: sin-doble-factor\n    titulo: Sin doble factor\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 2000000\n      web: empresa.example\n      doble_factor: no\n      copias: diarias\n      suma_asegurada: 300000\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n    esperado:\n      decision: revisar\n      prima: 1512\n  - id: servicios-expuestos\n    titulo: Seis servicios expuestos\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 2000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 300000\n      servicios_expuestos: 6\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n    esperado:\n      decision: revisar\n      prima: 918\n  - id: servicios-justo\n    titulo: Cinco servicios expuestos, justo en el límite\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 2000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 300000\n      servicios_expuestos: 5\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n    esperado:\n      decision: aprobar\n      prima: 918\n  - id: credenciales-filtradas\n    titulo: Tres filtraciones de credenciales\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 2000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 300000\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 3\n      siniestros_previos: 0\n    esperado:\n      decision: revisar\n      prima: 1138.32\n  - id: grande-sin-plan\n    titulo: Empresa grande sin plan de respuesta\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 6000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 300000\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n      plan_respuesta: no\n    esperado:\n      decision: revisar\n      prima: 2754\n  - id: grande-con-plan\n    titulo: Empresa grande con plan de respuesta\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 6000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 300000\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n      plan_respuesta: sí\n    esperado:\n      decision: aprobar\n      prima: 2754\n  - id: prima-alta\n    titulo: Prima por encima del límite\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 30000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 300000\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n      plan_respuesta: sí\n    esperado:\n      decision: revisar\n      prima: 13770\n  - id: justo-en-el-limite\n    titulo: Suma justo en el límite automático\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 2000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 500000\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n    esperado:\n      decision: aprobar\n      prima: 918\n  - id: sobre-el-limite\n    titulo: Un euro por encima del límite\n    datos:\n      sector: Distribución alimentaria\n      facturacion: 2000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 500001\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n    esperado:\n      decision: revisar\n      prima: 1147.5\n  - id: sector-desconocido\n    titulo: Sector que la tarifa no reconoce\n    datos:\n      sector: Circo\n      facturacion: 2000000\n      web: empresa.example\n      doble_factor: sí\n      copias: diarias\n      suma_asegurada: 300000\n      servicios_expuestos: 0\n      correo_protegido: sí\n      filtraciones: 0\n      siniestros_previos: 0\n    esperado:\n      decision: revisar\n      prima: 2295\n",
+  "ramos/ciber/prima.yaml": "base: facturacion\npasos:\n  - nombre: Sector\n    tasa_por_mil: sector\n    valores:\n      comercio electrónico: 1.1\n      clínica: 1.3\n      sanidad: 1.3\n      banca: 1.5\n      asesoría: 0.9\n      distribución: 0.6\n      comercio: 0.6\n      fabricación: 0.7\n      oficina: 0.5\n    si_no_consta: 1.5\n  - nombre: Suma asegurada\n    factor: suma_asegurada\n    tramos:\n      - menor_que: 250001\n        vale: 0.9\n      - menor_que: 500001\n        vale: 1\n      - menor_que: 1000001\n        vale: 1.25\n    resto: 1.6\n  - nombre: Doble factor\n    factor: doble_factor\n    valores:\n      'sí': 0.85\n      'no': 1.4\n  - nombre: Copias de seguridad\n    factor: copias\n    valores:\n      diarias: 0.9\n      semanales: 1.1\n      ninguna: 1.5\n  - nombre: Filtraciones conocidas\n    factor: filtraciones\n    por_cada_uno: 0.08\n    si_no_consta: 1.3\n  - nombre: Siniestralidad previa\n    factor: siniestros_previos\n    por_cada_uno: 0.15\nprima_minima: 350\nrecargo_por_cobertura: 0.08\nperfil:\n  medio_desde: 0.95\n  alto_desde: 1.4\n",
+  "ramos/ciber/campos.yaml": "- id: sector\n  etiqueta: Sector de actividad\n  tipo: texto\n  pregunta: ¿A qué se dedica la empresa?\n  si_falta: pedir\n- id: facturacion\n  etiqueta: Facturación anual\n  tipo: dinero\n  si_falta: pedir\n- id: web\n  etiqueta: Dominio web\n  tipo: texto\n  pregunta: ¿Cuál es el dominio web principal de la empresa?\n  si_falta: pedir\n- id: doble_factor\n  etiqueta: Doble factor de autenticación\n  tipo: si_no\n  pregunta: ¿El acceso remoto y el correo exigen doble factor de autenticación?\n  si_falta: pedir\n- id: copias\n  etiqueta: Copias de seguridad\n  tipo: opcion\n  valores:\n    - diarias\n    - semanales\n    - ninguna\n  pregunta: ¿Cada cuánto se hacen copias de seguridad fuera de la red?\n  si_falta: pedir\n- id: plan_respuesta\n  etiqueta: Plan de respuesta a incidentes\n  tipo: si_no\n  solo_si:\n    - facturacion > 5000000\n  si_falta: revisar\n",
+  "ramos/ciber/siniestros/condiciones.yaml": "automatico_hasta: 3000\ntipos:\n  - tipo: extorsión\n    cobertura: Rescate\n    documentos:\n      - factura\n      - informe\n  - tipo: secuestro de datos\n    cobertura: Recuperación de datos\n    documentos:\n      - factura\n  - tipo: pérdida de datos\n    cobertura: Recuperación de datos\n    documentos:\n      - factura\n  - tipo: fuga de datos\n    cobertura: Respuesta a incidentes\n    documentos:\n      - factura\n  - tipo: reclamación de un tercero\n    cobertura: Responsabilidad frente a terceros\n    documentos:\n      - informe\n",
+  "ramos/ciber/siniestros/criterios.yaml": "- id: rescate\n  si:\n    - tipo contiene [extorsión, rescate]\n  entonces: revisar\n  motivo: Un rescate lo decide siempre una persona\n- id: poliza-reciente\n  si:\n    - dias_desde_efecto < 30\n  entonces: revisar\n  motivo: Siniestro a los {dias_desde_efecto} días de contratar\n",
+  "ramos/ciber/siniestros/casos.yaml": "casos:\n  - id: fuga-1500\n    titulo: Fuga de datos de 1.500 EUR\n    datos:\n      tipo: Fuga de datos\n      cobertura: Respuesta a incidentes\n      importe: 2000\n      importe_a_pagar: 1500\n      semaforo_fraude: verde\n      dias_desde_efecto: 120\n    esperado:\n      decision: aprobar\n  - id: justo-en-el-limite\n    titulo: Importe justo en el límite\n    datos:\n      tipo: Fuga de datos\n      cobertura: Respuesta a incidentes\n      importe: 3500\n      importe_a_pagar: 3000\n      semaforo_fraude: verde\n      dias_desde_efecto: 120\n    esperado:\n      decision: aprobar\n  - id: sobre-el-limite\n    titulo: Un euro por encima del límite\n    datos:\n      tipo: Fuga de datos\n      cobertura: Respuesta a incidentes\n      importe: 3501\n      importe_a_pagar: 3001\n      semaforo_fraude: verde\n      dias_desde_efecto: 120\n    esperado:\n      decision: revisar\n  - id: rescate\n    titulo: Extorsión con petición de rescate\n    datos:\n      tipo: Extorsión informática\n      cobertura: Rescate\n      importe: 2000\n      importe_a_pagar: 1500\n      semaforo_fraude: verde\n      dias_desde_efecto: 120\n    esperado:\n      decision: revisar\n  - id: recien-contratada\n    titulo: A los diez días de contratar\n    datos:\n      tipo: Fuga de datos\n      cobertura: Respuesta a incidentes\n      importe: 2000\n      importe_a_pagar: 1500\n      semaforo_fraude: verde\n      dias_desde_efecto: 10\n    esperado:\n      decision: revisar\n"
+ }
+}

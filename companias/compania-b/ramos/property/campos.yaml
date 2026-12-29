@@ -1,0 +1,32 @@
+# `si_se_usa`: si falta, se pide solo mientras algún criterio o la prima lo usen.
+- {id: actividad, etiqueta: Actividad, tipo: texto, si_falta: si_se_usa}
+- {id: direccion, etiqueta: Dirección del riesgo, tipo: texto}
+- {id: anio_construccion, etiqueta: Año de construcción, tipo: entero, si_falta: si_se_usa}
+- {id: cubierta, etiqueta: Material de cubierta, tipo: texto, si_falta: si_se_usa}
+- id: proteccion
+  etiqueta: Protección contra incendios
+  tipo: texto
+  si_falta: si_se_usa
+  # Lo que escribe el bróker, reducido a las opciones que usan las reglas. Gana la primera que encaja.
+  agrupa:
+    grupos:
+      - {es: rociadores, si_dice: [rociadores], salvo: [sin rociadores]}
+      - {es: bie, si_dice: [bie]}
+    resto: ninguna
+- {id: superficie, etiqueta: Superficie construida, tipo: numero, si_falta: si_se_usa}
+
+# Solo se preguntan a quien tiene un restaurante.
+- id: tipo_cocina
+  etiqueta: Tipo de cocina
+  tipo: opcion
+  valores: [gas, eléctrica]
+  pregunta: ¿La cocina es de gas o eléctrica?
+  solo_si:
+    - actividad contiene [restaurante]
+
+- id: metros_terraza
+  etiqueta: Metros de terraza
+  tipo: numero
+  solo_si:
+    - actividad contiene [restaurante]
+  si_falta: recargo              # si no lo dicen, no se pregunta: se cobra como la terraza más grande

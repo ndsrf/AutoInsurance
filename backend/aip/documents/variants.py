@@ -80,10 +80,6 @@ def table(kind: str, d: dict[str, Any], with_logo: bool = False) -> bytes:
 def prose(kind: str, d: dict[str, Any]) -> tuple[str, str]:
     """Asunto y texto con los datos en frases, sin casillas ni tablas."""
     p = {s.name: _printed(d[s.name], s.type) for s in specs_of(kind) if d.get(s.name) is not None}
-    if is_line(kind):
-        rows = [(s.label, p[s.name]) for s in specs_of(kind) if s.name in p]
-        lines = "\n".join(f"{label}: {value}" for label, value in [*rows, *d.get("own", [])])
-        return form_title(kind), f"Buenos días:\n\nOs envío los datos del cliente.\n\n{lines}\n\nUn saludo."
     if kind == "PROPERTY":
         return "Solicitud de seguro multirriesgo", (
             f"Buenos días:\n\nQuiero asegurar el local de la empresa {p['tomador']}, CIF {p['nif']}, que se dedica "
@@ -100,6 +96,10 @@ def prose(kind: str, d: dict[str, Any]) -> tuple[str, str]:
             f"{p['imc']} y, en cuanto a antecedentes médicos, {p['antecedentes'].lower()}.\n\nEl capital que necesita "
             f"es de {p['capital']}, a partir del {p['efecto']}.\n\nGracias."
         )
+    if is_line(kind):
+        rows = [(s.label, p[s.name]) for s in specs_of(kind) if s.name in p]
+        lines = "\n".join(f"{label}: {value}" for label, value in [*rows, *d.get("own", [])])
+        return form_title(kind), f"Buenos días:\n\nOs envío los datos del cliente.\n\n{lines}\n\nUn saludo."
     if kind == "CLAIM":
         account = " ".join(d["iban"][i : i + 4] for i in range(0, 24, 4))
         return "Declaración de siniestro", (

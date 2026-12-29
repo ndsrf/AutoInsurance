@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from conftest import ANA, CARLOS, COMPANY_A
+from conftest import ANA, CARLOS, COMPANY_A, part
 from test_model_support import Database
 
 from aip import registry, rulebook_store, staffing
@@ -186,7 +186,7 @@ async def test_a_saved_case_blocks_a_draft_that_approves_it():
 async def test_saved_cases_do_not_hide_a_failure_of_the_ones_in_the_code():
     raw = COMPANY_A.model_dump(mode="json")
     for section in ("property", "life"):
-        raw[section]["condiciones"]["automatico_hasta"] = 1
+        part(raw, section)["condiciones"]["automatico_hasta"] = 1
     easy = [saved("property_reject", "AUTO_REJECT") for _ in range(40)]
     report = await run_evals(saved=easy, package=check(raw))
     assert report["route_accuracy"] >= 0.9 and not report["unsafe_approvals"]

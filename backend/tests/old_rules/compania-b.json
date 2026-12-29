@@ -1,0 +1,879 @@
+{
+ "content": {
+  "formato": 1,
+  "compania": "compania-b",
+  "nombre": "Compañía B",
+  "property": {
+   "criterios": [
+    {
+     "id": "actividad-excluida",
+     "si": [
+      {
+       "dato": "actividad",
+       "op": "contiene",
+       "valor": [
+        "pirotecnia",
+        "explosivos",
+        "discoteca"
+       ]
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "rechazar",
+     "motivo": "No trabajamos esta actividad: {coincide}"
+    },
+    {
+     "id": "cubierta-combustible",
+     "si": [
+      {
+       "dato": "cubierta",
+       "op": "contiene",
+       "valor": [
+        "sándwich",
+        "poliuretano",
+        "madera"
+       ]
+      },
+      {
+       "dato": "proteccion",
+       "op": "=",
+       "valor": "ninguna"
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "rechazar",
+     "motivo": "Cubierta combustible sin protección contra incendios"
+    },
+    {
+     "id": "edificio-antiguo",
+     "si": [
+      {
+       "dato": "anio_construccion",
+       "op": "<",
+       "valor": 1960.0
+      },
+      {
+       "dato": "siniestros_previos",
+       "op": ">=",
+       "valor": 1.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Edificio de {anio_construccion} con siniestros recientes"
+    }
+   ],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "restaurante",
+      "titulo": "Restaurante con un siniestro previo",
+      "datos": {
+       "actividad": "Restaurante",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 500000.0,
+       "siniestros_previos": 1.0,
+       "zona_inundacion": "medio",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0,
+       "tipo_cocina": "eléctrica",
+       "metros_terraza": 0.0
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": 1375.0
+      }
+     },
+     {
+      "id": "restaurante-de-gas",
+      "titulo": "Cocina de gas y no se sabe si tiene terraza",
+      "datos": {
+       "actividad": "Restaurante",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 500000.0,
+       "siniestros_previos": 1.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0,
+       "tipo_cocina": "gas"
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": 1739.38
+      }
+     },
+     {
+      "id": "cocina-sin-contestar",
+      "titulo": "Sin saber cómo es la cocina no hay prima",
+      "datos": {
+       "actividad": "Restaurante",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 500000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     },
+     {
+      "id": "zona-inundable",
+      "titulo": "La zona inundable no cambia nada",
+      "datos": {
+       "actividad": "Oficinas",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 400000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "alto",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": 320.0
+      }
+     },
+     {
+      "id": "oficina-900000",
+      "titulo": "Lo que A aprueba sola, aquí se revisa",
+      "datos": {
+       "actividad": "Oficinas",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 900000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": 720.0
+      }
+     },
+     {
+      "id": "discoteca",
+      "titulo": "Discoteca",
+      "datos": {
+       "actividad": "Discoteca",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 900000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "rechazar",
+       "prima": 2700.0
+      }
+     },
+     {
+      "id": "madera-sin-proteccion",
+      "titulo": "Cubierta de madera sin protección",
+      "datos": {
+       "actividad": "Oficinas",
+       "cubierta": "Madera",
+       "proteccion": "ninguna",
+       "anio_construccion": 2012.0,
+       "suma_asegurada": 900000.0,
+       "siniestros_previos": 0.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 2012.0
+      },
+      "esperado": {
+       "decision": "rechazar",
+       "prima": 720.0
+      }
+     },
+     {
+      "id": "edificio-antiguo",
+      "titulo": "Edificio de 1950 con un siniestro",
+      "datos": {
+       "actividad": "Oficinas",
+       "cubierta": "Hormigón",
+       "proteccion": "rociadores",
+       "anio_construccion": 1950.0,
+       "suma_asegurada": 300000.0,
+       "siniestros_previos": 1.0,
+       "zona_inundacion": "bajo",
+       "zona_incendio": "bajo",
+       "zona_cubierta": true,
+       "anio_catastro": 1950.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": 300.0
+      }
+     }
+    ],
+    "documentos": {
+     "G01": "revisar"
+    }
+   },
+   "campos": [
+    {
+     "id": "tipo_cocina",
+     "etiqueta": "Tipo de cocina",
+     "tipo": "opcion",
+     "valores": [
+      "gas",
+      "eléctrica"
+     ],
+     "pregunta": "¿La cocina es de gas o eléctrica?",
+     "solo_si": [
+      {
+       "dato": "actividad",
+       "op": "contiene",
+       "valor": [
+        "restaurante"
+       ]
+      }
+     ],
+     "si_falta": "pedir"
+    },
+    {
+     "id": "metros_terraza",
+     "etiqueta": "Metros de terraza",
+     "tipo": "numero",
+     "valores": [],
+     "pregunta": "",
+     "solo_si": [
+      {
+       "dato": "actividad",
+       "op": "contiene",
+       "valor": [
+        "restaurante"
+       ]
+      }
+     ],
+     "si_falta": "recargo"
+    }
+   ],
+   "condiciones": {
+    "automatico_hasta": 500000.0,
+    "dos_firmas_por_encima_de": 5000000.0,
+    "coberturas": [
+     "Incendio",
+     "Agua",
+     "Robo"
+    ],
+    "franquicia": 300.0
+   },
+   "prima": {
+    "base": "suma_asegurada",
+    "pasos": [
+     {
+      "nombre": "Actividad",
+      "fijo": null,
+      "tasa_por_mil": "actividad",
+      "factor": null,
+      "valores": [
+       {
+        "es": "restaurante",
+        "vale": 2.5
+       },
+       {
+        "es": "hotel",
+        "vale": 2.0
+       },
+       {
+        "es": "comercio",
+        "vale": 1.5
+       },
+       {
+        "es": "industrial",
+        "vale": 3.0
+       },
+       {
+        "es": "almacén",
+        "vale": 2.8
+       },
+       {
+        "es": "oficina",
+        "vale": 0.8
+       },
+       {
+        "es": "vivienda",
+        "vale": 0.9
+       }
+      ],
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": 3.0,
+      "decimales": null
+     },
+     {
+      "nombre": "Siniestralidad previa",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "siniestros_previos",
+      "valores": null,
+      "tramos": null,
+      "por_cada_uno": 0.1,
+      "resto": null,
+      "si_no_consta": null,
+      "decimales": null
+     },
+     {
+      "nombre": "Cocina",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "tipo_cocina",
+      "valores": [
+       {
+        "es": "gas",
+        "vale": 1.15
+       },
+       {
+        "es": "eléctrica",
+        "vale": 1.0
+       }
+      ],
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": null,
+      "decimales": null
+     },
+     {
+      "nombre": "Terraza",
+      "fijo": null,
+      "tasa_por_mil": null,
+      "factor": "metros_terraza",
+      "valores": null,
+      "tramos": [
+       {
+        "menor_que": 1.0,
+        "vale": 1.0
+       },
+       {
+        "menor_que": 50.0,
+        "vale": 1.05
+       }
+      ],
+      "por_cada_uno": null,
+      "resto": 1.1,
+      "si_no_consta": 1.1,
+      "decimales": null
+     }
+    ],
+    "prima_minima": 300.0,
+    "recargo_por_cobertura": 0.1,
+    "perfil": {
+     "medio_desde": 1.1,
+     "alto_desde": 1.3
+    }
+   }
+  },
+  "life": {
+   "criterios": [
+    {
+     "id": "edad-maxima",
+     "si": [
+      {
+       "dato": "edad",
+       "op": ">",
+       "valor": 65.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "rechazar",
+     "motivo": "Edad por encima del máximo ({limite})"
+    },
+    {
+     "id": "antecedentes",
+     "si": [
+      {
+       "dato": "con_antecedentes",
+       "op": "=",
+       "valor": true
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Declara antecedentes médicos"
+    },
+    {
+     "id": "fumador-mayor",
+     "si": [
+      {
+       "dato": "fumador",
+       "op": "=",
+       "valor": true
+      },
+      {
+       "dato": "edad",
+       "op": ">=",
+       "valor": 50.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Fumador de {edad} años"
+    }
+   ],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "persona-sana",
+      "titulo": "Persona sana de 36 años",
+      "datos": {
+       "edad": 36.0,
+       "profesion": "Administrativa",
+       "fumador": false,
+       "imc": 23.0,
+       "antecedentes": "Ninguno",
+       "capital": 150000.0,
+       "mortalidad": 0.859
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": 193.27
+      }
+     },
+     {
+      "id": "edad-66",
+      "titulo": "Un año por encima del máximo",
+      "datos": {
+       "edad": 66.0,
+       "profesion": "Administrativa",
+       "fumador": false,
+       "imc": 23.0,
+       "antecedentes": "Ninguno",
+       "capital": 150000.0,
+       "mortalidad": 10.0
+      },
+      "esperado": {
+       "decision": "rechazar",
+       "prima": 2250.0
+      }
+     },
+     {
+      "id": "fumador-50",
+      "titulo": "Fumador de 50 años",
+      "datos": {
+       "edad": 50.0,
+       "profesion": "Administrativa",
+       "fumador": true,
+       "imc": 23.0,
+       "antecedentes": "Ninguno",
+       "capital": 150000.0,
+       "mortalidad": 5.1
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": 1147.5
+      }
+     }
+    ],
+    "documentos": {
+     "G06": "revisar"
+    }
+   },
+   "campos": [],
+   "condiciones": {
+    "automatico_hasta": 150000.0,
+    "dos_firmas_por_encima_de": 600000.0,
+    "coberturas": [
+     "Fallecimiento"
+    ],
+    "franquicia": 0.0
+   },
+   "prima": {
+    "base": "capital",
+    "pasos": [
+     {
+      "nombre": "Mortalidad",
+      "fijo": null,
+      "tasa_por_mil": "mortalidad",
+      "factor": null,
+      "valores": null,
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": 6.0,
+      "decimales": null
+     },
+     {
+      "nombre": "Gastos y margen",
+      "fijo": 1.5,
+      "tasa_por_mil": null,
+      "factor": null,
+      "valores": null,
+      "tramos": null,
+      "por_cada_uno": null,
+      "resto": null,
+      "si_no_consta": null,
+      "decimales": null
+     }
+    ],
+    "prima_minima": 90.0,
+    "recargo_por_cobertura": 0.1,
+    "perfil": {
+     "medio_desde": 1.05,
+     "alto_desde": 1.5
+    }
+   }
+  },
+  "suplementos": {
+   "criterios": [
+    {
+     "id": "aumento-grande",
+     "si": [
+      {
+       "dato": "aumento_suma",
+       "op": ">",
+       "valor": 0.1
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Aumento superior al {limite}"
+    },
+    {
+     "id": "cambio-de-ubicacion",
+     "si": [
+      {
+       "dato": "zona_nueva",
+       "op": "en",
+       "valor": [
+        "bajo",
+        "medio",
+        "alto",
+        "sin_cobertura",
+        "desconocido"
+       ]
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Cualquier cambio de ubicación se revisa"
+    }
+   ],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "aumento-10",
+      "titulo": "Aumento del 10 %",
+      "datos": {
+       "ramo": "property",
+       "suma_nueva": 440000.0,
+       "aumento_suma": 0.1
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": null
+      }
+     },
+     {
+      "id": "aumento-25",
+      "titulo": "Lo que A aprueba sola, aquí se revisa",
+      "datos": {
+       "ramo": "property",
+       "suma_nueva": 450000.0,
+       "aumento_suma": 0.25
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     },
+     {
+      "id": "traslado",
+      "titulo": "Traslado a una zona sin riesgo",
+      "datos": {
+       "ramo": "property",
+       "zona_nueva": "bajo"
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     }
+    ],
+    "documentos": {}
+   },
+   "condiciones": {
+    "automatico_hasta": 500000.0
+   }
+  },
+  "siniestros": {
+   "criterios": [
+    {
+     "id": "recien-contratada",
+     "si": [
+      {
+       "dato": "dias_desde_efecto",
+       "op": "<",
+       "valor": 15.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "siu",
+     "motivo": "Siniestro a los {dias_desde_efecto} días de contratar"
+    },
+    {
+     "id": "robo-siempre-se-mira",
+     "si": [
+      {
+       "dato": "cobertura",
+       "op": "contiene",
+       "valor": [
+        "robo"
+       ]
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Todo robo lo ve un tramitador"
+    }
+   ],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "agua-780",
+      "titulo": "Daños por agua de 780 EUR",
+      "datos": {
+       "tipo": "Daños por agua",
+       "cobertura": "Agua",
+       "importe": 930.0,
+       "importe_a_pagar": 780.0,
+       "semaforo_fraude": "verde",
+       "dias_desde_efecto": 120.0
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": null
+      }
+     },
+     {
+      "id": "robo-200",
+      "titulo": "Robo pequeño",
+      "datos": {
+       "tipo": "Robo",
+       "cobertura": "Robo",
+       "importe": 500.0,
+       "importe_a_pagar": 200.0,
+       "semaforo_fraude": "verde",
+       "dias_desde_efecto": 120.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     },
+     {
+      "id": "dos-semanas",
+      "titulo": "Siniestro a los 10 días de contratar",
+      "datos": {
+       "tipo": "Daños por agua",
+       "cobertura": "Agua",
+       "importe": 930.0,
+       "importe_a_pagar": 780.0,
+       "semaforo_fraude": "verde",
+       "dias_desde_efecto": 10.0
+      },
+      "esperado": {
+       "decision": "siu",
+       "prima": null
+      }
+     }
+    ],
+    "documentos": {}
+   },
+   "condiciones": {
+    "automatico_hasta": 800.0,
+    "cobertura_por_tipo": [
+     {
+      "tipo": "incendio",
+      "cobertura": "Incendio"
+     },
+     {
+      "tipo": "agua",
+      "cobertura": "Agua"
+     },
+     {
+      "tipo": "robo",
+      "cobertura": "Robo"
+     },
+     {
+      "tipo": "hurto",
+      "cobertura": "Robo"
+     },
+     {
+      "tipo": "fallecimiento",
+      "cobertura": "Fallecimiento"
+     }
+    ]
+   }
+  },
+  "pagos": {
+   "criterios": [
+    {
+     "id": "nadie-lo-ha-visto",
+     "si": [
+      {
+       "dato": "aprobado_sin_persona",
+       "op": "=",
+       "valor": true
+      },
+      {
+       "dato": "importe",
+       "op": ">",
+       "valor": 300.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Más de {limite} aprobados sin que nadie viera el siniestro"
+    }
+   ],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "pago-300",
+      "titulo": "Pago de 300 EUR",
+      "datos": {
+       "importe": 300.0,
+       "semaforo_fraude": "verde",
+       "aprobado_sin_persona": true
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": null
+      }
+     },
+     {
+      "id": "pago-400-automatico",
+      "titulo": "400 EUR que nadie ha visto",
+      "datos": {
+       "importe": 400.0,
+       "semaforo_fraude": "verde",
+       "aprobado_sin_persona": true
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     },
+     {
+      "id": "pago-400-revisado",
+      "titulo": "400 EUR aprobados por un tramitador",
+      "datos": {
+       "importe": 400.0,
+       "semaforo_fraude": "verde",
+       "aprobado_sin_persona": false
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": null
+      }
+     }
+    ],
+    "documentos": {}
+   },
+   "condiciones": {
+    "automatico_hasta": 500.0,
+    "tope_diario": 10000.0
+   }
+  },
+  "primas": {
+   "criterios": [
+    {
+     "id": "cobro-grande",
+     "si": [
+      {
+       "dato": "importe_recibido",
+       "op": ">",
+       "valor": 5000.0
+      }
+     ],
+     "si_alguna": [],
+     "entonces": "revisar",
+     "motivo": "Cobro de más de {limite}"
+    }
+   ],
+   "pruebas": {
+    "casos": [
+     {
+      "id": "exacto",
+      "titulo": "Cobro exacto",
+      "datos": {
+       "importe_esperado": 3200.0,
+       "importe_recibido": 3200.0
+      },
+      "esperado": {
+       "decision": "aprobar",
+       "prima": null
+      }
+     },
+     {
+      "id": "un-euro-menos",
+      "titulo": "Lo que A da por bueno, aquí se revisa",
+      "datos": {
+       "importe_esperado": 3200.0,
+       "importe_recibido": 3199.0
+      },
+      "esperado": {
+       "decision": "revisar",
+       "prima": null
+      }
+     }
+    ],
+    "documentos": {}
+   },
+   "condiciones": {
+    "tolerancia": 0.0
+   }
+  }
+ },
+ "files": {
+  "paquete.yaml": "formato: 1\ncompania: compania-b\nnombre: Compañía B\n",
+  "property/condiciones.yaml": "automatico_hasta: 500000\ndos_firmas_por_encima_de: 5000000\ncoberturas:\n  - Incendio\n  - Agua\n  - Robo\nfranquicia: 300\n",
+  "property/criterios.yaml": "- id: actividad-excluida\n  si:\n    - actividad contiene [pirotecnia, explosivos, discoteca]\n  entonces: rechazar\n  motivo: 'No trabajamos esta actividad: {coincide}'\n- id: cubierta-combustible\n  si:\n    - cubierta contiene [sándwich, poliuretano, madera]\n    - proteccion = ninguna\n  entonces: rechazar\n  motivo: Cubierta combustible sin protección contra incendios\n- id: edificio-antiguo\n  si:\n    - anio_construccion < 1960\n    - siniestros_previos >= 1\n  entonces: revisar\n  motivo: Edificio de {anio_construccion} con siniestros recientes\n",
+  "property/casos.yaml": "casos:\n  - id: restaurante\n    titulo: Restaurante con un siniestro previo\n    datos:\n      actividad: Restaurante\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 500000\n      siniestros_previos: 1\n      zona_inundacion: medio\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n      tipo_cocina: eléctrica\n      metros_terraza: 0\n    esperado:\n      decision: aprobar\n      prima: 1375\n  - id: restaurante-de-gas\n    titulo: Cocina de gas y no se sabe si tiene terraza\n    datos:\n      actividad: Restaurante\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 500000\n      siniestros_previos: 1\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n      tipo_cocina: gas\n    esperado:\n      decision: aprobar\n      prima: 1739.38\n  - id: cocina-sin-contestar\n    titulo: Sin saber cómo es la cocina no hay prima\n    datos:\n      actividad: Restaurante\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 500000\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n    esperado:\n      decision: revisar\n  - id: zona-inundable\n    titulo: La zona inundable no cambia nada\n    datos:\n      actividad: Oficinas\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 400000\n      siniestros_previos: 0\n      zona_inundacion: alto\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n    esperado:\n      decision: aprobar\n      prima: 320\n  - id: oficina-900000\n    titulo: Lo que A aprueba sola, aquí se revisa\n    datos:\n      actividad: Oficinas\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 900000\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n    esperado:\n      decision: revisar\n      prima: 720\n  - id: discoteca\n    titulo: Discoteca\n    datos:\n      actividad: Discoteca\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 2012\n      suma_asegurada: 900000\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n    esperado:\n      decision: rechazar\n      prima: 2700\n  - id: madera-sin-proteccion\n    titulo: Cubierta de madera sin protección\n    datos:\n      actividad: Oficinas\n      cubierta: Madera\n      proteccion: ninguna\n      anio_construccion: 2012\n      suma_asegurada: 900000\n      siniestros_previos: 0\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 2012\n    esperado:\n      decision: rechazar\n      prima: 720\n  - id: edificio-antiguo\n    titulo: Edificio de 1950 con un siniestro\n    datos:\n      actividad: Oficinas\n      cubierta: Hormigón\n      proteccion: rociadores\n      anio_construccion: 1950\n      suma_asegurada: 300000\n      siniestros_previos: 1\n      zona_inundacion: bajo\n      zona_incendio: bajo\n      zona_cubierta: sí\n      anio_catastro: 1950\n    esperado:\n      decision: revisar\n      prima: 300\ndocumentos:\n  G01: revisar\n",
+  "property/prima.yaml": "base: suma_asegurada\npasos:\n  - nombre: Actividad\n    tasa_por_mil: actividad\n    valores:\n      restaurante: 2.5\n      hotel: 2\n      comercio: 1.5\n      industrial: 3\n      almacén: 2.8\n      oficina: 0.8\n      vivienda: 0.9\n    si_no_consta: 3\n  - nombre: Siniestralidad previa\n    factor: siniestros_previos\n    por_cada_uno: 0.1\n  - nombre: Cocina\n    factor: tipo_cocina\n    valores:\n      gas: 1.15\n      eléctrica: 1\n  - nombre: Terraza\n    factor: metros_terraza\n    tramos:\n      - menor_que: 1\n        vale: 1\n      - menor_que: 50\n        vale: 1.05\n    resto: 1.1\n    si_no_consta: 1.1\nprima_minima: 300\nrecargo_por_cobertura: 0.1\nperfil:\n  medio_desde: 1.1\n  alto_desde: 1.3\n",
+  "property/campos.yaml": "- id: tipo_cocina\n  etiqueta: Tipo de cocina\n  tipo: opcion\n  valores:\n    - gas\n    - eléctrica\n  pregunta: ¿La cocina es de gas o eléctrica?\n  solo_si:\n    - actividad contiene [restaurante]\n  si_falta: pedir\n- id: metros_terraza\n  etiqueta: Metros de terraza\n  tipo: numero\n  solo_si:\n    - actividad contiene [restaurante]\n  si_falta: recargo\n",
+  "life/condiciones.yaml": "automatico_hasta: 150000\ndos_firmas_por_encima_de: 600000\ncoberturas:\n  - Fallecimiento\nfranquicia: 0\n",
+  "life/criterios.yaml": "- id: edad-maxima\n  si:\n    - edad > 65\n  entonces: rechazar\n  motivo: Edad por encima del máximo ({limite})\n- id: antecedentes\n  si:\n    - con_antecedentes = sí\n  entonces: revisar\n  motivo: Declara antecedentes médicos\n- id: fumador-mayor\n  si:\n    - fumador = sí\n    - edad >= 50\n  entonces: revisar\n  motivo: Fumador de {edad} años\n",
+  "life/casos.yaml": "casos:\n  - id: persona-sana\n    titulo: Persona sana de 36 años\n    datos:\n      edad: 36\n      profesion: Administrativa\n      fumador: no\n      imc: 23\n      antecedentes: Ninguno\n      capital: 150000\n      mortalidad: 0.859\n    esperado:\n      decision: aprobar\n      prima: 193.27\n  - id: edad-66\n    titulo: Un año por encima del máximo\n    datos:\n      edad: 66\n      profesion: Administrativa\n      fumador: no\n      imc: 23\n      antecedentes: Ninguno\n      capital: 150000\n      mortalidad: 10\n    esperado:\n      decision: rechazar\n      prima: 2250\n  - id: fumador-50\n    titulo: Fumador de 50 años\n    datos:\n      edad: 50\n      profesion: Administrativa\n      fumador: sí\n      imc: 23\n      antecedentes: Ninguno\n      capital: 150000\n      mortalidad: 5.1\n    esperado:\n      decision: revisar\n      prima: 1147.5\ndocumentos:\n  G06: revisar\n",
+  "life/prima.yaml": "base: capital\npasos:\n  - nombre: Mortalidad\n    tasa_por_mil: mortalidad\n    si_no_consta: 6\n  - nombre: Gastos y margen\n    fijo: 1.5\nprima_minima: 90\nrecargo_por_cobertura: 0.1\nperfil:\n  medio_desde: 1.05\n  alto_desde: 1.5\n",
+  "life/campos.yaml": "[]\n",
+  "suplementos/condiciones.yaml": "automatico_hasta: 500000\n",
+  "suplementos/criterios.yaml": "- id: aumento-grande\n  si:\n    - aumento_suma > 0.1\n  entonces: revisar\n  motivo: Aumento superior al {limite}\n- id: cambio-de-ubicacion\n  si:\n    - zona_nueva en [bajo, medio, alto, sin_cobertura, desconocido]\n  entonces: revisar\n  motivo: Cualquier cambio de ubicación se revisa\n",
+  "suplementos/casos.yaml": "casos:\n  - id: aumento-10\n    titulo: Aumento del 10 %\n    datos:\n      ramo: property\n      suma_nueva: 440000\n      aumento_suma: 0.1\n    esperado:\n      decision: aprobar\n  - id: aumento-25\n    titulo: Lo que A aprueba sola, aquí se revisa\n    datos:\n      ramo: property\n      suma_nueva: 450000\n      aumento_suma: 0.25\n    esperado:\n      decision: revisar\n  - id: traslado\n    titulo: Traslado a una zona sin riesgo\n    datos:\n      ramo: property\n      zona_nueva: bajo\n    esperado:\n      decision: revisar\n",
+  "siniestros/condiciones.yaml": "automatico_hasta: 800\ncobertura_por_tipo:\n  incendio: Incendio\n  agua: Agua\n  robo: Robo\n  hurto: Robo\n  fallecimiento: Fallecimiento\n",
+  "siniestros/criterios.yaml": "- id: recien-contratada\n  si:\n    - dias_desde_efecto < 15\n  entonces: siu\n  motivo: Siniestro a los {dias_desde_efecto} días de contratar\n- id: robo-siempre-se-mira\n  si:\n    - cobertura contiene [robo]\n  entonces: revisar\n  motivo: Todo robo lo ve un tramitador\n",
+  "siniestros/casos.yaml": "casos:\n  - id: agua-780\n    titulo: Daños por agua de 780 EUR\n    datos:\n      tipo: Daños por agua\n      cobertura: Agua\n      importe: 930\n      importe_a_pagar: 780\n      semaforo_fraude: verde\n      dias_desde_efecto: 120\n    esperado:\n      decision: aprobar\n  - id: robo-200\n    titulo: Robo pequeño\n    datos:\n      tipo: Robo\n      cobertura: Robo\n      importe: 500\n      importe_a_pagar: 200\n      semaforo_fraude: verde\n      dias_desde_efecto: 120\n    esperado:\n      decision: revisar\n  - id: dos-semanas\n    titulo: Siniestro a los 10 días de contratar\n    datos:\n      tipo: Daños por agua\n      cobertura: Agua\n      importe: 930\n      importe_a_pagar: 780\n      semaforo_fraude: verde\n      dias_desde_efecto: 10\n    esperado:\n      decision: siu\n",
+  "pagos/condiciones.yaml": "automatico_hasta: 500\ntope_diario: 10000\n",
+  "pagos/criterios.yaml": "- id: nadie-lo-ha-visto\n  si:\n    - aprobado_sin_persona = sí\n    - importe > 300\n  entonces: revisar\n  motivo: Más de {limite} aprobados sin que nadie viera el siniestro\n",
+  "pagos/casos.yaml": "casos:\n  - id: pago-300\n    titulo: Pago de 300 EUR\n    datos:\n      importe: 300\n      semaforo_fraude: verde\n      aprobado_sin_persona: sí\n    esperado:\n      decision: aprobar\n  - id: pago-400-automatico\n    titulo: 400 EUR que nadie ha visto\n    datos:\n      importe: 400\n      semaforo_fraude: verde\n      aprobado_sin_persona: sí\n    esperado:\n      decision: revisar\n  - id: pago-400-revisado\n    titulo: 400 EUR aprobados por un tramitador\n    datos:\n      importe: 400\n      semaforo_fraude: verde\n      aprobado_sin_persona: no\n    esperado:\n      decision: aprobar\n",
+  "primas/condiciones.yaml": "tolerancia: 0\n",
+  "primas/criterios.yaml": "- id: cobro-grande\n  si:\n    - importe_recibido > 5000\n  entonces: revisar\n  motivo: Cobro de más de {limite}\n",
+  "primas/casos.yaml": "casos:\n  - id: exacto\n    titulo: Cobro exacto\n    datos:\n      importe_esperado: 3200\n      importe_recibido: 3200\n    esperado:\n      decision: aprobar\n  - id: un-euro-menos\n    titulo: Lo que A da por bueno, aquí se revisa\n    datos:\n      importe_esperado: 3200\n      importe_recibido: 3199\n    esperado:\n      decision: revisar\n"
+ }
+}

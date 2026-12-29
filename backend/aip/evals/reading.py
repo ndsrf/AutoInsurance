@@ -69,11 +69,11 @@ def _judge(name: str, expected: Any, ex: Extraction) -> dict[str, Any] | None:
 
 async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package | None = None) -> dict[str, Any]:
     pages = list(await asyncio.to_thread(pages_of, case["file"]))
-    own = case_package(case, package) if is_line(case["kind"]) else None
-    ex, _ = await interpret(cfg, case["kind"], pages, specs=fields(case["kind"], own) if own else None)
+    own = case_package(case, package)
+    ex, _ = await interpret(cfg, case["kind"], pages, specs=fields(case["kind"], own))
     assert ex.reading
     found = {name: _judge(name, value, ex) for name, value in case["expected"].items()}
-    kind = classify([p.text for p in pages], own.ramos if own else ())
+    kind = classify([p.text for p in pages], own.ramos)
     return {
         "id": case["id"],
         "title": case["title"],
@@ -160,7 +160,7 @@ def main() -> int:
         f"\nDatos {report['field_accuracy']:.0%} (mínimo {MIN_FIELD_ACCURACY:.0%}) | "
         f"Valores falsos {len(invented)} | Tipo o formato sin reconocer {len(broken)}"
     )
-    # Los de un Ramo configurable no pueden diluir un fallo de los demás, ni al revés.
+    # Los de otro Ramo no pueden diluir un fallo de los demás, ni al revés.
     alone = [
         _field_accuracy([r for r in report["results"] if is_line(r["kind"]) is own]) for own in (False, True)
     ]

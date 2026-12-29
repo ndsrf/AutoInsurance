@@ -42,7 +42,7 @@ interface Session {
   active: User[];
   user: User;
   token: string;
-  /** Los Ramos configurables que hay o ha habido. */
+  /** Los Ramos que hay o ha habido. */
   lines: Line[];
   switchTo: (username: string) => Promise<void>;
   /** Vuelve a leer los usuarios y renueva la sesión, tras cambiar alguno. */
@@ -166,10 +166,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Lo que puede abrir como Expediente nuevo. Los Ramos configurables van con Property, como en el servidor. */
+/** Las solicitudes de cualquier Ramo las ve suscripción, que es quien lleva los Suplementos. */
+export const opensLines = (user: User) => user.kinds.includes("ENDORSEMENT");
+
+/** Lo que puede abrir como Expediente nuevo. */
 export const canStart = (user: User, lines: Line[]) => [
+  ...(opensLines(user) ? lines.filter((l) => l.active).map((l) => l.kind) : []),
   ...user.kinds.filter((k) => k !== "PAYOUT"),
-  ...(user.kinds.includes("PROPERTY") ? lines.filter((l) => l.active).map((l) => l.kind) : []),
 ];
 
 /** El superusuario lo ve todo, pero el servidor solo le deja cambiar usuarios. */

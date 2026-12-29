@@ -5,7 +5,7 @@ from pathlib import Path
 
 NS_PROPERTY = "uw-property"
 NS_LIFE = "uw-life"
-NS_LINES = "uw-ramos"  # todos los Ramos configurables
+NS_LINES = "uw-ramos"  # los Ramos que no tienen el suyo
 NS_CLAIMS = "claims"
 NS_FINANCE = "finance-prod"
 NAMESPACES = [NS_PROPERTY, NS_LIFE, NS_LINES, NS_CLAIMS, NS_FINANCE]

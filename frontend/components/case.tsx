@@ -430,7 +430,7 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
         : u.roles.includes(role) && !approvals.some((a) => a.sub === u.username)
       : u.username === assignee?.sub,
   );
-  const underwriting = c.kind === "PROPERTY" || c.kind === "LIFE" || isLine(c.kind);
+  const underwriting = isLine(c.kind);
   // Con datos que faltan, la petición se prepara en su propio panel.
   const gaps = review?.gaps && review.gaps.ask.length + review.gaps.look.length > 0;
 

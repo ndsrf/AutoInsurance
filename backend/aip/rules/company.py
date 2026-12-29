@@ -1,8 +1,8 @@
-"""Decisión de cada tipo de Expediente: el paquete de la Compañía más los controles del producto (ADR 014).
+"""Decisión de cada tipo de Expediente: el paquete de la Compañía más los controles del producto (ADR 014 y 016).
 
 Los controles van aquí, en código, y ningún paquete los quita: solo se decide sin una persona con datos
-verificados, una posible prompt injection se revisa, en Life no se rechaza solo, el Semáforo de fraude en rojo va
-a SIU, el ámbar lo ve una persona y un pago sin umbral automático lleva dos firmas.
+verificados, una posible prompt injection se revisa, en un seguro de personas no se rechaza solo, el Semáforo de
+fraude en rojo va a SIU, el ámbar lo ve una persona y un pago sin umbral automático lleva dos firmas.
 """
 
 from collections.abc import Iterable
@@ -12,13 +12,11 @@ from typing import Any
 from .. import lines
 from ..contracts import Decision, DocType, Evidence, Extraction, Gap, ProductTerms, Rating, Route
 from ..lookups import LINE_LOOKUPS
-from ..rulebook import LOOKUP_FACTS, Package, line_of, section_of
+from ..rulebook import LOOKUP_FACTS, Line, Package, line_of, section_of
 from . import engine
-from .engine import Data, Fired, declares_history, judge
+from .engine import Data, Fired, judge
 from .form import fields
 from .underwriting import (
-    NO_MORTALITY,
-    UNKNOWN_ADDRESS,
     activity_rate,
     critical_doubts,
     risk_values,
@@ -30,57 +28,40 @@ from .underwriting import (
 APPROVED = "Riesgo dentro de apetito y datos verificados"
 LIGHTS = {"GREEN": "verde", "AMBER": "ambar"}
 # Si la póliza no guarda uno de estos, el mismo valor supuesto va en el antes y en el después: no cambia la variación.
-NEUTRAL = {"imc": 25, "anio_construccion": 0}
+NEUTRAL = {"imc": 25, "anio_construccion": 0, "siniestros_previos": 0}
 
 
 # --- De los datos del Expediente a los del catálogo --------------------------------------------------------
-def _property(risk: dict[str, Any], enrichment: dict[str, Any]) -> Data:
-    geo, cad = enrichment.get("geo") or {}, enrichment.get("building") or {}
-    values = {
-        k: risk.get(k) for k in ("actividad", "cubierta", "anio_construccion", "superficie", "suma_asegurada")
-    }
-    values["proteccion"] = (
-        None if risk.get("proteccion") is None else engine.protection(str(risk["proteccion"]))
-    )
-    values["siniestros_previos"] = int((enrichment.get("losses") or {}).get("count", 0))
-    unknown = {}
-    zone = {"zona_inundacion": geo.get("flood"), "zona_incendio": geo.get("fire")}
-    zone |= {"zona_cubierta": geo.get("covered"), "km_bomberos": geo.get("fire_station_km")}
-    for name, value in zone.items():
-        values[name] = value if geo.get("found") else None
-        if values[name] is None:
-            unknown[name] = UNKNOWN_ADDRESS
-    if cad.get("found"):
-        values["anio_catastro"] = cad["year"]
-        if risk.get("anio_construccion"):
-            values["diferencia_catastro"] = abs(int(risk["anio_construccion"]) - cad["year"])
-    # Si la tarifa no reconoce lo declarado, vale la clase que confirmó la Investigación.
-    known = (enrichment.get("activity") or {}).get("tariff_class")
-    return Data(values, unknown, {"actividad": known} if known else {})
+# Cómo se guardaban las respuestas de Property y Life antes de la versión 12 de los workflows.
+OLD_NAMES = {
+    "ubicacion": "geo",
+    "catastro": "building",
+    "siniestralidad": "losses",
+    "mortalidad": "actuarial",
+}
 
 
-def _life(risk: dict[str, Any], enrichment: dict[str, Any]) -> Data:
-    values = {k: risk.get(k) for k in ("edad", "profesion", "fumador", "imc", "antecedentes", "capital")}
-    if risk.get("antecedentes") is not None:
-        values["con_antecedentes"] = declares_history(risk["antecedentes"])
-    table = enrichment.get("actuarial")
-    if table and table["found"]:
-        values["mortalidad"] = table["qx_per_mille"]
-        return Data(values)
-    return Data(values, {"mortalidad": "Edad fuera de las tablas actuariales" if table else NO_MORTALITY})
+def answers(enrichment: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Lo que contestó cada Consulta, también en un Expediente anterior."""
+    if "lookups" in enrichment:
+        return enrichment["lookups"]
+    given = {name: enrichment[old] for name, old in OLD_NAMES.items() if enrichment.get(old) is not None}
+    return {"siniestralidad": {"count": 0}} | given
 
 
-def _line(kind: str, risk: dict[str, Any], enrichment: dict[str, Any], package: Package) -> Data:
-    """Un Ramo configurable: la suma y lo que han contestado sus Consultas. El resto son campos propios."""
-    values, unknown = {"suma_asegurada": risk.get("suma_asegurada")}, {}
-    for use in package.section(section_of(kind)).consultas:
-        if risk.get(use.con) is None:
-            continue  # falta un dato que ya se pide: no hay otra duda que contar
-        answer = (enrichment.get("lookups") or {}).get(use.consulta) or {"found": False}
+def _looked_up(line: Line, risk: dict[str, Any], enrichment: dict[str, Any]) -> Data:
+    """Lo que han contestado las Consultas del Ramo y, si algo no consta, por qué."""
+    values, unknown, found = {}, {}, answers(enrichment)
+    for use in line.consultas:
+        source, asked = LINE_LOOKUPS[use.consulta], use.argument(risk) is not None
+        answer = found.get(use.consulta) or {"found": False}
+        why = source.unknown if asked or use.consulta in found else source.unasked
         for key, fact in LOOKUP_FACTS[use.consulta].items():
-            values[fact.name] = answer.get(key) if answer.get("found", True) else None
-            if values[fact.name] is None:
-                unknown[fact.name] = f"Sin respuesta útil: {LINE_LOOKUPS[use.consulta].label}"
+            value = answer.get(key) if answer.get("found", True) else None
+            if value is not None:
+                values[fact.name] = value
+            elif why:
+                unknown[fact.name] = why
     return Data(values, unknown)
 
 
@@ -92,15 +73,17 @@ def risk_data(
     unclear: set[str] | None = None,
 ) -> Data:
     """`unclear`: campos vacíos que quizá estén en el documento sin haberse entendido."""
-    if lines.is_line(kind):
-        data = _line(kind, risk, enrichment, package)
-    else:
-        data = (_life if kind == "LIFE" else _property)(risk, enrichment)
-    own = engine.own_data(section_of(kind), package, risk, unclear)
+    section = section_of(kind)
+    line: Line = package.section(section)
+    data = _looked_up(line, risk, enrichment)
+    own = engine.own_data(section, package, risk, unclear)
+    values = {line.suma.campo: risk.get(line.suma.campo)} | data.values | own.values
+    # Si la tarifa no reconoce lo declarado, vale la clase que confirmó la Investigación.
+    known = (enrichment.get("activity") or {}).get("tariff_class")
     return Data(
-        data.values | own.values,
+        values | engine.derived(section, package, values),
         data.unknown | own.unknown,
-        data.alternatives,
+        {line.investigacion.actividad: known} if line.investigacion and known else {},
         own.not_applicable,
         own.surcharged,
     )
@@ -160,9 +143,11 @@ def underwrite(
     """Prima y decisión de una solicitud. Sin todos los datos no hay prima."""
     section, risk = section_of(kind), risk_values(ex)
     data = risk_data(kind, risk, enrichment, package, _unclear(ex))
-    verdict = judge(section, package, data, complete=not incomplete(kind, risk, package))
+    # Sin lo que siempre da una Consulta tampoco hay prima, aunque la solicitud esté completa.
+    unanswered = any(not package.facts(section)[name].may_miss for name in data.unknown)
+    verdict = judge(section, package, data, complete=not (unanswered or incomplete(kind, risk, package)))
     rejects = _trusted(section, package, verdict.of("rechazar"), ex, minimum)
-    if rejects and kind != "LIFE":
+    if rejects and not package.section(section).proposes_rejection:
         return verdict.rating, Decision(route=Route.AUTO_REJECT, reasons=rejects)
 
     reasons = [f"Propuesta de rechazo. {r}" for r in rejects]
@@ -171,41 +156,62 @@ def underwrite(
     researched = (enrichment.get("research") or {}).get("reasons", [])
     reasons += researched
     reviews = verdict.reviews()
-    if researched:
+    if researched and (about := package.section(section).investigacion):
         # La Investigación ya dice por qué no se clasifica, con más detalle.
-        reviews = [r for r in reviews if r != "Actividad sin clasificar en la tarifa"]
+        reviews = [r for r in reviews if r != engine.unclassified(package.facts(section)[about.actividad])]
     reasons += reviews
     if reasons:
         return verdict.rating, Decision(route=Route.HUMAN_REVIEW, reasons=list(dict.fromkeys(reasons)))
     return verdict.rating, Decision(route=Route.AUTO_APPROVE, reasons=[APPROVED])
 
 
-def will_reject(ex: Extraction, enrichment: dict[str, Any], package: Package, minimum: float) -> bool:
-    """Si Property ya se va a rechazar: entonces no hace falta investigar la actividad."""
-    data = risk_data("PROPERTY", risk_values(ex), enrichment, package)
-    verdict = judge("property", package, data, complete=False)
-    return bool(_trusted("property", package, verdict.of("rechazar"), ex, minimum))
+def will_reject(
+    kind: str, ex: Extraction, enrichment: dict[str, Any], package: Package, minimum: float
+) -> bool:
+    """Si ya se va a rechazar: entonces no hace falta investigar la actividad."""
+    section = section_of(kind)
+    data = risk_data(kind, risk_values(ex), enrichment, package)
+    verdict = judge(section, package, data, complete=False)
+    return bool(_trusted(section, package, verdict.of("rechazar"), ex, minimum))
 
 
-def needs_research(ex: Extraction, enrichment: dict[str, Any], package: Package, minimum: float) -> bool:
+def needs_research(
+    kind: str, ex: Extraction, enrichment: dict[str, Any], package: Package, minimum: float
+) -> bool:
     """Si la actividad se ha leído bien, la tarifa no la reconoce y el Expediente no se va a rechazar."""
-    risk, terms = risk_values(ex), tariff(package)
-    if terms is None or activity_rate(risk.get("actividad"), terms) is not None:
+    about, risk, terms = (
+        package.section(section_of(kind)).investigacion,
+        risk_values(ex),
+        tariff(kind, package),
+    )
+    if about is None or terms is None or activity_rate(risk.get(about.actividad), terms) is not None:
         return False
-    if incomplete("PROPERTY", risk, package) or ex.injection_flags or not sure(ex, "actividad", minimum):
+    if incomplete(kind, risk, package) or ex.injection_flags or not sure(ex, about.actividad, minimum):
         return False
-    return not will_reject(ex, enrichment, package, minimum)
+    return not will_reject(kind, ex, enrichment, package, minimum)
 
 
-def tariff(package: Package) -> ProductTerms | None:
-    """Las actividades que reconoce la tarifa, como las espera la Investigación. None si no pone precio por actividad."""
-    step = engine.prices_by("property", package, "actividad")
+def research_about(kind: str, risk: dict[str, Any], package: Package) -> dict[str, Any]:
+    """Los datos que usa la Investigación, con los nombres que ella conoce."""
+    about = package.section(section_of(kind)).investigacion
+    assert about
+    wanted = {"tomador": "tomador", "nif": "nif", "actividad": about.actividad, "direccion": about.direccion}
+    return {name: risk[field] for name, field in wanted.items() if field in risk}
+
+
+def tariff(kind: str, package: Package) -> ProductTerms | None:
+    """Las actividades que reconoce la tarifa, como las espera la Investigación. None si no se investigan."""
+    section = section_of(kind)
+    line: Line = package.section(section)
+    step = engine.prices_by(section, package, line.investigacion.actividad) if line.investigacion else None
     if step is None or step.resto is not None:
         return None
-    terms = package.property.condiciones
     rates = [{"activity": v.es, "rate": v.vale} for v in step.valores or []]
     return ProductTerms(
-        activity_rates=rates, factors={}, coverages=terms.coberturas, deductible=terms.franquicia
+        activity_rates=rates,
+        factors={},
+        coverages=line.condiciones.coberturas,
+        deductible=line.condiciones.franquicia,
     )
 
 
@@ -241,14 +247,31 @@ def rate_endorsement(
     return rating, round(total - policy["premium"], 2)
 
 
+# Lo que un Suplemento puede aportar si la póliza no lo guarda y una Consulta lo necesita.
+SUPPLIED = ("edad", "fumador")
+
+
+def policy_facts(lob: str, package: Package) -> list[str]:
+    """Datos sin los que no se puede recalcular la prima de una póliza."""
+    needed = {n for use in package.section(section_of(lob)).consultas for n in use.fields}
+    return [n for n in SUPPLIED if n in needed]
+
+
+def unmoved(package: Package, lob: str) -> list[str]:
+    """Consultas que un Suplemento no repite: lo que dicen es igual antes y después, y la variación no lo cuenta."""
+    uses = package.section(section_of(lob)).consultas
+    return [u.consulta for u in uses if {f.name for f in LOOKUP_FACTS[u.consulta].values()} <= set(NEUTRAL)]
+
+
 def line_changes(lob: str, changes: dict[str, Any], package: Package) -> tuple[dict[str, Any], list[str]]:
-    """En un Ramo configurable solo cambian la suma y las coberturas que tiene. De lo demás decide una persona."""
-    if not lines.is_line(lob):
-        return changes, []
-    out, why = dict(changes), []
-    if out.pop("direccion", None):
+    """Cambian la suma, las coberturas y, si el Ramo la tiene, la dirección. De lo demás decide una persona."""
+    out, why, line = dict(changes), [], package.section(section_of(lob))
+    if "direccion" in out and not any(f.id == "direccion" for f in line.campos):
+        del out["direccion"]
         why.append("Pide cambiar la dirección, que la póliza de este ramo no guarda")
-    known = package.section(section_of(lob)).condiciones.coberturas
+    if line.siniestros is None:
+        return out, why  # sus coberturas son las comunes a varios ramos
+    known = line.condiciones.coberturas
     if added := [c for c in out.get("coberturas", []) if c not in known]:
         why.append(f"El ramo no tiene la cobertura {', '.join(added)}")
         del out["coberturas"]
@@ -256,7 +279,7 @@ def line_changes(lob: str, changes: dict[str, Any], package: Package) -> tuple[d
 
 
 def _new_zone(enrichment: dict[str, Any]) -> str:
-    geo = enrichment.get("geo") or {}
+    geo = answers(enrichment).get("ubicacion") or {}
     if not geo.get("found"):
         return "desconocido"
     if not geo.get("covered"):
@@ -280,7 +303,8 @@ def decide_endorsement(
         return Decision(route=Route.AUTO_REJECT, reasons=["La póliza no existe en el PAS"])
     if not policy["in_force"]:
         why = "La póliza no está firmada y vigente"
-        if policy.get("lob") == "LIFE":
+        line = package.line(section_of(policy["lob"]))
+        if line.proposes_rejection if line else section_of(policy["lob"]) in lines.ON_PEOPLE:
             return Decision(route=Route.HUMAN_REVIEW, reasons=[f"Propuesta de rechazo. {why}"])
         return Decision(route=Route.AUTO_REJECT, reasons=[why])
 
@@ -314,24 +338,23 @@ def decide_endorsement(
 PAPERS = {"factura": (DocType.INVOICE, "la factura"), "informe": (DocType.REPORT, "un informe")}
 
 
-def claims_section(lob: str) -> str:
-    """Los siniestros de un Ramo configurable tienen sus propias reglas."""
-    return f"{lines.CLAIMS}{section_of(lob)}" if lines.is_line(lob) else "siniestros"
+def claims_section(package: Package, lob: str | None) -> str:
+    """Las reglas de siniestros del Ramo de la póliza o, si no tiene propias, las comunes."""
+    line = package.line(section_of(lob)) if lob else None
+    return f"{lines.CLAIMS}{line.id}" if line and line.siniestros else "siniestros"
 
 
-def has_claims(package: Package, lob: str) -> bool:
-    return claims_section(lob) in package.sections()
-
-
-def coverage_types(package: Package, lob: str = "PROPERTY") -> dict[str, str]:
-    section = claims_section(lob)
+def coverage_types(package: Package, lob: str | None = None) -> dict[str, str]:
+    section = claims_section(package, lob)
     terms = package.section(section).condiciones
     return {m.tipo: m.cobertura for m in (terms.tipos if line_of(section) else terms.cobertura_por_tipo)}
 
 
-def missing_papers(package: Package, lob: str, kind: Any, sent: Iterable[DocType | str | None]) -> list[str]:
+def missing_papers(
+    package: Package, lob: str | None, kind: Any, sent: Iterable[DocType | str | None]
+) -> list[str]:
     """Documentos que el ramo exige para ese tipo de siniestro y no han llegado."""
-    section, text, have = claims_section(lob), str(kind or "").lower(), set(sent)
+    section, text, have = claims_section(package, lob), str(kind or "").lower(), set(sent)
     if not line_of(section):
         return []
     damage = next((t for t in package.section(section).condiciones.tipos if t.tipo in text), None)
@@ -356,7 +379,7 @@ def decide_claim(
     sent: Iterable[DocType | str | None] = (),
 ) -> Decision:
     """`sent`: qué son los documentos que acompañan al parte."""
-    section = claims_section(policy.get("lob") or "PROPERTY")
+    section = claims_section(package, policy.get("lob"))
     # El rojo del motor externo bloquea toda automatización, sin excepciones.
     if fraud["level"] == "RED":
         return Decision(route=Route.SIU, reasons=fraud["alerts"])
@@ -387,7 +410,7 @@ def decide_claim(
         )
     reasons = [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]
     reasons += doubts("CLAIM", ex, package, minimum, section)
-    reasons += missing_papers(package, policy.get("lob") or "PROPERTY", claim.get("tipo"), sent)
+    reasons += missing_papers(package, policy.get("lob"), claim.get("tipo"), sent)
     if cover["covered"] is None:
         reasons.append("Tipo de siniestro sin cobertura asociada")
     if fraud["level"] != "GREEN":

@@ -20,7 +20,6 @@ import { ANSWER, KIND, LINE_LOOKUP, LOOKUP, RESEARCH_END, eur, eur0, show, timeL
 import { useApi, useSession } from "@/lib/session";
 import type { CaseDetail, CaseRow, Research, User } from "@/lib/types";
 
-const FIXED = ["PROPERTY", "LIFE", "ENDORSEMENT"];
 const TERMS: Record<string, string> = {
   suma_asegurada: "Suma asegurada",
   capital: "Capital",
@@ -40,7 +39,7 @@ export default function Page() {
 
 function Workbench() {
   const { user, users, lines } = useSession();
-  const kinds = [...FIXED, ...lines.map((l) => l.kind)];
+  const kinds = [...lines.map((l) => l.kind), "ENDORSEMENT"];
   const uw = kinds.join(",");
   const [view, setView] = useState<"mine" | "team" | "waiting" | "all">(
     user.roles.includes("underwriter") ? "mine" : "team",

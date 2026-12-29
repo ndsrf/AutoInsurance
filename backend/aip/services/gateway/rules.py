@@ -41,8 +41,6 @@ viewer = require(*SCREENS["/rules"])
 # Redactar no cambia nada, así que lo hacen los sénior y Gobierno IA. Aprobar, solo el sénior del área que cambia.
 editor = require(*SCREENS["/rules"])
 APPROVER = {
-    "property": Role.SENIOR_UNDERWRITER,
-    "life": Role.SENIOR_UNDERWRITER,
     "suplementos": Role.SENIOR_UNDERWRITER,
     "siniestros": Role.SENIOR_CLAIMS,
     "pagos": Role.SENIOR_FINANCE,
@@ -51,8 +49,8 @@ APPROVER = {
 
 
 def approver(section: str) -> Role:
-    """Los Ramos configurables, como Property; sus siniestros, como los demás siniestros."""
-    return APPROVER.get(section) or APPROVER["siniestros" if is_claims(section) else "property"]
+    """Los Ramos, suscripción; sus siniestros, como los demás siniestros."""
+    return APPROVER.get(section) or (Role.SENIOR_CLAIMS if is_claims(section) else Role.SENIOR_UNDERWRITER)
 
 
 MANUAL_BYTES = 10 * 1024 * 1024
@@ -124,7 +122,7 @@ def _blocked(rows: list[RuleVersion], row: RuleVersion) -> str | None:
     waiting = next((r for r in rows if rulebook_store.status(r, rows, _now()) == "scheduled"), None)
     if waiting:
         return f"La {waiting.version} ya está programada: cancélala antes de aprobar otra"
-    return blocker(row.evaluation, row.digest, _active(rows).version)
+    return blocker(row.evaluation, rulebook_store.package_of(row).digest(), _active(rows).version)
 
 
 def _checked(content: Any) -> Package:
@@ -150,15 +148,16 @@ def _fact(f: rulebook.Fact, own: bool = False) -> dict[str, Any]:
 def _new_line() -> dict[str, Any]:
     """Con qué se describe un Ramo que todavía no existe: sus datos fijos y las Consultas que puede pedir."""
     return {
-        "facts": [_fact(f) for f in rulebook.LINE_FACTS],
+        "facts": [_fact(f) for f in rulebook.line_facts(rulebook.SumField())],
         "claim_facts": [_fact(f) for f in rulebook.FACTS["siniestros"].values()],
-        "actions": rulebook.ACTIONS["property"],
+        "actions": rulebook.COVER_ACTIONS,
         "claim_actions": rulebook.ACTIONS["siniestros"],
         "lookups": [
             {
                 "id": name,
                 "label": use.label,
                 "description": use.use,
+                "types": use.types,
                 "facts": [_fact(f) for f in rulebook.LOOKUP_FACTS[name].values()],
             }
             for name, use in LINE_LOOKUPS.items()

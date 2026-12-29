@@ -3,7 +3,6 @@
 from typing import Any
 
 from . import prompts
-from .lines import is_line
 from .lookups import LINE_LOOKUPS, LOOKUPS
 
 # Modelo exacto, nunca un alias `latest`. Opus 5.5 admite Zero Data Retention,
@@ -84,10 +83,10 @@ AGENTS = [
             "token_budget": 60_000,
         },
     ),
-    # Uno para todos los Ramos configurables: qué campos busca se lo dice la definición de cada uno.
+    # Uno para todos los Ramos que no tienen el suyo: qué campos busca se lo dice la definición de cada uno.
     _agent(
         "line-uw-agent",
-        "Ramos configurables",
+        "Otros ramos",
         [x.name for x in LINE_LOOKUPS.values()],
         {
             "min_confidence": 0.90,
@@ -156,6 +155,7 @@ GOVERNED_BY_RULES = {
     "premium-recon-agent": {"tolerance"},
 }
 
+# El que lee cada trámite. Un Ramo sin agente propio usa `LINE_AGENT`.
 AGENT_BY_KIND = {
     "PROPERTY": "property-uw-agent",
     "LIFE": "life-uw-agent",
@@ -170,4 +170,4 @@ READERS = [*(agent for kind, agent in AGENT_BY_KIND.items() if kind != "PAYOUT")
 
 
 def agent_for(kind: str) -> str:
-    return LINE_AGENT if is_line(kind) else AGENT_BY_KIND[kind]
+    return AGENT_BY_KIND.get(kind, LINE_AGENT)

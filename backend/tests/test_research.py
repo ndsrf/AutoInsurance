@@ -58,7 +58,12 @@ def cfg(**thresholds: float) -> AgentConfig:
 
 async def start(harness, name: str, **over):
     inp = case_input("PROPERTY", "SOL", scenario(name) | over)
-    return await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    return await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
+
+
+def chosen(harness) -> list[tuple[str, str]]:
+    """Las de la Investigación, sin las que el ramo hace siempre."""
+    return [(tool, value) for tool, value in harness.world.lookups if tool in LOOKUPS]
 
 
 def last(harness) -> dict:
@@ -74,7 +79,7 @@ async def end_of(harness, handle) -> str:
 @live
 async def test_a_known_activity_is_not_researched(harness):
     await result(await start(harness, "property_auto"))
-    assert harness.world.lookups == [] and "ACTIVITY_RESEARCHED" not in harness.world.events()
+    assert chosen(harness) == [] and "ACTIVITY_RESEARCHED" not in harness.world.events()
 
 
 @pytest.mark.parametrize(
@@ -109,9 +114,11 @@ async def test_two_sources_classify_the_activity_and_the_rules_set_the_price(har
     data = scenario("property_rare_activity")
     done = await result(await start(harness, "property_rare_activity"))
     assert done.status == "PENDING_SIGNATURE"
-    assert harness.world.lookups == [(COMPANY, data["nif"]), (ACTIVITIES, data["actividad"]), (CNAE, "8211")]
+    assert chosen(harness) == [(COMPANY, data["nif"]), (ACTIVITIES, data["actividad"]), (CNAE, "8211")]
     # La misma prima que una oficina: el precio lo ponen las reglas.
-    known = underwriting.rate("PROPERTY", data | {"actividad": "Oficinas"}, last(harness)["enrichment"])
+    lookups = last(harness)["enrichment"]["lookups"]
+    answered = {"geo": lookups["ubicacion"], "losses": lookups["siniestralidad"]}
+    known = underwriting.rate("PROPERTY", data | {"actividad": "Oficinas"}, answered)
     assert last(harness)["rating"]["premium"] == known.premium == harness.world.pas["policy"]["premium"]
     responsible = [p.data["automatic"]["rules"] for p in harness.world.patches if "automatic" in p.data][-1]
     assert registry.RESEARCH in [r["rules"] for r in responsible]
@@ -134,7 +141,7 @@ async def test_a_lookup_outside_the_list_is_never_made(harness):
     harness.world.chooses = script(look(CNAE, "8211"), look("bank.transfer"), look(COMPANY))
     handle = await start(harness, "property_rare_activity")
     assert await end_of(harness, handle) == "DONE"
-    assert [tool for tool, _ in harness.world.lookups] == [COMPANY]
+    assert [tool for tool, _ in chosen(harness)] == [COMPANY]
     refused = [s["refused"] for s in last(harness)["enrichment"]["research"]["steps"]]
     assert refused == ["No está en la lista de Consultas permitidas"] * 2 + [None]
 

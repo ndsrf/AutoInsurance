@@ -1,0 +1,18 @@
+nombre: Life
+# Lo que lee la Clasificación para reconocer una solicitud.
+descripcion: Seguro de vida de una persona
+# La reserva, si la IA no responde.
+titulos: [seguro de vida]
+palabras: [fumador, tabaco, antecedentes médicos, fallecimiento, masa corporal, profesión]
+# El importe asegurado, si no se llama «Suma asegurada».
+suma: {campo: capital, etiqueta: Capital asegurado}
+# Ningún rechazo sale sin una persona. En un seguro de personas el producto no admite otra cosa.
+rechazo: propuesta
+# La tabla actuarial necesita dos datos.
+consultas:
+  mortalidad: [edad, fumador]
+calculados:
+  - id: con_antecedentes
+    etiqueta: Declara antecedentes médicos
+    declara: antecedentes
+    salvo: [ninguno, ninguna]

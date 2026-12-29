@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada.
+Aceptada. El [ADR 016](016-property-y-life-son-ramos.md) cambia una parte: Property y Life también son Ramos.
 
 ## Contexto
 

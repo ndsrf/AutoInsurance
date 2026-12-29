@@ -28,10 +28,9 @@ underwriting = require(Role.UNDERWRITER)
 
 
 async def _areas(s: AsyncSession) -> dict[str, str]:
-    """Las fijas y una por cada Ramo configurable en vigor, detrás de Property y Life."""
+    """Una por cada Ramo en vigor y, detrás, las fijas."""
     own = {kind_of(x.id): x.nombre for x in (await rules_now(s)).ramos}
-    fixed = list(AREAS.items())
-    return dict([*fixed[:2], *own.items(), *fixed[2:]])
+    return own | AREAS
 
 
 def _view(m: staffing.Member, areas: Iterable[str]) -> dict[str, Any]:
@@ -59,7 +58,7 @@ async def _member(s: AsyncSession, username: str, role: Role) -> User:
 @router.get("")
 async def members(s: Db, ident: Identity = Depends(viewer)) -> dict[str, Any]:
     """Cada persona ve a quienes comparten su rol; Gobierno IA y el superusuario, a todas."""
-    deciders = set(ROLE_OF.values())
+    deciders = {Role.UNDERWRITER, *ROLE_OF.values()}
     roles = deciders if can_see(ident.roles, {Role.GOVERNANCE}) else deciders & set(ident.roles)
     unassigned = await s.scalar(
         select(func.count()).where(

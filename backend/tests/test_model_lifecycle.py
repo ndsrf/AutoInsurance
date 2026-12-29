@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 from unittest import mock
 
-from conftest import COMPANY_A
+from conftest import COMPANY_A, part
 from fastapi import HTTPException
 from hypothesis import settings
 from hypothesis import strategies as st
@@ -165,7 +165,7 @@ class LifecycleMachine(RuleBasedStateMachine):
     def draft_rules(self, q: str) -> None:
         # Cada borrador lleva una franquicia distinta: uno igual que el que rige no se admite.
         content = COMPANY_A.model_dump(mode="json")
-        content["property"]["condiciones"] |= RULES[q] | {"franquicia": 200 + len(self.price.status)}
+        part(content, "property")["condiciones"] |= RULES[q] | {"franquicia": 200 + len(self.price.status)}
         assert self.call(rules.create_draft, rules.Draft(content=content)) == 200
         self.price.add(q)
 

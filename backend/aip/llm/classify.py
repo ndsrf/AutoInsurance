@@ -17,8 +17,6 @@ SORT = Step(TYPE_SCHEMA, mock.sort, span="llm.classify")
 UNKNOWN = "UNKNOWN"
 # Lo que puede contestar el modelo: qué significa, y el tipo y el trámite que le corresponden.
 LABELS: dict[str, tuple[str, DocType, str | None]] = {
-    "PROPERTY": ("Solicitud de seguro de un edificio, local o nave", DocType.APPLICATION, Kind.PROPERTY),
-    "LIFE": ("Solicitud de seguro de vida", DocType.APPLICATION, Kind.LIFE),
     "ENDORSEMENT": ("Petición de cambiar una póliza vigente", DocType.APPLICATION, Kind.ENDORSEMENT),
     "CLAIM": ("Parte o relato de un siniestro que se reclama", DocType.APPLICATION, Kind.CLAIM),
     "PREMIUM": ("Justificante del pago de una prima", DocType.APPLICATION, Kind.PREMIUM),
@@ -34,7 +32,7 @@ MAX_WHY = 200  # acaba en el Expediente
 
 
 def labels(ramos: Sequence[Known] = ()) -> dict[str, tuple[str, DocType, str | None]]:
-    """La lista cerrada de esta Compañía: la del producto y sus Ramos configurables."""
+    """La lista cerrada de esta Compañía: los trámites del producto y sus Ramos."""
     own = {
         lines.kind(x.id): (f"Solicitud de seguro. {x.descripcion}", DocType.APPLICATION, lines.kind(x.id))
         for x in ramos

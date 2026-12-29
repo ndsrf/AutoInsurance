@@ -593,7 +593,7 @@ def cmd_equipo(args: argparse.Namespace) -> Any:
                     "carga": m["load"],
                     "expedientes": m["open_cases"],
                 }
-                if "PROPERTY" in m["limits"]  # el reparto es solo de suscripción
+                if set(m["limits"]) - {"CLAIM", "PAYOUT", "PREMIUM"}  # el reparto es solo de suscripción
                 else {}
             )
             for m in team["members"]
@@ -682,7 +682,6 @@ def cmd_agente(args: argparse.Namespace) -> Any:
 # Quién aprueba cada sección. Son personas distintas de quien escribe el borrador (4 ojos).
 RULES_WRITER = "carlos.qa"
 RULES_APPROVER = {
-    "property": "marta.senior",
     "life": "lucia.vida",
     "suplementos": "marta.senior",
     "siniestros": "rosa.claims",
@@ -692,9 +691,9 @@ RULES_APPROVER = {
 
 
 def approver_of(section: str) -> str:
-    """Un ramo configurable lo aprueba suscripción sénior; sus siniestros, siniestros sénior."""
-    fixed = "siniestros" if section.startswith("siniestros_") else "property"
-    return RULES_APPROVER.get(section, RULES_APPROVER[fixed])
+    """Un ramo lo aprueba suscripción sénior; sus siniestros, siniestros sénior."""
+    line = "rosa.claims" if section.startswith("siniestros_") else "marta.senior"
+    return RULES_APPROVER.get(section, line)
 
 
 def rules_files(paths: list[str]) -> list[tuple[str, tuple[str, bytes]]]:
@@ -749,7 +748,7 @@ def rules_approve(version: str, who: str | None, since: str | None) -> dict[str,
     row = ok(api(READER, "GET", f"/rules/versions/{version}"))
     body = {"effective_at": since} if since else {}
     while True:
-        section = (row.get("needs") or ["property"])[0]
+        section = (row.get("needs") or [""])[0]
         approver = who or approver_of(section)
         row = ok(api(approver, "POST", f"/rules/versions/{version}/approve", json=body))
         if row["status"] != "draft" or who:

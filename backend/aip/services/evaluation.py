@@ -99,7 +99,7 @@ async def get_inspection(address: str) -> dict[str, Any]:
     return inspection(address)
 
 
-@app.get("/domain", tags=["Ramos configurables"])
+@app.get("/domain", tags=["Ramos"])
 async def get_domain(domain: str) -> dict[str, Any]:
     return exposure(domain)
 

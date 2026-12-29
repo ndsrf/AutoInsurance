@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CHANNEL, FORMAT, KIND, ROUTE, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
+import { CHANNEL, FORMAT, KIND, ROUTE, STEP, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
-import type { CaseDetail, Evidence, FieldSpec, User } from "@/lib/types";
+import type { CaseDetail, Evidence, FieldSpec, StepUse, User } from "@/lib/types";
 import { useSharedQueue } from "./team";
 import { Badge, Button, Panel, StatusBadge } from "./ui";
 
@@ -256,11 +256,19 @@ export function Fields({
       </ul>
       <p className="border-t border-line px-4 py-2 text-xs text-muted">
         {ex.summary}
-        {ex.model && ` Modelo: ${ex.model}.`}
+        {readBy(ex)}
         {hidden > 0 && ` ${hidden} datos personales ocultados al agente.`}
       </p>
     </Panel>
   );
+}
+
+/** Con qué versión de IA se hizo cada paso. Los Expedientes antiguos solo tienen uno. */
+export function readBy(ex: { model: string; steps?: StepUse[] }): string {
+  if (!ex.steps?.length) return ex.model ? ` Modelo: ${ex.model}.` : "";
+  return ex.steps
+    .map((s) => ` ${s.agent_id === "ingestion-agent" ? STEP.ingestion : STEP.interpretation}: ${s.version}, ${s.model}.`)
+    .join("");
 }
 
 export function Reasons({ c }: { c: CaseDetail }) {

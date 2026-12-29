@@ -9,7 +9,9 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Expediente | `core.cases`, `backend/aip/db.py` | Unidad de trabajo de la plataforma: una solicitud, Suplemento, siniestro, pago o cobro, con su identificador y su workflow. |
 | Motor de reglas | `backend/aip/rules/` | Funciones deterministas que calculan primas y coberturas y deciden la ruta de un Expediente. |
 | Agente de extracción | `backend/aip/activities/llm.py` | Componente que propone los datos de un documento con su cita. No decide ni tiene credenciales del PAS o del banco. |
-| Lectura | `backend/aip/llm/reading.py` | Paso de un PDF a datos con su página y su cita, antes de decidir nada con ellos. |
+| Ingesta | `ingestion-agent`, `INGEST` en `backend/aip/llm/client.py` | Primer paso del Agente de extracción: localiza el fragmento literal donde está cada dato. Es la misma para todos los ramos. |
+| Interpretación | Agente de cada ramo, `INTERPRET` en `backend/aip/llm/client.py` | Segundo paso del Agente de extracción: dice qué vale cada dato a partir de los fragmentos de la Ingesta. |
+| Lectura | `backend/aip/llm/reading.py` | Paso de un PDF o un correo a datos con su página y su cita, antes de decidir nada con ellos. |
 | Formato conocido | `backend/aip/documents/formats.py` | Maquetación de PDF que el código sabe leer entera sin IA. Si un documento no encaja del todo, no lo es. |
 | Revisión de lectura | `core.reading_reviews` | Lo que una persona dice de una Lectura: correcta, o qué campos están mal. No aprueba el Expediente. |
 | Cita verificada | `backend/aip/llm/client.py` | Texto que aparece literalmente en la página indicada y, para cifras, fechas y NIF, contiene el valor propuesto. |
@@ -30,6 +32,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Tope diario | `core.daily_payouts` | Suma máxima de pagos automáticos por día natural de Madrid (50.000 EUR). |
 | Clave de idempotencia | Cabecera `Idempotency-Key` | Identificador que hace que repetir una petición no repita su efecto. |
 | Golden Dataset | `backend/aip/evals/golden_dataset.json` | Quince casos con resultado esperado que una versión de agente debe superar, más los Casos guardados. |
+| Golden Dataset de lectura | `backend/aip/evals/reading_dataset/` | Documentos y correos con los datos que hay que sacar de cada uno. Una versión que los lea peor que la activa no se promociona. |
 | Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto. Se suma al Golden Dataset. |
 | Superusuario | `super.lectura`, rol `superuser` | Usuario que consulta todo y no puede aprobar ni cambiar nada. Maneja el simulador. |
 | QA Sampling | `backend/aip/services/gateway/quality.py` | Revisión a posteriori de una muestra de decisiones automáticas. |

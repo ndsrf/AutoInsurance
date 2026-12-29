@@ -20,7 +20,7 @@ from ...documents.reader import read_pages
 from ...evals.runner import run_case
 from ...llm.client import ProviderError
 from ...llm.schemas import SPECS, normalize
-from ...registry import AGENT_BY_KIND
+from ...registry import AGENT_BY_KIND, INGESTION
 from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
@@ -47,9 +47,11 @@ def _runnable(row: GoldenCase) -> dict[str, Any]:
 
 
 async def saved_cases(s: AsyncSession, agent_id: str) -> list[dict[str, Any]]:
-    """Solo los del agente que se evalúa: un caso de Property no frena a siniestros."""
-    rows = await s.scalars(select(GoldenCase).where(GoldenCase.agent == agent_id).order_by(GoldenCase.id))
-    return [_runnable(r) for r in rows]
+    """Solo los del agente que se evalúa: un caso de Property no frena a siniestros. A la Ingesta, todos."""
+    query = select(GoldenCase).order_by(GoldenCase.id)
+    if agent_id != INGESTION:
+        query = query.where(GoldenCase.agent == agent_id)
+    return [_runnable(r) for r in await s.scalars(query)]
 
 
 async def new_cases_blocker(s: AsyncSession, agent_id: str, report: dict[str, Any] | None) -> str | None:

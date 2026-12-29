@@ -17,7 +17,7 @@ from ...contracts import Identity, Kind, Role
 from ...db import AuditEvent, Case, LlmCall, ReadingReview, dump
 from ...documents.classify import classify
 from ...documents.reader import InvalidDocument, inspect, read_pages
-from ...llm.client import ProviderError
+from ...llm.client import Attempt, ProviderError
 from ...llm.reading import interpret
 from ...llm.schemas import SPECS
 from ...registry import AGENT_BY_KIND
@@ -176,28 +176,32 @@ async def preview(
     if kind not in SPECS:
         raise HTTPException(422, "No se reconoce el tipo de documento. Indícalo")
     cfg = await load_agent_config(AGENT_BY_KIND[kind])
-    try:
-        ex, latency = await interpret(cfg, kind, pages, reservation(cfg, None))
-    except ProviderError as e:
-        raise HTTPException(503, str(e)) from e
-    except ApplicationError as e:
-        raise HTTPException(409, e.message) from e
-    if ex.provider != "none":
+    digest = hashlib.sha256(data).hexdigest()
+
+    async def count(a: Attempt) -> None:
         # Sin Expediente, pero el consumo cuenta igual.
         s.add(
             LlmCall(
                 workflow_id=f"preview:{ident.sub}",
-                agent_id=cfg.agent_id,
-                config_version=cfg.version,
-                prompt_version=cfg.prompt_version,
-                provider=ex.provider,
-                model=ex.model,
-                document_sha256=hashlib.sha256(data).hexdigest(),
-                tokens_in=ex.tokens_in,
-                tokens_out=ex.tokens_out,
-                latency_ms=latency,
+                agent_id=a.agent_id,
+                config_version=a.config_version,
+                prompt_version=a.prompt_version,
+                provider=a.provider,
+                model=a.model,
+                document_sha256=digest,
+                tokens_in=a.tokens_in,
+                tokens_out=a.tokens_out,
+                latency_ms=a.latency_ms,
+                error=a.error,
             )
         )
         await s.commit()
+
+    try:
+        ex, _ = await interpret(cfg, kind, pages, reservation(cfg, None), count)
+    except ProviderError as e:
+        raise HTTPException(503, str(e)) from e
+    except ApplicationError as e:
+        raise HTTPException(409, e.message) from e
     reason = confirmation_reason(ex.reading)
     return {"kind": kind, "needs_person": reason, "extraction": ex.model_dump(mode="json")}

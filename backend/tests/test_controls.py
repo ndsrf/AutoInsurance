@@ -98,8 +98,9 @@ async def test_every_model_call_leaves_a_redacted_trace_even_when_it_fails(monke
         attempts.append(a)
 
     await client.extract(CFG, "CLAIM", pages("claim_normal"), trace=record)
-    assert [(a.provider, a.error) for a in attempts] == [("down", "caído"), ("mock", None)]
-    assert attempts[1].response["fields"]
+    assert [(a.provider, a.error) for a in attempts] == [("down", "caído"), ("mock", None)] * 2
+    assert [a.agent_id for a in attempts[::2]] == ["ingestion-agent", CFG.agent_id]
+    assert attempts[1].response["fields"] and attempts[3].response["fields"]
     assert not [a for a in attempts if "B29000011" in a.user]
 
 

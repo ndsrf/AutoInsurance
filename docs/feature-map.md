@@ -12,14 +12,17 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/document-reading/spec.md](../openspec/specs/document-reading/spec.md)  
 **Pantalla:** `/readings`  
-**Workflow:** todos los que reciben un PDF  
-**Código:** `backend/aip/documents/reader.py`, `backend/aip/documents/ocr.py`, `backend/aip/documents/formats.py`, `backend/aip/documents/classify.py`, `backend/aip/documents/variants.py`, `backend/aip/llm/reading.py`, `backend/aip/rules/reading.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/readings.py`, `backend/tests/test_reading.py`, `scripts/cli.py`, `frontend/app/readings/page.tsx`
+**Workflow:** todos los que reciben un documento  
+**Código:** `backend/aip/documents/reader.py`, `backend/aip/documents/ocr.py`, `backend/aip/documents/formats.py`, `backend/aip/documents/classify.py`, `backend/aip/documents/variants.py`, `backend/aip/llm/reading.py`, `backend/aip/llm/client.py`, `backend/aip/evals/reading.py`, `backend/aip/rules/reading.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/readings.py`, `backend/tests/test_reading.py`, `backend/tests/test_steps.py`, `scripts/cli.py`, `frontend/app/readings/page.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
 | `property_changed` | Property con el formato cambiado | `PENDING_REVIEW` |
 | `property_scanned` | Property escaneada | `PENDING_REVIEW` |
 | `claim_other_format` | Siniestro en otro formato | `PENDING_REVIEW` |
+| `property_logo_table` | Property con logo y tabla | `PENDING_REVIEW` |
+| `claim_letter` | Siniestro en una carta | `PENDING_REVIEW` |
+| `life_email` | Life en un correo sin PDF | `PENDING_REVIEW` |
 
 ## `underwriting` · Suscripción
 
@@ -111,7 +114,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/agent-governance/spec.md](../openspec/specs/agent-governance/spec.md)  
 **Pantalla:** `/governance`  
-**Código:** `backend/aip/registry.py`, `backend/aip/services/gateway/governance.py`, `backend/aip/evals/runner.py`, `backend/aip/activities/llm.py`, `frontend/app/governance/page.tsx`
+**Código:** `backend/aip/registry.py`, `backend/aip/services/gateway/governance.py`, `backend/aip/evals/runner.py`, `backend/aip/evals/reading.py`, `backend/aip/activities/llm.py`, `backend/tests/test_steps.py`, `frontend/app/governance/page.tsx`
 
 ## `privacy` · Privacidad
 

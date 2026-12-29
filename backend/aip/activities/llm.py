@@ -30,14 +30,14 @@ async def extract_document(kind: Kind, doc: DocumentRef, cfg: AgentConfig) -> Ex
     async def trace(a: Attempt) -> None:
         """Deja constancia de cada llamada, también de las que fallan y pasan al respaldo."""
         key_id = key_id_for(workflow_id)
-        uri, digest = await store_trace(key_id, asdict(a) | {"prompt_version": cfg.prompt_version})
+        uri, digest = await store_trace(key_id, asdict(a))
         async with Session() as s:
             s.add(
                 LlmCall(
                     workflow_id=workflow_id,
-                    agent_id=cfg.agent_id,
-                    config_version=cfg.version,
-                    prompt_version=cfg.prompt_version,
+                    agent_id=a.agent_id,
+                    config_version=a.config_version,
+                    prompt_version=a.prompt_version,
                     provider=a.provider,
                     model=a.model,
                     document_sha256=doc.sha256,

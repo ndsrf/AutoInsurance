@@ -22,6 +22,8 @@ class Format:
     blocks: dict[str, str] = field(default_factory=dict)  # título de apartado -> campo en prosa
 
 
+# Primer renglón del PDF en el que se guarda el texto de un correo.
+MAIL_TITLE = "Correo del bróker"
 COMMON = (r"Presentado por [^\n]+\. Documento ficticio de demostración\.",)
 
 

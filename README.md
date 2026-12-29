@@ -76,15 +76,16 @@ El panel **Simulador Demo**, a la derecha, hace de bróker, de firmante y de ban
 
 10. **Un PDF distinto.** Con Laura Medina, lanza «Siniestro en otro formato» y abre **Lecturas**: compara cada dato con el PDF,
    marca lo que esté mal y guarda. En «Probar un PDF» puedes subir uno tuyo sin crear ningún expediente.
-11. **Qué ha pasado.** En **Pólizas**, elige una póliza: verás en orden todos sus pasos y si cada uno fue automático, de una
+11. **Un correo sin PDF.** Con Ana García, en «Correo de un bróker», elige Property en **Rellenar con un ejemplo**, cambia lo que
+    quieras del texto y envíalo. Se abre un expediente con la cita de cada dato, y espera a que su responsable lo confirme.
+12. **Qué ha pasado.** En **Pólizas**, elige una póliza: verás en orden todos sus pasos y si cada uno fue automático, de una
     persona o de un tercero. La misma lista aparece al abrir un siniestro, un pago o cualquier expediente.
-12. **Un caso raro.** Con Carlos Ruiz, abre un expediente de Property y pulsa **Guardar en el Golden Dataset**. Di qué
+13. **Un caso raro.** Con Carlos Ruiz, abre un expediente de Property y pulsa **Guardar en el Golden Dataset**. Di qué
     decisión debería salir, lee cómo queda sin datos personales y guárdalo. Está en **Inspección aleatoria**, y desde ahí se retira.
-
-13. **Falta un dato.** Con Ana García, lanza «Life con un dato sin contestar» y abre la pestaña **Esperando**: la petición ya ha
+14. **Falta un dato.** Con Ana García, lanza «Life con un dato sin contestar» y abre la pestaña **Esperando**: la petición ya ha
     salido. En «Correo de un bróker», elige el expediente en **Contesta a**, escribe `Fumador: No` y envía: vuelve a la cola
     con la prima calculada, para que su responsable lo confirme.
-14. **Cada uno con su límite.** Con Carlos Ruiz, lanza «Life fuera de la edad de contratación» y ábrelo en **Equipo**. Carlos es
+15. **Cada uno con su límite.** Con Carlos Ruiz, lanza «Life fuera de la edad de contratación» y ábrelo en **Equipo**. Carlos es
     sénior, pero su límite en Life es 0: no puede decidir ni reasignar. Las reglas solo proponen rechazarlo. Entra como Marta Vidal
     y pásaselo a otra persona. Los límites están en la pantalla **Equipo**.
     Después, con Laura Medina, lanza «Siniestro a tramitador» y ábrelo: supera sus 5.000 €, así que lo aprueba Hugo Rivas.
@@ -204,6 +205,8 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros remitentes
 ./seguros correo data/samples/01_property_auto_aprobable.pdf --de produccion@nortebrokers.example
 ./seguros correo data/samples/07_claim_fraudulento.pdf
+./seguros correo --ejemplo LIFE                                            # sin PDF, con un texto ya escrito
+./seguros correo --asunto "Seguro de vida" --texto "Tomador: Eva Gil. Edad: 41. Fumador: No"
 ./seguros correo data/samples/01_property_auto_aprobable.pdf --suplantado   # se rechaza
 
 # Lanzar cualquier caso y seguirlo
@@ -228,7 +231,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent
 
-# Comprobar los 23 casos contra su resultado esperado
+# Comprobar los 26 casos contra su resultado esperado
 ./seguros verificar
 ```
 
@@ -246,6 +249,9 @@ Para una IA basta con pedírselo: [AGENTS.md](AGENTS.md) le explica las normas d
 | Formato conocido que ha cambiado | La IA | Una persona confirma. El motivo dice qué falta o qué es nuevo |
 | Otro formato | La IA | Una persona confirma |
 | Escaneado, o con letras ilegibles | OCR local y después la IA | Una persona confirma |
+| Un correo sin PDF | La IA, a partir del texto | Una persona confirma |
+
+Si el correo de una solicitud nueva trae un PDF, se lee el PDF y el texto del correo no se tiene en cuenta.
 
 El código solo da por conocido un documento si encaja entero: una etiqueta de más, un renglón nuevo o un importe
 ambiguo bastan para que pase a la IA y a una persona.
@@ -258,6 +264,27 @@ entonces se lee sin IA.
 
 Los formatos conocidos son los de los PDF de ejemplo. Sin claves, la IA es un lector simulado que solo entiende las variantes de
 la demo; no se ha medido el acierto de un modelo real. El OCR lee texto impreso, hasta 12 páginas por documento.
+
+![Un correo escrito en el simulador, abierto como expediente con la cita resaltada](docs/capturas/correo-sin-pdf.webp)
+
+### Dos pasos de IA, cada uno a su ritmo
+
+1. **Ingesta**: localiza en el documento o en el correo el fragmento donde está cada dato. Es una para todos los ramos.
+2. **Interpretación**: dice qué vale cada dato a partir de esos fragmentos. Hay una por tipo de solicitud.
+
+En **Gobierno IA**, cada paso tiene su modelo, su prompt y sus versiones. Se crea un borrador de uno, se evalúa junto al otro tal
+como está en marcha y lo promociona otra persona. Los expedientes abiertos siguen con la pareja con la que empezaron.
+
+### El Golden Dataset de lectura
+
+Son 19 documentos y correos con los datos que hay que sacar de cada uno: formato conocido, formato cambiado, logo y tabla, carta,
+escaneado y correo sin PDF. Una versión que acierte menos que la activa en cualquiera de los seis, o que dé un valor que no está, no se
+puede promocionar. El informe dice si el dato se perdió en la Ingesta o en la Interpretación.
+
+![Un borrador de la Ingesta evaluado formato a formato frente a la versión activa](docs/capturas/ingesta-por-formato.webp)
+
+Los ficheros y [cómo añadir uno](backend/aip/evals/reading_dataset/README.md) están en `backend/aip/evals/reading_dataset`.
+Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave.
 
 ## Qué pasa si falta un dato
 
@@ -397,7 +424,7 @@ Se versionan los valores, no la fórmula. Ver [ADR 006](docs/adr/006-registro-de
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 15 casos del Golden Dataset. Una aprobación indebida lo bloquea |
+| `make eval` | Los 15 casos del Golden Dataset y los 19 de lectura. Una aprobación indebida o un dato inventado lo bloquean |
 | `make gates` | Rompe diez reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |

@@ -117,6 +117,7 @@ class ReadFormat(StrEnum):
     CHANGED = "CHANGED"  # lleva el título conocido, pero no encaja
     OTHER = "OTHER"
     SCANNED = "SCANNED"  # alguna página ha necesitado OCR
+    EMAIL = "EMAIL"  # el texto de un correo
 
 
 class Reading(BaseModel):
@@ -128,6 +129,16 @@ class Reading(BaseModel):
     only_gaps: bool = False  # las diferencias son solo datos que no están
     ocr_pages: list[int] = []
     unread_pages: list[int] = []
+
+
+class StepUse(BaseModel):
+    """Versión de IA que hizo un paso de la lectura."""
+
+    agent_id: str
+    version: str
+    provider: str
+    model: str
+    prompt_version: str
 
 
 class Extraction(BaseModel):
@@ -143,6 +154,8 @@ class Extraction(BaseModel):
     prompt_version: str = ""
     tokens_in: int = 0
     tokens_out: int = 0
+    steps: list[StepUse] = []
+    located: list[str] = []  # campos para los que la Ingesta encontró un fragmento
 
     def val(self, name: str) -> Any:
         f = self.fields.get(name)
@@ -165,6 +178,9 @@ class AgentConfig(BaseModel):
     shadow_version: str | None = None
     shadow_thresholds: dict[str, float] | None = None
     responsible: Person | None = None  # quien responde de lo que decide sin intervención
+    # Versión de la Ingesta, fijada a la vez. Sin ella, un solo paso lee e interpreta: así siguen
+    # los Expedientes que ya estaban abiertos cuando se separaron.
+    ingestion: AgentConfig | None = None
 
 
 class ActivityRate(BaseModel):

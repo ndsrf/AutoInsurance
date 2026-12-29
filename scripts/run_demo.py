@@ -9,6 +9,7 @@ import os
 import random
 import sys
 import time
+import uuid
 from typing import Any
 
 import httpx
@@ -29,6 +30,7 @@ from client import (
     ok,
     poll,
     reply,
+    send_email,
     tokens,
     wait,
 )
@@ -153,7 +155,12 @@ def readings() -> None:
     section("3. Lectura de documentos")
     c = wait(launch("claim_other_format"), "PENDING_REVIEW")
     check("Otro formato: leído con IA y a una persona", "no estándar" in reasons(c), reasons(c))
-    check("...con el modelo anotado", len(c["llm_calls"]) == 1, c["llm_calls"])
+    used = [s["agent_id"] for s in c["data"]["extraction"]["steps"]]
+    check(
+        "...en dos pasos, cada uno con su versión anotada",
+        len(c["llm_calls"]) == 2 and used == ["ingestion-agent", "claims-agent"],
+        used,
+    )
     path = f"/readings/{c['id']}/review"
     r = api("ana.underwriter", "POST", path, json={})
     check("Un rol ajeno no revisa la lectura", r.status_code == 403, r.text)
@@ -189,6 +196,26 @@ def readings() -> None:
     after = len(ok(api(READER, "GET", "/cases?limit=500")))
     check("Probar un PDF no abre ningún Expediente", r["kind"] == "PROPERTY" and before == after, r["kind"])
     ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de lectura"))
+
+
+def emails() -> None:
+    section("3b. Solicitudes sin PDF")
+    sender = "produccion@nortebrokers.example"
+    for mail in ok(api(READER, "GET", "/sim/mailbox"))["emails"]:
+        sent = send_email(sender, uuid.uuid4().hex, subject=mail["subject"], body=mail["body"])
+        c = wait(ok(sent)["case_id"], "PENDING_REVIEW")
+        check(
+            f"Solo con el texto del correo: {mail['kind']} a una persona",
+            c["kind"] == mail["kind"] and "sin PDF" in reasons(c),
+            reasons(c),
+        )
+        ex = c["data"]["extraction"]
+        cited = [f for f in ex["fields"].values() if f["value"] is not None]
+        check("...cada dato con su cita", bool(cited) and all(f["verified"] for f in cited), cited)
+        who = "laura.claims" if c["kind"] == "CLAIM" else assignee(c["id"])
+        ok(decide(who, c["id"], "REJECT", justification="Prueba de correo sin PDF"))
+    r = send_email(sender, uuid.uuid4().hex, subject="Hola", body="¿Comemos el jueves?")
+    check("Un correo que no pide nada se rechaza con el motivo", r.status_code == 422, r.text)
 
 
 def endorsements() -> None:
@@ -649,6 +676,7 @@ def main() -> int:
         services()
         policy = underwriting()
         readings()
+        emails()
         endorsements()
         claims()
         premiums(policy)

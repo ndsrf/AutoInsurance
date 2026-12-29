@@ -13,6 +13,7 @@ from reportlab.lib.units import cm
 from reportlab.platypus import HRFlowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 from ..money import euros
+from .formats import MAIL_TITLE
 
 INK = HexColor("#1d2b36")
 ACCENT = HexColor("#0f5c63")
@@ -215,6 +216,11 @@ def letter(title: str, text: str) -> bytes:
     paragraphs = [Paragraph(escape(line), BODY) for line in text.splitlines() if line.strip()]
     SimpleDocTemplate(out, pagesize=A4, title=title, invariant=1).build([Paragraph(title, H1), *paragraphs])
     return out.getvalue()
+
+
+def mail_pdf(subject: str, body: str) -> bytes:
+    """Una solicitud que llega solo por correo: el asunto también puede llevar datos."""
+    return letter(MAIL_TITLE, f"{subject.strip()}\n{body.strip()}".strip())
 
 
 def premium_receipt(d: dict[str, Any]) -> bytes:

@@ -24,10 +24,14 @@ async def check_kill_switch(agent_id: str) -> None:
 def reservation(cfg: AgentConfig, workflow_id: str | None):
     """`reserve` para `client.extract`: veta la llamada y limita los tokens de salida."""
     budget = int(cfg.thresholds.get("token_budget", 0))
+    agents = [cfg.agent_id, *([cfg.ingestion.agent_id] if cfg.ingestion else [])]
+    asked = 0  # sin Expediente no queda registro que sumar: cuenta lo previsto en los pasos anteriores
 
     async def reserve(estimate: int) -> None:
-        await check_kill_switch(cfg.agent_id)
-        used = 0
+        nonlocal asked
+        for agent in agents:
+            await check_kill_switch(agent)
+        used = asked
         if workflow_id:
             async with Session() as s:
                 used = await s.scalar(
@@ -41,6 +45,8 @@ def reservation(cfg: AgentConfig, workflow_id: str | None):
                 f"Presupuesto de tokens agotado: {used} usados + {estimate} previstos, de {budget}",
                 "TokenBudgetExceeded",
             )
+        if not workflow_id:
+            asked += estimate
         client.OUTPUT_LIMIT.set(min(left, client.MAX_OUTPUT_TOKENS))
 
     return reserve

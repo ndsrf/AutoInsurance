@@ -131,6 +131,7 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
             }
             for k, f in extraction.get("fields", {}).items()
         },
+        "lectura": {"formato": (extraction.get("reading") or {}).get("format"), "pasos": steps(extraction)},
         "eventos": [f"{e['event']} ({e['actor']})" for e in c["audit"]],
         "portal": PORTAL + SCREEN.get(c["kind"], "/underwriting"),
     }
@@ -144,6 +145,15 @@ def missing(c: dict[str, Any]) -> dict[str, dict[str, str]] | None:
     fields = c["data"]["extraction"]["fields"]
     names = {"no_estan": gaps["ask"], "mirar_en_el_documento": gaps["look"]}
     return {k: {n: (fields.get(n) or {}).get("note") or "" for n in v} for k, v in names.items()}
+
+
+def steps(extraction: dict[str, Any]) -> dict[str, str]:
+    """Con qué versión de IA se hizo cada paso de la lectura."""
+    names = {True: "ingesta", False: "interpretacion"}
+    return {
+        names[s["agent_id"] == "ingestion-agent"]: f"{s['agent_id']} {s['version']} ({s['model']})"
+        for s in extraction.get("steps", [])
+    }
 
 
 def reviewer(c: dict[str, Any]) -> str:
@@ -202,13 +212,20 @@ def cmd_remitentes(args: argparse.Namespace) -> Any:
 
 
 def cmd_correo(args: argparse.Namespace) -> Any:
-    path = Path(args.pdf)
+    subject, body = args.asunto, args.texto
+    if args.ejemplo:
+        found = ok(api(READER, "GET", "/sim/mailbox"))["emails"]
+        mail = next(e for e in found if e["kind"] == args.ejemplo)
+        subject, body = subject or mail["subject"], mail["body"]
+    path = Path(args.pdf) if args.pdf else None
     r = send_email(
         args.de,
         args.message_id or uuid.uuid4().hex,
-        path.name,
-        path.read_bytes(),
+        path.name if path else "",
+        path.read_bytes() if path else None,
         "fail" if args.suplantado else "pass",
+        subject,
+        body,
     )
     return settle(ok(r)["case_id"], args)
 
@@ -302,6 +319,7 @@ def cmd_leer(args: argparse.Namespace) -> Any:
         "paginas_ocr": ex["reading"]["ocr_pages"],
         "paginas_sin_leer": ex["reading"]["unread_pages"],
         "leido_con": "código" if ex["provider"] == "none" else ex["model"],
+        "pasos": steps(ex),
         "necesita_persona": r["needs_person"],
         "campos": {
             k: {
@@ -690,8 +708,15 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--qa", action="store_true", help="forzar que entre en la muestra de QA")
     waits(s)
     add("remitentes", cmd_remitentes, "Brókeres y PDF de ejemplo para simular un correo")
-    s = add("correo", cmd_correo, "Envía un PDF como correo de un bróker")
-    s.add_argument("pdf")
+    s = add("correo", cmd_correo, "Envía un correo de un bróker, con PDF o solo con texto")
+    s.add_argument("pdf", nargs="?")
+    s.add_argument("--asunto", default="")
+    s.add_argument("--texto", default="", help="sin PDF, es la solicitud entera; con PDF no se lee")
+    s.add_argument(
+        "--ejemplo",
+        choices=["PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM"],
+        help="un correo ya escrito, sin PDF",
+    )
     s.add_argument("--de", default="produccion@atlas-correduria.example", metavar="REMITENTE")
     s.add_argument("--suplantado", action="store_true", help="el correo no supera DMARC")
     s.add_argument("--message-id", help="repetirlo simula una entrega duplicada")
@@ -890,6 +915,10 @@ def main(argv: list[str] | None = None) -> int:
         p.error("cada corrección se escribe como campo=valor")
     if args.comando == "responder" and not (args.texto or args.pdf or args.completa):
         p.error("la respuesta necesita --texto, --pdf o --completa")
+    if args.comando == "correo" and not (args.pdf or args.texto or args.ejemplo):
+        p.error("el correo necesita un PDF, --texto o --ejemplo")
+    if args.comando == "correo" and args.ejemplo and (args.pdf or args.texto):
+        p.error("--ejemplo ya trae el texto y va sin PDF")
     if args.comando == "producto" and (args.operacion in ("evaluar", "promocionar")) != bool(args.version):
         p.error("evaluar y promocionar necesitan una versión; ver y borrador no llevan ninguna")
     if args.comando == "banco" and args.operacion == "confirmar" and not args.referencia:

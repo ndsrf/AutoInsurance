@@ -2,7 +2,7 @@
 
 import re
 
-from .schemas import HEDGES
+from .schemas import HEDGES, SPECS
 
 PATTERNS = [
     ("IBAN", re.compile(r"\bES\d{2}(?:\s?\d{4}){5}\b")),
@@ -18,6 +18,12 @@ LABELLED = {
     "DIRECCION": ("Dirección del riesgo", "Situación del inmueble", "Nueva dirección del riesgo",
                   "Nueva situación"),
 }  # fmt: skip
+ANY_LABEL = "|".join(
+    sorted(
+        {re.escape(f.label) for fields in SPECS.values() for f in fields}
+        | {re.escape(label) for labels in LABELLED.values() for label in labels}
+    )
+)
 MIN_NAME = 4
 
 INJECTION = [
@@ -37,7 +43,11 @@ class Redactor:
     def redact_pages(self, pages: list[str]) -> list[str]:
         """Oculta también nombres y domicilios, en todos los sitios donde se repitan."""
         for kind, labels in LABELLED.items():
-            rx = re.compile(rf"(?m)^[ \t]*(?:{'|'.join(map(re.escape, labels))}):[ \t]*(.+?)[ \t]*$")
+            names = "|".join(map(re.escape, labels))
+            # En un correo caben varios datos en un renglón: el nombre acaba donde empieza el siguiente.
+            rx = re.compile(
+                rf"(?mi)(?:^[ \t]*|[.;,][ \t]+)(?:{names}):[ \t]*(.+?)(?=[.;,][ \t]+(?:{ANY_LABEL}):|\.?[ \t]*$)"
+            )
             for value in [v for page in pages for v in rx.findall(page)]:
                 # Con una duda al lado («aproximadamente»…) el modelo tiene que poder leerla.
                 if len(value) >= MIN_NAME and not HEDGES.search(value) and "[[" not in value:

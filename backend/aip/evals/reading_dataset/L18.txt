@@ -1,0 +1,14 @@
+Asunto: Nueva solicitud multirriesgo
+Hola, os paso los datos del cliente:
+
+Tomador: Textil Moncayo SA
+NIF/CIF: A50440040
+Actividad: Comercio textil
+Dirección del riesgo: Gran Vía 45, Bilbao
+Año de construcción: 2009
+Material de cubierta: Teja
+Protección contra incendios: Extintores
+Suma asegurada: 640.000,00 EUR
+
+Marta Ruiz
+Norte Brokers

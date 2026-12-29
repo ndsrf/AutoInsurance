@@ -24,6 +24,7 @@ from ...contracts import (
 )
 from ...db import Broker, Case, CaseSequence, IngestKey, Policy, Session, idempotent
 from ...documents.classify import classify
+from ...documents.formats import MAIL_TITLE
 from ...documents.generator import letter
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.schemas import SPECS
@@ -200,11 +201,21 @@ async def submit(
         if kind not in SPECS:
             raise HTTPException(422, "No se reconoce el tipo de documento. Indícalo al enviarlo por la API")
         document = (filename, data, count)
+    elif not case and structured is None:
+        kind = classify([message])
+        if kind not in SPECS:
+            raise HTTPException(
+                422,
+                "No se reconoce qué pide el correo. Nómbralo («seguro multirriesgo», «seguro de vida», "
+                "«suplemento», «parte de siniestro» o «justificante de transferencia») o adjunta un PDF",
+            )
+        mail = letter(MAIL_TITLE, message)
+        document, text = ("correo.pdf", mail, inspect(mail)), message
     files = [document] if document else []
     if case:
         kind = Kind(case.kind)
         if message:
-            mail = letter(f"Correo del bróker sobre {case.id}", message)
+            mail = letter(f"{MAIL_TITLE} sobre {case.id}", message)
             files.insert(0, ("correo.pdf", mail, inspect(mail)))
             text = f"{message}\n{text}"
         if not files:
@@ -302,7 +313,20 @@ async def receive_email(
         case = await _open_case(m.group(), broker)
         reference = case.id if case and not case.closed_at else None
     if data is None and not reference:
-        raise HTTPException(422, "Adjunta un PDF o pon en el asunto la referencia del Expediente")
+        if not body.strip():
+            raise HTTPException(
+                422, "Escribe la solicitud en el correo, adjunta un PDF o pon en el asunto la referencia"
+            )
+        if m := REFERENCE.search(message):
+            # Parece una respuesta: abrir otro Expediente con ella lo duplicaría.
+            raise HTTPException(
+                422,
+                f"{m.group().upper()} no es un Expediente abierto tuyo. Quita la referencia o adjunta un PDF",
+            )
+        if len(body) > MAX_TEXT:
+            raise HTTPException(422, "El correo es demasiado largo: envía la solicitud en un PDF")
+        # Entero, también lo reenviado: en una solicitud nueva los datos pueden venir del cliente.
+        message = f"{subject.strip()}\n{body.strip()}".strip()
     return await submit(
         channel=Channel.EMAIL,
         broker_id=broker,
@@ -329,7 +353,8 @@ async def email(
 ) -> dict[str, Any]:
     """Correo ya recibido por el MTA (simulado), con los resultados de autenticación.
 
-    Si el asunto lleva la referencia de un Expediente del bróker, es una respuesta y se une a él.
+    Si el asunto lleva la referencia de un Expediente del bróker, es una respuesta y se une a él. Sin
+    referencia ni PDF, el texto es una solicitud nueva.
     """
     return await receive_email(
         sender=sender,

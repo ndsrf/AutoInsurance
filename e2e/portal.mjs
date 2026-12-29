@@ -122,6 +122,22 @@ await step("Confianza baja: la suscriptora corrige y aprueba", async () => {
   await gone(item(id));
 });
 
+await step("Solicitud escrita en el correo, sin PDF: se lee en dos pasos y la confirma su responsable", async () => {
+  await simulator.getByLabel("Rellenar con un ejemplo").selectOption("PROPERTY");
+  const body = simulator.getByLabel("Texto del correo");
+  await body.fill(`${await body.inputValue()}\n\nGracias por la rapidez.`);
+  await simulator.scrollIntoViewIfNeeded();
+  await shot("18-correo-sin-pdf");
+  await simulator.getByRole("button", { name: "Enviar correo" }).click();
+  const id = await caseId("Correo aceptado");
+  await openAsResponsible(id);
+  await main.getByText(/Llegó solo por correo, sin PDF/).first().waitFor();
+  await main.getByText(/Ingesta: .*Interpretación: /).waitFor();
+  await shot("19-lectura-de-un-correo");
+  await button("Aprobar").click();
+  await gone(item(id));
+});
+
 await step("Alta suma: dos firmas de personas distintas", async () => {
   const id = await launch("Property de alta suma (4 ojos)");
   await openAsResponsible(id);
@@ -345,6 +361,19 @@ await step("Kill Switch: Property pasa a cola humana al instante", async () => {
   await module("Gobierno IA");
   await panel.getByRole("button", { name: "Reactivar" }).click();
   await panel.getByRole("button", { name: "Pausar" }).waitFor();
+});
+
+await step("La Ingesta se evalúa por separado, formato a formato", async () => {
+  await as("admin.arch");
+  await module("Gobierno IA");
+  const panel = main.locator("section", { hasText: "ingestion-agent" }).last();
+  await panel.getByRole("button", { name: "Nuevo borrador" }).click();
+  await panel.getByLabel("Notas del cambio").fill("Prueba del recorrido");
+  await panel.getByRole("button", { name: "Crear borrador" }).click();
+  const draft = panel.locator("tr", { hasText: "Borrador" }).first();
+  await draft.getByRole("button", { name: "Evaluar" }).click();
+  await draft.getByText(/Correo sin PDF: \d+ de \d+ datos/).waitFor();
+  await shot("20-ingesta-por-formato");
 });
 
 await step("Producto: una tarifa nueva se evalúa y se promociona", async () => {

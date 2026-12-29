@@ -31,7 +31,15 @@ MIN_ROUTE_ACCURACY = 0.90
 Overrides = dict[str, tuple[dict[str, float], str]]
 
 
-def agent_config(agent_id: str, overrides: Overrides, model: tuple[str, str] | None = None) -> AgentConfig:
+def agent_config(
+    agent_id: str,
+    overrides: Overrides,
+    model: tuple[str, str] | None = None,
+    ingestion: AgentConfig | None = None,
+) -> AgentConfig:
+    """Con la Ingesta indicada o, sin ella, la inicial del registro."""
+    if ingestion is None and agent_id in registry.READERS:
+        ingestion = agent_config(registry.INGESTION, overrides)
     base = next(a for a in registry.AGENTS if a["agent_id"] == agent_id)
     thresholds, prompt = overrides.get(agent_id, (base["thresholds"], base["prompt_template"]))
     return AgentConfig(
@@ -44,6 +52,7 @@ def agent_config(agent_id: str, overrides: Overrides, model: tuple[str, str] | N
         fallback_model=registry.FALLBACK[1],
         prompt_template=prompt,
         thresholds=thresholds,
+        ingestion=ingestion,
     )
 
 
@@ -102,7 +111,8 @@ def decide(case: dict[str, Any], ex: Extraction, t: dict[str, float]) -> str:
 
 
 def cases_for(agent_id: str) -> int:
-    return sum(c["agent"] == agent_id for c in json.loads(DATASET.read_text()))
+    """La Ingesta es de todos los ramos: le valen todos los casos."""
+    return sum(agent_id in (registry.INGESTION, c["agent"]) for c in json.loads(DATASET.read_text()))
 
 
 async def run_case(case: dict[str, Any], cfg: AgentConfig) -> dict[str, Any]:
@@ -147,12 +157,13 @@ async def run_evals(
     overrides: Overrides | None = None,
     saved: Sequence[dict[str, Any]] = (),
     models: dict[str, tuple[str, str]] | None = None,
+    ingestion: AgentConfig | None = None,
 ) -> dict[str, Any]:
     """`saved` son los casos guardados desde Expedientes. Se suman a los del código, sin sustituirlos."""
     overrides = overrides or {}
     source = json.loads(DATASET.read_text())
     results = [
-        await run_case(c, agent_config(c["agent"], overrides, (models or {}).get(c["agent"])))
+        await run_case(c, agent_config(c["agent"], overrides, (models or {}).get(c["agent"]), ingestion))
         for c in [*source, *saved]
     ]
     sizes = [len(c["expected"]["fields"]) for c in [*source, *saved]]

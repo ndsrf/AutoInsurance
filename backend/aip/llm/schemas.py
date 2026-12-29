@@ -137,6 +137,29 @@ OUTPUT_SCHEMA: dict[str, Any] = {
 }
 
 
+# Lo que devuelve la Ingesta: dónde se habla de cada campo, sin decir qué significa.
+LOCATE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["fields"],
+    "properties": {
+        "fields": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "page", "quote"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "page": {"type": "integer"},
+                    "quote": {"type": "string"},
+                },
+            },
+        },
+    },
+}
+
+
 def normalize(raw: str, type_: str) -> Any:
     """Convierte el texto propuesto por el modelo. Devuelve None si no es válido."""
     raw = raw.strip()

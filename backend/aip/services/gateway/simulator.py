@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ... import config
 from ...contracts import Channel, Identity, Kind
 from ...db import Case, Endorsement, IncomingTransfer, Policy
-from ...documents.variants import render, sample_pdf
+from ...documents.variants import prose, render, sample_pdf
 from ...llm.schemas import SPECS
 from ...reference import BLOCKED_BROKER, BROKERS
 from ...samples import SAMPLE_FILES, SCENARIOS
@@ -23,6 +23,14 @@ from .deps import check_visible, http, visible_kinds
 from .ingest import receive_email, simulating, submit, validate_structured
 
 router = APIRouter(prefix="/sim", tags=["Simulador"], dependencies=[Depends(simulating)])
+
+# Correos de ejemplo, sin PDF, para escribir a partir de ellos.
+EMAILS = {
+    "PROPERTY": "property_auto",
+    "LIFE": "life_auto",
+    "CLAIM": "claim_normal",
+    "ENDORSEMENT": "endorsement_auto",
+}
 
 # Escenario del que salen los datos de ejemplo de una solicitud completa.
 COMPLETE = {"PROPERTY": "property_auto", "LIFE": "life_auto"}
@@ -60,6 +68,12 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
         for name, scenario in SAMPLE_FILES.items()
         if SCENARIOS[scenario].kind in kinds
     ]
+    emails = []
+    for kind, scenario in EMAILS.items():
+        if kind not in kinds:
+            continue
+        subject, body = prose(kind, SCENARIOS[scenario].build(random.Random(secrets.randbits(64))))
+        emails.append({"kind": kind, "subject": subject, "body": body})
     waiting = await s.scalars(
         select(Case)
         .where(Case.status == "WAITING_BROKER", Case.kind.in_(kinds))
@@ -78,7 +92,7 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
         for c in waiting
         if c.broker_id in domains
     ]
-    return {"senders": senders, "samples": samples, "requests": requests}
+    return {"senders": senders, "samples": samples, "emails": emails, "requests": requests}
 
 
 @router.get("/complete/{case_id}.pdf")
@@ -150,6 +164,9 @@ async def build(s: AsyncSession, scenario_id: str) -> tuple[str, dict[str, Any]]
 
 @router.post("/launch", status_code=202)
 async def launch(body: Launch, s: Db) -> dict[str, Any]:
+    written = getattr(SCENARIOS.get(body.scenario), "layout", None) == "email"
+    if written and body.channel not in ("EMAIL", "API_JSON"):
+        raise HTTPException(422, "Este caso no lleva PDF: solo se puede enviar por correo o por la API JSON")
     kind, data = await build(s, body.scenario)
     await s.close()  # devuelve la conexión: el envío abre las suyas
     broker_id, name, domain = random.choice(BROKERS)
@@ -162,6 +179,18 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
             kind=Kind(kind),
             structured=validate_structured(kind, clean),
             force_qa=body.force_qa,
+        )
+    if written:
+        subject, text = prose(kind, data)
+        return await receive_email(
+            sender=f"produccion@{domain}",
+            message_id=secrets.token_hex(8),
+            checks={"SPF": "pass", "DKIM": "pass", "DMARC": "pass"},
+            data=None,
+            filename="",
+            force_qa=body.force_qa,
+            subject=subject,
+            body=text,
         )
     pdf = render(SCENARIOS[body.scenario].layout, kind, {**data, "broker": name})
     filename = f"{body.scenario}_{secrets.token_hex(3)}.pdf"

@@ -118,11 +118,19 @@ export interface FieldSpec {
 }
 
 export interface Reading {
-  format: "STANDARD" | "CHANGED" | "OTHER" | "SCANNED";
+  format: "STANDARD" | "CHANGED" | "OTHER" | "SCANNED" | "EMAIL";
   name: string | null;
   differences: string[];
   ocr_pages: number[];
   unread_pages: number[];
+}
+
+/** Versión de IA que hizo un paso de la lectura: primero la Ingesta y después la Interpretación. */
+export interface StepUse {
+  agent_id: string;
+  version: string;
+  model: string;
+  prompt_version: string;
 }
 
 export interface CaseData {
@@ -134,6 +142,7 @@ export interface CaseData {
     summary: string;
     provider: string;
     model: string;
+    steps?: StepUse[];
     redacted: Record<string, number>;
     injection_flags: string[];
   };

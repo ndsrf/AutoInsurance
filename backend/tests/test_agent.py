@@ -44,7 +44,11 @@ async def test_confidence_drops_with_ambiguous_wording():
     ],
 )
 async def test_invented_figures_are_discarded(monkeypatch, value, quote):
-    async def liar(model, kind, system, user, safe):
+    honest = client.PROVIDERS["mock"]
+
+    async def liar(model, kind, system, user, material, step):
+        if step is client.INGEST:  # localiza bien: el que miente es el segundo paso
+            return await honest(model, kind, system, user, material, step)
         fake = {"name": "suma_asegurada", "value": value, "page": 4, "quote": quote, "confidence": 1}
         return client.RawAnswer({"fields": [fake], "summary": ""}, "mock", "m", 1, 1, 0)
 
@@ -59,9 +63,9 @@ async def test_agent_never_sees_personal_data(monkeypatch):
     seen = []
     original = client.PROVIDERS["mock"]
 
-    async def spy(model, kind, system, user, safe):
+    async def spy(model, kind, system, user, material, step):
         seen.append(user)
-        return await original(model, kind, system, user, safe)
+        return await original(model, kind, system, user, material, step)
 
     monkeypatch.setitem(client.PROVIDERS, "mock", spy)
     source = pages("claim_normal")
@@ -100,7 +104,7 @@ async def test_provider_fallback(monkeypatch):
     async def down(*_):
         raise client.ProviderError("caído")
 
-    async def backup(model, kind, system, user, safe):
+    async def backup(model, kind, system, user, material, step):
         return client.RawAnswer({"fields": [], "summary": ""}, "openai", model, 1, 1, 0)
 
     monkeypatch.setattr(config, "MOCK_LLM", False)

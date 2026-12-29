@@ -7,6 +7,9 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - Antes de abrir el Expediente se comprueba cabecera PDF, tamaño (15 MB), páginas (1 a 60), que se pueda abrir y la firma EICAR. No hay antivirus real.
 - El prompt indica que el contenido es externo y que no se obedezcan sus instrucciones. Además, unos patrones buscan frases de prompt injection; si aparecen, el Expediente no se aprueba solo. Son pocos patrones y se pueden esquivar. En cualquier tipo de Expediente son motivo de revisión, salvo que antes se aplique un rechazo o una derivación a SIU.
 - Solo un Formato conocido, leído por código, sigue sin una persona. Lo leído con IA u OCR espera a que alguien lo confirme, también si la decisión fuera un rechazo.
+- Un correo sin PDF pasa los mismos controles de remitente y nunca sigue solo. Su texto se guarda como documento cifrado.
+- La Interpretación solo recibe fragmentos que el código ha encontrado en la página. Una instrucción escondida fuera de ellos
+  no le llega, pero sí a la Ingesta, que ve el documento entero ya redactado.
 - En una página cubierta por una imagen se lee lo que se ve, con OCR, y no la capa de texto que traiga. El OCR es local y va antes de la redacción de datos personales. No se detecta texto oculto, por ejemplo blanco sobre blanco, en páginas sin escanear.
 - La salida del modelo se valida: esquema JSON, conversión de tipos y Cita verificada. Lo que no se verifica queda con confianza 0.
 - Una respuesta del bróker solo se une a un Expediente abierto de ese mismo bróker; con la referencia de otro se contesta como si no existiera. Pasa los mismos controles que un envío nuevo, no sustituye un dato fiable sin que alguien elija y nunca termina en una decisión automática.

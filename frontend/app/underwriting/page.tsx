@@ -60,7 +60,7 @@ function Workbench() {
   return (
     <>
       <PageTitle title="Underwriter Workbench" />
-      <div className="grid gap-4 xl:grid-cols-[20rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[20rem_minmax(0,1fr)]">
         <Panel className="self-start">
           <Tabs
             value={view}
@@ -162,7 +162,7 @@ function Detail({ id }: { id: string }) {
   const { geo, building, losses, actuarial } = en ?? {};
 
   return (
-    <div className="grid min-w-0 gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">
+    <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">
       <div className="min-w-0 space-y-4">
         <Panel>
           <CaseHeader c={c} />

@@ -98,7 +98,7 @@ export default function Page() {
           { id: "all", label: "Todas" },
         ]}
       />
-      <div className="grid gap-4 xl:grid-cols-[18rem_1fr]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[18rem_1fr]">
         <Panel className="self-start">
           {rows.data && shown.length === 0 && <Empty>No hay lecturas aquí.</Empty>}
           <ul className="max-h-[70vh] divide-y divide-line overflow-y-auto">
@@ -171,7 +171,7 @@ function Detail({ row, onReviewed }: { row: Row; onReviewed: () => void }) {
           ))}
         </div>
       </Panel>
-      <div className="grid gap-4 2xl:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-2">
         <DocumentViewer c={c} focus={focus} onFocus={setFocus} />
         <ReviewFields
           c={c}

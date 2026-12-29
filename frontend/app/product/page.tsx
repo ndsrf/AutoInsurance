@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, RoleGate, Table, Tabs } from "@/components/ui";
+import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Table, Tabs } from "@/components/ui";
 import { Row } from "@/components/case";
 import { ROUTE, eur, num, pct } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
@@ -61,15 +61,7 @@ const VERSION_STATUS = {
 } as const;
 const field = "mt-1 w-full min-w-0 rounded-md border border-line bg-surface px-2 py-1.5";
 
-export default function Page() {
-  return (
-    <RoleGate roles={["senior_underwriter", "ai_governance"]}>
-      <Products />
-    </RoleGate>
-  );
-}
-
-function Products() {
+export default function Products() {
   const { user } = useSession();
   const [tab, setTab] = useState<Lob>("PROPERTY");
   const { data, error, reload } = useApi<Product[]>("/product");

@@ -36,7 +36,7 @@ imágenes y tarda unos minutos. Después abre <http://localhost:3000>.
 | Qué | Dirección | Acceso |
 | --- | --- | --- |
 | Portal | <http://localhost:3000> | Usuario en la cabecera, sin contraseña |
-| Temporal UI | <http://localhost:8233> | Descifra con la sesión del portal |
+| Temporal UI | <http://localhost:8233> | Descifra con la sesión del portal, según el rol |
 | MinIO | <http://localhost:9001> | `aipadmin` / `aipadmin-dev-only` |
 | Gateway, Swagger | <http://localhost:8000/docs> | Token de `POST /login` en Auth |
 | Auth, Swagger | <http://localhost:8001/docs> | |
@@ -48,7 +48,9 @@ imágenes y tarda unos minutos. Después abre <http://localhost:3000>.
 
 ## Recorrido de 5 minutos
 
-Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de bróker, de firmante y de banco.
+Todo se hace en el portal. Al elegir usuario en la cabecera, el menú y el simulador se quedan con lo que esa persona puede ver.
+El panel **Simulador Demo**, a la derecha, hace de bróker, de firmante y de banco. Para verlo todo sin cambiar de usuario, elige
+**Superusuario**: consulta todas las pantallas, pero no aprueba ni cambia nada.
 
 1. **Llega un correo.** Con Ana García, en «Correo de un bróker», deja `01_property_auto_aprobable.pdf` y pulsa
    **Enviar correo**. En la pestaña **Todos** aparece el expediente aprobado sin intervención, con la página y la cita de cada
@@ -65,9 +67,9 @@ Todo se hace en el portal. El panel **Simulador Demo**, a la derecha, hace de br
    cobra una sola vez aunque se reintente.
 7. **Primas.** En **Primas**, lanza «Prima en tránsito» y pulsa **Confirmar** en «Banco»: el proceso despierta y
    actualiza el PAS. «Prima con descuadre» queda en manos de Finanzas.
-8. **Kill Switch.** Con Alex Molina, en **Gobierno IA**, pausa Property y lanza «Property auto-aprobable»: pasa a la
-   cola humana sin llamar al agente. Reactívalo.
-9. **Derecho al olvido.** En **Privacidad**, pulsa **Ver cifrado** en un caso y luego **Borrar datos** de ese cliente: el
+8. **Kill Switch.** Con Alex Molina, en **Gobierno IA**, pausa Property. Alex no ve pólizas ni expedientes: cambia a Ana y lanza
+   «Property auto-aprobable», que pasa a la cola humana sin llamar al agente. Lo reactiva Nuria Sanz, no quien lo pausó.
+9. **Derecho al olvido.** Con Alex, en **Privacidad**, pulsa **Ver cifrado** en un caso y luego **Borrar datos** de ese cliente: el
    historial sigue ahí, pero nadie puede leerlo.
 
 10. **Un PDF distinto.** Con Laura Medina, lanza «Siniestro en otro formato» y abre **Lecturas**: compara cada dato con el PDF,
@@ -114,6 +116,10 @@ Y las primas: una con descuadre, otra en tránsito y otra cobrada.
 
 ![Paneles de los agentes, con el de Property en pausa](docs/capturas/gobierno-kill-switch.webp)
 
+**Superusuario.** Ve todas las pantallas y maneja el simulador, pero no aprueba ni cambia nada.
+
+![Menú completo del superusuario, con la marca de solo lectura y un expediente abierto](docs/capturas/superusuario.webp)
+
 ### Lo que se rechaza o se desvía
 
 | **Correo suplantado**. Falla DMARC y no se crea ningún expediente. | **Remitente desconocido**. Solo entran los brókeres registrados. |
@@ -126,9 +132,9 @@ Y las primas: una con descuadre, otra en tránsito y otra cobrada.
 
 ### Lo que una persona no puede saltarse
 
-| **Rechazar sin explicar**. La justificación es obligatoria. | **Rol sin acceso**. Laura no puede entrar en Gobierno IA. |
+| **Rechazar sin explicar**. La justificación es obligatoria. | **Rol sin acceso**. Alex no tiene Pólizas en su menú y, si escribe la dirección, no entra. |
 | --- | --- |
-| ![Aviso: la justificación es obligatoria](docs/capturas/rechazo-sin-justificar.webp) | ![Laura Medina no tiene acceso a este módulo](docs/capturas/rol-sin-acceso.webp) |
+| ![Aviso: la justificación es obligatoria](docs/capturas/rechazo-sin-justificar.webp) | ![Alex Molina no tiene acceso a la pantalla Pólizas](docs/capturas/rol-sin-acceso.webp) |
 | **4 ojos en suscripción**. Ana ya ha firmado y falta otra persona. | **4 ojos en pagos**. David no puede firmar dos veces: falta Elena. |
 | ![Decisión con dos firmas: Ana García ha firmado y falta Carlos Ruiz](docs/capturas/suscripcion-4-ojos.webp) | ![Pago con dos firmas: David Soler ha firmado y falta Elena Prat](docs/capturas/pago-4-ojos.webp) |
 | **Suplemento con mucho aumento**. Compara la póliza vigente con lo pedido. | **Kill Switch**. Con el agente en pausa, el caso llega sin leer y no se aprueba hasta completar los datos. |

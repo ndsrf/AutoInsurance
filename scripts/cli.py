@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 from client import (
+    READER,
     ApiError,
     api,
     broker_request,
@@ -119,11 +120,12 @@ def missing(c: dict[str, Any]) -> dict[str, dict[str, str]] | None:
 
 def reviewer(c: dict[str, Any]) -> str:
     queue = c["queue"] or (c["data"].get("review") or {}).get("queue") or ""
-    return REVIEWER.get(queue, "ana.underwriter")
+    by_kind = {"CLAIM": "CLAIMS", "PAYOUT": "FINANCE", "PREMIUM": "FINANCE"}.get(c["kind"], "UNDERWRITING")
+    return REVIEWER[queue or by_kind]
 
 
 def payout_of(claim_id: str) -> dict[str, Any] | None:
-    r = api("admin.arch", "GET", f"/cases/payout-{claim_id}")
+    r = api(READER, "GET", f"/cases/payout-{claim_id}")
     return None if r.status_code == 404 else ok(r)
 
 
@@ -142,7 +144,7 @@ def settle(case_id: str, args: argparse.Namespace) -> dict[str, Any]:
 
 
 def cmd_escenarios(args: argparse.Namespace) -> Any:
-    return ok(api("admin.arch", "GET", "/sim/scenarios"))
+    return ok(api(READER, "GET", "/sim/scenarios"))
 
 
 def cmd_lanzar(args: argparse.Namespace) -> Any:
@@ -150,7 +152,7 @@ def cmd_lanzar(args: argparse.Namespace) -> Any:
 
 
 def cmd_remitentes(args: argparse.Namespace) -> Any:
-    return ok(api("admin.arch", "GET", "/sim/mailbox"))
+    return ok(api(READER, "GET", "/sim/mailbox"))
 
 
 def cmd_correo(args: argparse.Namespace) -> Any:
@@ -239,7 +241,7 @@ def cmd_leer(args: argparse.Namespace) -> Any:
     form = {"kind": args.tipo} if args.tipo else {}
     r = ok(
         api(
-            "admin.arch",
+            READER,
             "POST",
             "/readings/preview",
             data=form,
@@ -263,9 +265,9 @@ def cmd_leer(args: argparse.Namespace) -> Any:
 
 
 def cmd_lecturas(args: argparse.Namespace) -> Any:
-    rows = ok(api("admin.arch", "GET", "/readings"))
+    rows = ok(api(READER, "GET", "/readings"))
     return {
-        "por_formato": ok(api("admin.arch", "GET", "/readings/summary")),
+        "por_formato": ok(api(READER, "GET", "/readings/summary")),
         "por_revisar": [
             {
                 "id": r["id"],
@@ -280,7 +282,7 @@ def cmd_lecturas(args: argparse.Namespace) -> Any:
 
 
 def cmd_revisar_lectura(args: argparse.Namespace) -> Any:
-    who = args.como or REVIEWER.get(case(args.expediente)["queue"] or "", "admin.arch")
+    who = args.como or reviewer(case(args.expediente))
     wrong = {name: value for name, _, value in (f.partition("=") for f in args.mal)}
     return ok(api(who, "POST", f"/readings/{args.expediente}/review", json={"wrong": wrong}))
 
@@ -293,12 +295,12 @@ def cmd_versiones(args: argparse.Namespace) -> Any:
             "actual": v["current"],
             "expedientes_abiertos": v["open_cases"],
         }
-        for v in ok(api("admin.arch", "GET", "/workflows/versions"))
+        for v in ok(api(READER, "GET", "/workflows/versions"))
     ]
 
 
 def cmd_cola(args: argparse.Namespace) -> Any:
-    rows = ok(api("admin.arch", "GET", "/cases?status=PENDING_REVIEW&limit=500"))
+    rows = ok(api(READER, "GET", "/cases?status=PENDING_REVIEW&limit=500"))
     return [
         {"id": c["id"], "cola": c["queue"], "titulo": c["title"], "motivo": (c["reasons"] or [""])[0]}
         for c in rows
@@ -341,18 +343,18 @@ def cmd_corregir(args: argparse.Namespace) -> Any:
 
 
 def cmd_pendiente(args: argparse.Namespace) -> Any:
-    return ok(api("admin.arch", "GET", "/sim/pending"))
+    return ok(api(READER, "GET", "/sim/pending"))
 
 
 def cmd_firmar(args: argparse.Namespace) -> Any:
     action = "REJECT" if args.rechazar else "SIGN"
-    return ok(api("admin.arch", "POST", f"/sim/sign/{args.referencia}", json={"action": action}))
+    return ok(api(READER, "POST", f"/sim/sign/{args.referencia}", json={"action": action}))
 
 
 def cmd_banco(args: argparse.Namespace) -> Any:
     if args.operacion == "perder-respuesta":
-        return ok(api("admin.arch", "POST", "/sim/lose-next-bank-response"))
-    return ok(api("admin.arch", "POST", f"/sim/confirm-transfer/{args.referencia}"))
+        return ok(api(READER, "POST", "/sim/lose-next-bank-response"))
+    return ok(api(READER, "POST", f"/sim/confirm-transfer/{args.referencia}"))
 
 
 def cmd_agente(args: argparse.Namespace) -> Any:
@@ -373,7 +375,7 @@ def cmd_producto(args: argparse.Namespace) -> Any:
         if args.operacion == "evaluar" and not row["evaluation"]["passed"]:
             raise Mismatch(product_view(row))
         return product_view(row)
-    product = next(p for p in ok(api("admin.arch", "GET", "/product")) if p["lob"] == args.ramo)
+    product = next(p for p in ok(api(READER, "GET", "/product")) if p["lob"] == args.ramo)
     if args.operacion == "ver":
         return [product_view(v) for v in product["versions"]]
     terms = next(v for v in product["versions"] if v["status"] == "active")["terms"]
@@ -432,7 +434,7 @@ class Numbers(argparse.Action):
 
 def cmd_verificar(args: argparse.Namespace) -> Any:
     """Lanza escenarios y compara el estado final con el que declara el catálogo."""
-    catalogue = {s["id"]: s for s in ok(api("admin.arch", "GET", "/sim/scenarios"))}
+    catalogue = {s["id"]: s for s in ok(api(READER, "GET", "/sim/scenarios"))}
     wanted = args.escenario or list(catalogue)
     if unknown := set(wanted) - set(catalogue):
         raise ApiError(404, f"Escenarios desconocidos: {', '.join(sorted(unknown))}")
@@ -461,7 +463,7 @@ BASE = {"PROPERTY": "property_auto", "LIFE": "life_auto"}
 
 def cmd_cosechar(args: argparse.Namespace) -> Any:
     """Convierte una discrepancia de QA en un borrador de caso para el Golden Dataset."""
-    found = ok(api("admin.arch", "GET", "/qa/golden-candidates"))
+    found = ok(api(READER, "GET", "/qa/golden-candidates"))
     candidate = next((g for g in found if g["case_id"] == args.expediente), None)
     if candidate is None:
         raise ApiError(404, "Ese expediente no es candidato: márcalo antes como discrepancia en QA")
@@ -513,7 +515,7 @@ def _typed(value: Any) -> str:
 
 
 def cmd_casos_guardados(args: argparse.Namespace) -> Any:
-    return ok(api("admin.arch", "GET", "/qa/golden-cases"))
+    return ok(api(READER, "GET", "/qa/golden-cases"))
 
 
 def cmd_retirar_caso(args: argparse.Namespace) -> Any:
@@ -572,7 +574,7 @@ def parser() -> argparse.ArgumentParser:
         "Pasos de una póliza o un expediente: automáticos, de personas o de terceros",
     )
     s.add_argument("referencia", metavar="poliza|expediente")
-    s.add_argument("--como", metavar="USUARIO", default="admin.arch", help="cada rol ve solo sus expedientes")
+    s.add_argument("--como", metavar="USUARIO", default=READER, help="cada rol ve solo sus expedientes")
     s = add("leer", cmd_leer, "Qué se entiende de un PDF, sin abrir ningún expediente")
     s.add_argument("pdf")
     s.add_argument("--tipo", choices=["PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM"])

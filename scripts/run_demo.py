@@ -17,6 +17,7 @@ from client import (
     CODEC,
     GATEWAY,
     PAS,
+    READER,
     api,
     broker_request,
     case,
@@ -179,10 +180,10 @@ def readings() -> None:
     check("Escaneado: leído con OCR", c["data"]["extraction"]["reading"]["ocr_pages"] == [1, 2, 3, 4])
     page = api("ana.underwriter", "GET", f"/cases/{c['id']}/pages/4.png?quote=Suma asegurada")
     check("...y se puede ver la página", page.is_success and page.content[:4] == b"\x89PNG", page.status_code)
-    before = len(ok(api("admin.arch", "GET", "/cases?limit=500")))
+    before = len(ok(api(READER, "GET", "/cases?limit=500")))
     pdf = api("ana.underwriter", "GET", f"/cases/{c['id']}/document.pdf").content
     r = ok(api("ana.underwriter", "POST", "/readings/preview", files={"file": ("a.pdf", pdf)}))
-    after = len(ok(api("admin.arch", "GET", "/cases?limit=500")))
+    after = len(ok(api(READER, "GET", "/cases?limit=500")))
     check("Probar un PDF no abre ningún Expediente", r["kind"] == "PROPERTY" and before == after, r["kind"])
     ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de lectura"))
 
@@ -229,7 +230,7 @@ def claims() -> None:
         c["data"]["fraud"]["level"] == "RED",
         c["data"].get("fraud"),
     )
-    r = api("admin.arch", "GET", f"/cases/payout-{c['id']}")
+    r = api(READER, "GET", f"/cases/payout-{c['id']}")
     check("...sin orden de pago", r.status_code == 404, r.status_code)
 
     c = launch("claim_four_eyes")
@@ -250,7 +251,7 @@ def claims() -> None:
 def premiums(policy: str) -> None:
     section("6. Conciliación de primas")
     ok(api("ana.underwriter", "POST", f"/sim/sign/{policy}", json={}))
-    h = ok(api("admin.arch", "GET", f"/policies/{policy}/history"))
+    h = ok(api(READER, "GET", f"/policies/{policy}/history"))
     modes = {s["event"]: s["mode"] for s in h["steps"]}
     check(
         "Historial de la póliza: emisión automática, revisión de una persona y firma de un tercero",
@@ -339,19 +340,42 @@ def security() -> None:
     again = ok(http.post(f"{GATEWAY}/ingest/submissions", json=body, headers=headers))
     check("Reenvío con la misma Idempotency-Key: un solo expediente", first["case_id"] == again["case_id"])
     c = wait(first["case_id"], "PENDING_SIGNATURE")
-    proof = ok(api("admin.arch", "GET", f"/governance/encryption/{c['id']}"))
+    proof = ok(api(READER, "GET", f"/governance/encryption/{c['id']}"))
     check("Event History cifrado y legible con clave", proof["readable"] and nif in proof["plaintext"], proof)
+    proof = ok(api("admin.arch", "GET", f"/governance/encryption/{c['id']}"))
+    check("...pero Gobierno IA no ve el contenido", proof["readable"] and not proof["plaintext"], proof)
     r = api("laura.claims", "POST", f"/governance/customers/{c['customer_ref']}/shred")
     check("Solo Gobierno puede borrar un cliente", r.status_code == 403, r.status_code)
     poll(lambda: case(c["id"])["archived_at"], "archivo WORM")
     check("Historial archivado en el bucket WORM", True)
     ok(api("admin.arch", "POST", f"/governance/customers/{c['customer_ref']}/shred"))
-    proof = ok(api("admin.arch", "GET", f"/governance/encryption/{c['id']}"))
+    proof = ok(api(READER, "GET", f"/governance/encryption/{c['id']}"))
     check("Crypto-shredding: el historial queda ilegible", not proof["readable"], proof)
 
 
+def visibility() -> None:
+    section("9. Qué ve cada persona")
+    c = wait(launch("property_low_confidence"), "PENDING_REVIEW")
+    policy = "POL-2026-1001"
+    for path in (f"/cases/{c['id']}", "/cases", "/pas/policies", f"/policies/{policy}/history", "/readings",
+                 "/finance/transfers", "/qa/samples", "/sim/pending"):  # fmt: skip
+        hidden, seen = api("admin.arch", "GET", path), api(READER, "GET", path)
+        check(
+            f"{path}: Gobierno IA no, el superusuario sí",
+            (hidden.status_code, seen.status_code) == (403, 200),
+            (hidden.status_code, seen.status_code),
+        )
+    for path in ("/governance/agents", "/governance/audit", "/product", "/qa/kpis"):
+        check(f"{path}: el superusuario también lo ve", api(READER, "GET", path).is_success)
+    r = decide(READER, c["id"])
+    check("El superusuario no puede aprobar", r.status_code == 403 and "solo consulta" in r.text, r.text)
+    r = api(READER, "PUT", "/governance/kill-switches/property-uw-agent", json={"engaged": True})
+    check("...ni pausar un agente", r.status_code == 403, r.text)
+    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de permisos"))
+
+
 def governance() -> None:
-    section("9. Gobierno IA")
+    section("10. Gobierno IA")
     agent = next(
         a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "property-uw-agent"
     )
@@ -386,7 +410,7 @@ def governance() -> None:
 
 
 def golden_cases() -> None:
-    section("10. Casos guardados en el Golden Dataset")
+    section("11. Casos guardados en el Golden Dataset")
     agent = next(
         a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "property-uw-agent"
     )
@@ -441,7 +465,7 @@ def golden_cases() -> None:
 
 
 def product() -> None:
-    section("11. Registro de producto")
+    section("12. Registro de producto")
     path = "/product/PROPERTY"
 
     def active() -> dict[str, Any]:
@@ -487,7 +511,7 @@ def product() -> None:
 
 
 def missing_data() -> None:
-    section("11. Datos que faltan")
+    section("13. Datos que faltan")
     c = wait(launch("life_unanswered"), "WAITING_BROKER")
     asked = c["data"]["request"]
     check("Falta un dato: se pide solo y sin pasar por la cola", asked["automatic"] and not c["queue"], asked)
@@ -497,19 +521,19 @@ def missing_data() -> None:
     mine = broker_request(c["id"])["sender"]
     other = next(
         s["address"]
-        for s in ok(api("admin.arch", "GET", "/sim/mailbox"))["senders"]
+        for s in ok(api(READER, "GET", "/sim/mailbox"))["senders"]
         if s["address"] != mine
         and s["address"].startswith("produccion@")
         and s["name"] in ("Norte Brokers", "Atlas Correduría")
     )
     r = reply(c["id"], "Fumador: No", sender=other)
     check("La referencia de otro bróker no sirve", r.status_code == 404, r.text)
-    before = len(ok(api("admin.arch", "GET", "/cases?limit=500")))
+    before = len(ok(api(READER, "GET", "/cases?limit=500")))
     ok(reply(c["id"], "Fumador: No"))
     c = wait(c["id"], "PENDING_REVIEW")
     smoker = c["data"]["extraction"]["fields"]["fumador"]
     check("Respuesta en el texto del correo: dato con su cita", smoker["value"] is False, smoker)
-    check("...en el mismo expediente", len(ok(api("admin.arch", "GET", "/cases?limit=500"))) == before)
+    check("...en el mismo expediente", len(ok(api(READER, "GET", "/cases?limit=500"))) == before)
     check("...con prima, a la espera de que alguien confirme", bool(c["premium"]), reasons(c))
     ok(decide("ana.underwriter", c["id"]))
     wait(c["id"], "PENDING_SIGNATURE")
@@ -540,6 +564,7 @@ def main() -> int:
         premiums(policy)
         kill_switches()
         security()
+        visibility()
         governance()
         golden_cases()
         product()

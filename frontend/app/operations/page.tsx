@@ -13,7 +13,6 @@ import {
   ErrorNote,
   PageTitle,
   Panel,
-  RoleGate,
   Stat,
   StatusBadge,
   Table,
@@ -62,11 +61,9 @@ const BANK: Record<string, [string, Tone]> = {
 
 export default function Page() {
   return (
-    <RoleGate roles={["claims_handler", "finance", "ai_governance"]}>
-      <Suspense fallback={<p className="text-muted">Cargando…</p>}>
-        <Operations />
-      </Suspense>
-    </RoleGate>
+    <Suspense fallback={<p className="text-muted">Cargando…</p>}>
+      <Operations />
+    </Suspense>
   );
 }
 

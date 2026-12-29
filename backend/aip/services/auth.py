@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from .. import config
 from ..db import Broker, User, dump
+from ..security.access import kinds_for, screens_for
 from ..security.identity import SESSION_COOKIE
 from .common import Db, make_app
 
@@ -85,9 +86,14 @@ async def discovery() -> dict[str, Any]:
     }
 
 
+def _profile(user: User) -> dict[str, Any]:
+    """La persona y lo que puede ver: el portal arma su menú con esto."""
+    return dump(user) | {"screens": screens_for(user.roles), "kinds": kinds_for(user.roles)}
+
+
 @app.get("/users", tags=["Demo"])
 async def users(s: Db) -> list[dict[str, Any]]:
-    return [dump(u) for u in await s.scalars(select(User).order_by(User.username))]
+    return [_profile(u) for u in await s.scalars(select(User).order_by(User.username))]
 
 
 @app.post("/login", tags=["Demo"])
@@ -100,7 +106,7 @@ async def login(body: LoginRequest, response: Response, s: Db) -> dict[str, Any]
     # Las cookies de localhost se comparten entre puertos: así el Codec Server reconoce
     # la sesión cuando Temporal Web UI le pide descifrar.
     response.set_cookie(SESSION_COOKIE, token, max_age=TTL, httponly=True, samesite="lax")
-    return {"access_token": token, "token_type": "Bearer", "expires_in": TTL, "user": dump(user)}
+    return {"access_token": token, "token_type": "Bearer", "expires_in": TTL, "user": _profile(user)}
 
 
 @app.post("/oauth/token", tags=["OIDC"])

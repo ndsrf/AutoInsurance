@@ -25,6 +25,7 @@ USERS = [
     # Segundas firmas: quien propone un cambio o pausa un agente no lo aprueba ni lo reactiva.
     ("marta.senior", "Marta Vidal", "Suscriptora sénior", ["underwriter", "senior_underwriter"]),
     ("nuria.gov", "Nuria Sanz", "Gobierno IA (segunda firma)", ["ai_governance"]),
+    ("super.lectura", "Superusuario", "Lo ve todo, solo lectura", ["superuser"]),
 ]
 
 

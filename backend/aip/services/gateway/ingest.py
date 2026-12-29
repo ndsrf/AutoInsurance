@@ -27,7 +27,8 @@ from ...documents.classify import classify
 from ...documents.generator import letter
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.schemas import SPECS
-from ...security.identity import STAFF, require
+from ...security.access import CASEWORK
+from ...security.identity import require
 from ...storage import store_document
 from ...temporal import connect
 from .deps import workflow_update
@@ -65,7 +66,9 @@ QUOTED = re.compile(
 )
 MAX_TEXT = 20_000
 
-broker_or_staff = require(Role.BROKER, *STAFF)
+# Quien maneja el simulador hace de bróker: por eso también puede el superusuario.
+simulating = require(*CASEWORK, Role.SUPERUSER)
+broker_or_staff = require(Role.BROKER, *CASEWORK, Role.SUPERUSER)
 
 
 async def _broker(broker_id: str) -> Broker:
@@ -322,7 +325,7 @@ async def email(
     spf: Annotated[Literal["pass", "fail"], Form()] = "fail",
     dkim: Annotated[Literal["pass", "fail"], Form()] = "fail",
     dmarc: Annotated[Literal["pass", "fail"], Form()] = "fail",
-    _: Identity = Depends(require(*STAFF)),
+    _: Identity = Depends(simulating),
 ) -> dict[str, Any]:
     """Correo ya recibido por el MTA (simulado), con los resultados de autenticación.
 

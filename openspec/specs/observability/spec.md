@@ -8,7 +8,7 @@ Poder reconstruir qué pasó en cada llamada al modelo y por dónde pasó cada p
 
 ### Requirement: Traza de cada llamada al modelo
 
-El sistema DEBE (SHALL) guardar, cifrado con la clave del Expediente, lo enviado al modelo y lo que contestó en cada llamada, también en las fallidas. Solo Gobierno IA lo lee, y queda anotado.
+El sistema DEBE (SHALL) guardar, cifrado con la clave del Expediente, lo enviado al modelo y lo que contestó en cada llamada, también en las fallidas. Solo lo leen Gobierno IA y el superusuario, y queda anotado.
 
 #### Scenario: Falla el primer proveedor
 

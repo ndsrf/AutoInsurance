@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 import psycopg
-from client import ApiError, api, ok
+from client import READER, ApiError, api, ok
 from temporalio.api.enums.v1 import TaskQueueType
 from temporalio.api.taskqueue.v1 import TaskQueue
 from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
@@ -43,7 +43,7 @@ def one(cur: psycopg.Cursor, sql: str, *args: Any) -> Any:
 
 def submit(number: int) -> str:
     body = {"scenario": SCENARIOS[number % len(SCENARIOS)], "channel": "EMAIL"}
-    return ok(api("admin.arch", "POST", "/sim/launch", json=body))["case_id"]
+    return ok(api(READER, "POST", "/sim/launch", json=body))["case_id"]
 
 
 def copies_in_worm(case_id: str, namespace: str) -> int:
@@ -103,7 +103,7 @@ async def backlog(clients: dict[str, Client]) -> Counter[str]:
 
 async def measure(cases: int, senders: int, timeout: float) -> dict[str, Any]:
     clients = {ns: await Client.connect(config.TEMPORAL_ADDRESS, namespace=ns) for ns in config.NAMESPACES}
-    ok(api("admin.arch", "GET", "/cases?limit=1"))  # la sesión se abre antes de repartir el trabajo
+    ok(api(READER, "GET", "/cases?limit=1"))  # la sesión se abre antes de repartir el trabajo
     peak: Counter[str] = Counter()
     peak_connections: Counter[str] = Counter()
     errors: Counter[str] = Counter()

@@ -13,13 +13,14 @@ from ...activities.core import load_agent_config
 from ...contracts import Identity, ProductConfig, ProductTerms, Role
 from ...db import AuditEvent, ProductVersion, dump
 from ...registry import AGENT_BY_KIND
+from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
 from ..product_evaluation import compare, promotion_blocker
 from .golden import new_cases_blocker, saved_cases
 
 router = APIRouter(prefix="/product", tags=["Producto"])
-viewer = require(Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
+viewer = require(*SCREENS["/product"])
 # Un precio es una decisión de negocio, no del agente: Gobierno IA lo ve, pero no lo cambia.
 owner = require(Role.SENIOR_UNDERWRITER)
 Lob = Literal["PROPERTY", "LIFE"]

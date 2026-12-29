@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CaseHeader, DocumentViewer, Fields, Reasons, useFocus } from "@/components/case";
 import { GoldenCases, SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
-import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, RoleGate, Stat, Table } from "@/components/ui";
+import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Stat, Table } from "@/components/ui";
 import { CHANNEL, KIND, ROUTE, eur, num, pct, when } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 import type { CaseDetail, CaseRow } from "@/lib/types";
@@ -62,20 +62,13 @@ const CATEGORY: Record<string, string> = {
 const ROUTES = ["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"];
 const field = "mt-1 w-full rounded-md border border-line bg-surface px-2 py-1.5";
 
-export default function Page() {
-  return (
-    <RoleGate roles={["underwriter", "ai_governance"]}>
-      <Inspection />
-    </RoleGate>
-  );
-}
-
-function Inspection() {
-  const { users } = useSession();
+export default function Inspection() {
+  const { user, users } = useSession();
+  const seesCases = user.kinds.length > 0;
   const [kind, setKind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const kpis = useApi<Kpis>(kind ? `/qa/kpis?kind=${kind}` : "/qa/kpis");
-  const samples = useApi<Sample[]>("/qa/samples");
+  const samples = useApi<Sample[]>(seesCases ? "/qa/samples" : null);
   const golden = useApi<Candidate[]>("/qa/golden-candidates", 5000);
   const rows = samples.data?.filter((c) => !kind || c.kind === kind);
   const candidates = golden.data?.filter((c) => !kind || c.kind === kind);
@@ -129,60 +122,62 @@ function Inspection() {
         </p>
       )}
 
-      <Panel title="Expedientes en la muestra">
-        {samples.error && <ErrorNote>{samples.error}</ErrorNote>}
-        {!rows && !samples.error && <Empty>Cargando…</Empty>}
-        {rows?.length === 0 && <Empty>No hay expedientes en la muestra para este ramo.</Empty>}
-        {!!rows?.length && (
-          <div className="max-h-[60vh] overflow-y-auto">
-            <Table
-              head={["Expediente", "Decisión automática", "Canal y bróker", "Prima / suma", "Versión", "Revisión", "Acción"]}
-            >
-              {rows.map((c) => (
-                <tr key={c.id} className={c.id === picked ? "bg-brand-soft" : ""}>
-                  <Cell>
-                    <span className="font-semibold">{c.title || c.id}</span>
-                    <span className="block text-xs whitespace-nowrap text-muted">
-                      {c.id} · {KIND[c.kind]}
-                    </span>
-                  </Cell>
-                  <Cell>{c.route ? (ROUTE[c.route] ?? c.route) : "–"}</Cell>
-                  <Cell>
-                    {CHANNEL[c.channel] ?? c.channel}
-                    <span className="block text-xs text-muted">{c.broker_id}</span>
-                  </Cell>
-                  <Cell className="whitespace-nowrap">
-                    {eur(c.premium)}
-                    <span className="block text-xs text-muted">Suma: {eur(c.amount)}</span>
-                  </Cell>
-                  <Cell>
-                    {c.config_version ?? "–"}
-                    {c.workflow_version && (
+      {seesCases && (
+        <Panel title="Expedientes en la muestra">
+          {samples.error && <ErrorNote>{samples.error}</ErrorNote>}
+          {!rows && !samples.error && <Empty>Cargando…</Empty>}
+          {rows?.length === 0 && <Empty>No hay expedientes en la muestra para este ramo.</Empty>}
+          {!!rows?.length && (
+            <div className="max-h-[60vh] overflow-y-auto">
+              <Table
+                head={["Expediente", "Decisión automática", "Canal y bróker", "Prima / suma", "Versión", "Revisión", "Acción"]}
+              >
+                {rows.map((c) => (
+                  <tr key={c.id} className={c.id === picked ? "bg-brand-soft" : ""}>
+                    <Cell>
+                      <span className="font-semibold">{c.title || c.id}</span>
                       <span className="block text-xs whitespace-nowrap text-muted">
-                        Workflow {c.workflow_version}
+                        {c.id} · {KIND[c.kind]}
                       </span>
-                    )}
-                  </Cell>
-                  <Cell>
-                    {!c.qa ? (
-                      <Badge tone="warn">Pendiente</Badge>
-                    ) : c.qa.verdict === "AGREE" ? (
-                      <Badge tone="ok">Conforme</Badge>
-                    ) : (
-                      <Badge tone="bad">Discrepancia</Badge>
-                    )}
-                  </Cell>
-                  <Cell>
-                    <Button aria-label={`Inspeccionar ${c.id}`} onClick={() => setPicked(c.id)}>
-                      Inspeccionar
-                    </Button>
-                  </Cell>
-                </tr>
-              ))}
-            </Table>
-          </div>
-        )}
-      </Panel>
+                    </Cell>
+                    <Cell>{c.route ? (ROUTE[c.route] ?? c.route) : "–"}</Cell>
+                    <Cell>
+                      {CHANNEL[c.channel] ?? c.channel}
+                      <span className="block text-xs text-muted">{c.broker_id}</span>
+                    </Cell>
+                    <Cell className="whitespace-nowrap">
+                      {eur(c.premium)}
+                      <span className="block text-xs text-muted">Suma: {eur(c.amount)}</span>
+                    </Cell>
+                    <Cell>
+                      {c.config_version ?? "–"}
+                      {c.workflow_version && (
+                        <span className="block text-xs whitespace-nowrap text-muted">
+                          Workflow {c.workflow_version}
+                        </span>
+                      )}
+                    </Cell>
+                    <Cell>
+                      {!c.qa ? (
+                        <Badge tone="warn">Pendiente</Badge>
+                      ) : c.qa.verdict === "AGREE" ? (
+                        <Badge tone="ok">Conforme</Badge>
+                      ) : (
+                        <Badge tone="bad">Discrepancia</Badge>
+                      )}
+                    </Cell>
+                    <Cell>
+                      <Button aria-label={`Inspeccionar ${c.id}`} onClick={() => setPicked(c.id)}>
+                        Inspeccionar
+                      </Button>
+                    </Cell>
+                  </tr>
+                ))}
+              </Table>
+            </div>
+          )}
+        </Panel>
+      )}
 
       {selected && (
         <Detail

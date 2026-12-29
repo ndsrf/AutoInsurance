@@ -13,14 +13,16 @@ from ...contracts import DocumentRef, Identity, ReviewAck, ReviewRequest
 from ...db import AuditEvent, Case, LlmCall, Notification, dump
 from ...documents.reader import InvalidDocument, render_page
 from ...llm.schemas import SPECS
+from ...security.access import CASEWORK, STAFF
 from ...security.crypto import KeyDestroyed
-from ...security.identity import STAFF, Role, require
+from ...security.identity import Role, require
 from ...storage import load_document, load_sealed
 from ..common import Db
 from .deps import case_view, check_visible, http, visible_kinds, workflow_update
 
 router = APIRouter(tags=["Expedientes"])
 staff = require(*STAFF)
+caseworker = require(*CASEWORK)
 
 
 @router.get("/me")
@@ -35,7 +37,7 @@ async def list_cases(
     queue: str | None = None,
     status: str | None = None,
     limit: int = 100,
-    ident: Identity = Depends(staff),
+    ident: Identity = Depends(caseworker),
 ) -> list[dict[str, Any]]:
     """`kind` admite varios valores separados por comas."""
     kinds = [k for k in visible_kinds(ident) if kind is None or k in kind.split(",")]
@@ -51,7 +53,7 @@ async def list_cases(
 
 
 @router.get("/cases/{case_id}")
-async def get_case(case_id: str, s: Db, ident: Identity = Depends(staff)) -> dict[str, Any]:
+async def get_case(case_id: str, s: Db, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
     case = check_visible(await s.get(Case, case_id), ident)
     out = case_view(case, full=True)
     out["field_specs"] = [
@@ -99,7 +101,7 @@ async def document_of(case: Case, source: int = 0) -> bytes:
 
 
 @router.get("/cases/{case_id}/document.pdf")
-async def document(case_id: str, s: Db, source: int = 0, ident: Identity = Depends(staff)) -> Response:
+async def document(case_id: str, s: Db, source: int = 0, ident: Identity = Depends(caseworker)) -> Response:
     data = await document_of(check_visible(await s.get(Case, case_id), ident), source)
     return Response(data, media_type="application/pdf")
 
@@ -111,7 +113,7 @@ async def page(
     s: Db,
     quote: str | None = None,
     source: int = 0,
-    ident: Identity = Depends(staff),
+    ident: Identity = Depends(caseworker),
 ) -> Response:
     """Página renderizada con la cita del agente resaltada."""
     data = await document_of(check_visible(await s.get(Case, case_id), ident), source)
@@ -123,7 +125,9 @@ async def page(
 
 
 @router.post("/cases/{case_id}/decision")
-async def decide(case_id: str, body: ReviewRequest, s: Db, ident: Identity = Depends(staff)) -> ReviewAck:
+async def decide(
+    case_id: str, body: ReviewRequest, s: Db, ident: Identity = Depends(caseworker)
+) -> ReviewAck:
     """El workflow valida rol, 4 ojos y justificación; aquí solo se transporta la petición."""
     case = check_visible(await s.get(Case, case_id), ident)
     return await workflow_update(case, "submit_decision", body, ReviewAck)
@@ -134,7 +138,9 @@ class Corrections(BaseModel):
 
 
 @router.post("/cases/{case_id}/corrections", status_code=202)
-async def correct(case_id: str, body: Corrections, s: Db, ident: Identity = Depends(staff)) -> dict[str, str]:
+async def correct(
+    case_id: str, body: Corrections, s: Db, ident: Identity = Depends(caseworker)
+) -> dict[str, str]:
     case = check_visible(await s.get(Case, case_id), ident)
     await workflow_update(case, "correct_fields", body.fields)
     return {"status": "recalculando"}
@@ -156,5 +162,5 @@ async def versions(s: Db, _: Identity = Depends(staff)) -> list[dict[str, Any]]:
 
 
 @router.get("/pas/policies")
-async def policies(_: Identity = Depends(staff)) -> list[dict[str, Any]]:
+async def policies(_: Identity = Depends(caseworker)) -> list[dict[str, Any]]:
     return await http("GET", f"{config.PAS_URL}/policies")

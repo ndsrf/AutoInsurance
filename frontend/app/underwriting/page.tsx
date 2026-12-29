@@ -13,7 +13,7 @@ import {
 import { MissingData } from "@/components/broker-request";
 import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
-import { Empty, ErrorNote, PageTitle, Panel, RoleGate, StatusBadge, Tabs } from "@/components/ui";
+import { Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
 import { KIND, eur, eur0, show, timeLeft, when } from "@/lib/format";
 import { useApi } from "@/lib/session";
 import type { CaseDetail, CaseRow } from "@/lib/types";
@@ -26,15 +26,7 @@ const TERMS: Record<string, string> = {
   direccion: "Dirección",
 };
 
-export default function Page() {
-  return (
-    <RoleGate roles={["underwriter", "ai_governance"]}>
-      <Workbench />
-    </RoleGate>
-  );
-}
-
-function Workbench() {
+export default function Workbench() {
   const [view, setView] = useState<"queue" | "waiting" | "all">("queue");
   const [kind, setKind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);

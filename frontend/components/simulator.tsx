@@ -4,12 +4,13 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CHANNEL, KIND, eur } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
+import type { Kind } from "@/lib/types";
 import { BrokerMail } from "./broker-mail";
 import { Button } from "./ui";
 
 interface Scenario {
   id: string;
-  kind: string;
+  kind: Kind;
   label: string;
 }
 
@@ -18,7 +19,7 @@ interface Pending {
   transfers: { reference: string; amount: number }[];
 }
 
-const GROUPS = [
+const GROUPS: { title: string; kinds: Kind[]; href: string; user: string }[] = [
   { title: "Underwriting", kinds: ["PROPERTY", "LIFE", "ENDORSEMENT"], href: "/underwriting", user: "ana.underwriter" },
   { title: "Siniestros", kinds: ["CLAIM"], href: "/operations", user: "laura.claims" },
   { title: "Primas", kinds: ["PREMIUM"], href: "/operations?tab=premiums", user: "david.finance1" },
@@ -35,8 +36,7 @@ export function Simulator() {
 
   const announce = (text: string, group: (typeof GROUPS)[number]) => {
     const owner = users.find((u) => u.username === group.user);
-    const roles = group.title === "Underwriting" ? ["underwriter"] : ["claims_handler", "finance"];
-    const canSee = [...roles, "ai_governance"].some((x) => user.roles.includes(x));
+    const canSee = group.kinds.some((k) => user.kinds.includes(k));
     notify(text, "ok", {
       label: canSee ? "Ver" : `Ver como ${owner?.name}`,
       run: async () => {
@@ -102,7 +102,7 @@ export function Simulator() {
         </label>
       </div>
 
-      {GROUPS.map((g) => (
+      {GROUPS.filter((g) => g.kinds.some((k) => user.kinds.includes(k))).map((g) => (
         <section key={g.title} className="mt-3">
           <h4 className="font-medium text-muted">{g.title}</h4>
           <ul className="mt-1.5 divide-y divide-line rounded-md border border-line">
@@ -125,73 +125,77 @@ export function Simulator() {
         </section>
       ))}
 
-      <section className="mt-4">
-        <h3 className="font-semibold">Firma externa (PAS)</h3>
-        <ul className="mt-1.5 max-h-64 divide-y divide-line overflow-y-auto rounded-md border border-line">
-          {pending.data?.signatures.length === 0 && <li className="px-3 py-2 text-muted">Nada pendiente de firma.</li>}
-          {pending.data?.signatures.map((p) => (
-            <li key={p.reference} className="flex items-center justify-between gap-2 px-3 py-1.5">
-              <span className="min-w-0">
-                <span className="block font-medium">{p.reference}</span>
-                <span className="block truncate text-xs text-muted">{p.label}</span>
-              </span>
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  run(async () => {
-                    await call(`/sim/sign/${p.reference}`, "POST", {});
-                    pending.reload();
-                    return `${p.reference} firmada en el PAS`;
-                  })
-                }
-              >
-                Firmar
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {user.kinds.includes("PROPERTY") && (
+        <section className="mt-4">
+          <h3 className="font-semibold">Firma externa (PAS)</h3>
+          <ul className="mt-1.5 max-h-64 divide-y divide-line overflow-y-auto rounded-md border border-line">
+            {pending.data?.signatures.length === 0 && <li className="px-3 py-2 text-muted">Nada pendiente de firma.</li>}
+            {pending.data?.signatures.map((p) => (
+              <li key={p.reference} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                <span className="min-w-0">
+                  <span className="block font-medium">{p.reference}</span>
+                  <span className="block truncate text-xs text-muted">{p.label}</span>
+                </span>
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await call(`/sim/sign/${p.reference}`, "POST", {});
+                      pending.reload();
+                      return `${p.reference} firmada en el PAS`;
+                    })
+                  }
+                >
+                  Firmar
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-      <section className="mt-4">
-        <h3 className="font-semibold">Banco</h3>
-        <ul className="mt-1.5 divide-y divide-line rounded-md border border-line">
-          {pending.data?.transfers.length === 0 && (
-            <li className="px-3 py-2 text-muted">Ninguna transferencia en tránsito.</li>
-          )}
-          {pending.data?.transfers.map((t) => (
-            <li key={t.reference} className="flex items-center justify-between gap-2 px-3 py-1.5">
-              <span>
-                <span className="block font-medium">{t.reference}</span>
-                <span className="block text-xs text-muted">{eur(t.amount)}</span>
-              </span>
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  run(async () => {
-                    await call(`/sim/confirm-transfer/${t.reference}`, "POST");
-                    pending.reload();
-                    return `Fondos de ${t.reference} confirmados`;
-                  })
-                }
-              >
-                Confirmar
-              </Button>
-            </li>
-          ))}
-        </ul>
-        <Button
-          className="mt-2 w-full"
-          disabled={busy}
-          onClick={() =>
-            run(async () => {
-              await call("/sim/lose-next-bank-response", "POST");
-              return "La próxima transferencia se ejecutará, pero su respuesta se perderá";
-            })
-          }
-        >
-          Perder la próxima respuesta
-        </Button>
-      </section>
+      {user.kinds.includes("PAYOUT") && (
+        <section className="mt-4">
+          <h3 className="font-semibold">Banco</h3>
+          <ul className="mt-1.5 divide-y divide-line rounded-md border border-line">
+            {pending.data?.transfers.length === 0 && (
+              <li className="px-3 py-2 text-muted">Ninguna transferencia en tránsito.</li>
+            )}
+            {pending.data?.transfers.map((t) => (
+              <li key={t.reference} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                <span>
+                  <span className="block font-medium">{t.reference}</span>
+                  <span className="block text-xs text-muted">{eur(t.amount)}</span>
+                </span>
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await call(`/sim/confirm-transfer/${t.reference}`, "POST");
+                      pending.reload();
+                      return `Fondos de ${t.reference} confirmados`;
+                    })
+                  }
+                >
+                  Confirmar
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <Button
+            className="mt-2 w-full"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await call("/sim/lose-next-bank-response", "POST");
+                return "La próxima transferencia se ejecutará, pero su respuesta se perderá";
+              })
+            }
+          >
+            Perder la próxima respuesta
+          </Button>
+        </section>
+      )}
     </aside>
   );
 }

@@ -15,9 +15,10 @@ from ...alerting import CHAIN_CHECK
 from ...contracts import Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
 from ...evals.runner import cases_for, run_evals
+from ...security.access import STAFF
 from ...security.codec import EncryptionCodec
 from ...security.crypto import KeyDestroyed, KmsKeys
-from ...security.identity import STAFF, require
+from ...security.identity import require
 from ...storage import client as minio_client
 from ..common import Db
 from .deps import http
@@ -304,8 +305,11 @@ async def customers(s: Db, _: Identity = Depends(admin)) -> list[dict[str, Any]]
 
 
 @router.get("/encryption/{case_id}")
-async def encryption_proof(case_id: str, s: Db, _: Identity = Depends(admin)) -> dict[str, Any]:
-    """Compara lo que guarda Temporal con lo que se puede leer teniendo la clave."""
+async def encryption_proof(case_id: str, s: Db, ident: Identity = Depends(admin)) -> dict[str, Any]:
+    """Compara lo que guarda Temporal con lo que se puede leer teniendo la clave.
+
+    Gobierno IA ve si se puede leer, no el contenido: son datos del cliente.
+    """
     case = await s.get(Case, case_id)
     if case is None or case.seeded:
         raise HTTPException(404, "Expediente sin historial en Temporal")
@@ -322,7 +326,7 @@ async def encryption_proof(case_id: str, s: Db, _: Identity = Depends(admin)) ->
         "key_id": payload.metadata["encryption-key-id"].decode(),
         "cipher": payload.metadata["encryption-cipher"].decode(),
         "ciphertext": base64.b64encode(payload.data).decode()[:400],
-        "plaintext": plain[:400] if plain else None,
+        "plaintext": plain[:400] if plain and Role.SUPERUSER in ident.roles else None,
         "readable": plain is not None,
     }
 

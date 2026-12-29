@@ -255,7 +255,37 @@ class Grouping(Strict):
         return [*(g.es for g in self.grupos), self.resto]
 
 
-class OwnField(Strict):
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+OtherName = Annotated[
+    str, AfterValidator(_one_line), Field(min_length=3, max_length=60, pattern=r"^[^\W_][^:{},\n]*$")
+]
+
+
+class Readable(Strict):
+    """Indicaciones de lectura: cómo se encuentra un dato y qué cuenta como tal (ADR 017)."""
+
+    como_leerlo: Annotated[str, AfterValidator(_one_line)] = Field(default="", max_length=300)
+    tambien_aparece_como: list[OtherName] = Field(default=[], max_length=10)
+    no_confundir_con: list[OtherName] = Field(default=[], max_length=10)
+    ejemplo: Annotated[str, AfterValidator(_one_line)] = Field(default="", max_length=200)
+
+    def hints(self) -> dict[str, Any]:
+        """Como las recibe quien lee."""
+        return {
+            "how": self.como_leerlo,
+            "also": tuple(self.tambien_aparece_como),
+            "unlike": tuple(self.no_confundir_con),
+            "example": self.ejemplo,
+        }
+
+
+HINTS = tuple(Readable.model_fields)
+
+
+class OwnField(Readable):
     """Un dato de la solicitud. Se busca en los documentos por su etiqueta y se pide al bróker si hace falta."""
 
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=40)
@@ -312,7 +342,7 @@ class Derived(Strict):
         return str(values[self.declara or ""]).strip().lower() not in ("", *self.salvo)
 
 
-class SumField(Strict):
+class SumField(Readable):
     """El importe asegurado: lo que limita quién decide y cuántas firmas hacen falta."""
 
     # Lista cerrada: el siniestro, el Suplemento y la póliza ya emitida la buscan con uno de estos nombres.
@@ -540,7 +570,12 @@ class Line(Section):
 
     def specs(self) -> list[FieldSpec]:
         """Los campos que llevan todas las solicitudes, con el nombre que este Ramo da a su importe."""
-        return line_specs(self.suma.campo, self.suma.etiqueta)
+        specs = line_specs(self.suma.campo, self.suma.etiqueta)
+        return [replace(s, **self.suma.hints()) if s.name == self.suma.campo else s for s in specs]
+
+    def readable(self) -> dict[str, Readable]:
+        """Los datos que admiten Indicaciones de lectura."""
+        return {self.suma.campo: self.suma, **{f.id: f for f in self.campos}}
 
 
 class Package(Strict):
@@ -632,7 +667,13 @@ class Package(Strict):
 
     def digest(self) -> str:
         """Huella del contenido. Dos versiones con la misma dicen lo mismo."""
-        body = json.dumps(self.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
+        content = self.model_dump(mode="json")
+        for line in content["ramos"]:
+            for f in (line["suma"], *line["campos"]):
+                for k in HINTS:
+                    if not f[k]:  # sin ellas, la huella es la de antes de que existieran
+                        del f[k]
+        body = json.dumps(content, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(body.encode()).hexdigest()
 
 
@@ -714,7 +755,22 @@ def _own_fields(section: str, label: str, package: Package, out: list[str]) -> N
             else:
                 _condition(c, simple, check)
         out += check.found
+    _hints(label, line, out)
     _derived(label, line, package.facts(section), names, labels, out)
+
+
+def _hints(label: str, line: "Line", out: list[str]) -> None:
+    """Un nombre lleva a un solo dato: si sirviera para dos, el valor acabaría en el que no es."""
+    owner = {s.label.lower(): s.name for s in line.specs()} | {f.etiqueta.lower(): f.id for f in line.campos}
+    for name, f in line.readable().items():
+        check = _Check(f"{label}, campo «{name}»")
+        for other in f.tambien_aparece_como:
+            if owner.setdefault(other.lower(), name) != name:
+                check.fail(f"«{other}» ya es el nombre de «{owner[other.lower()]}»")
+        same = {x.lower() for x in (f.etiqueta, *f.tambien_aparece_como)}
+        if clash := [x for x in f.no_confundir_con if x.lower() in same]:
+            check.fail(f"«{clash[0]}» no puede ser a la vez su nombre y otro dato")
+        out += check.found
 
 
 def _derived(
@@ -985,6 +1041,34 @@ def problems(p: Package) -> list[str]:
 def changed_sections(a: Package, b: Package) -> list[str]:
     """También las de un Ramo que solo está en uno de los dos."""
     return [s for s in {**a.sections(), **b.sections()} if _content(a, s) != _content(b, s)]
+
+
+def hint_changes(a: Package, b: Package) -> dict[str, dict[str, list[str]]]:
+    """Indicaciones de lectura que no son las de `a`, por Ramo y campo de `b`."""
+    out: dict[str, dict[str, list[str]]] = {}
+    for line in b.ramos:
+        old = found.readable() if (found := a.line(line.id)) else {}
+        for name, f in line.readable().items():
+            before = old.get(name) or Readable()
+            if parts := [k for k in HINTS if getattr(f, k) != getattr(before, k)]:
+                out.setdefault(line.id, {})[name] = parts
+    return out
+
+
+def with_hints_of(p: Package, a: Package) -> Package:
+    """`p` con las Indicaciones de lectura de `a`: lo que se lea distinto se debe solo a ellas."""
+
+    def back(f: Any, old: dict[str, Readable], name: str) -> Any:
+        before = old.get(name) or Readable()
+        return f.model_copy(update={k: getattr(before, k) for k in HINTS})
+
+    ramos = []
+    for line in p.ramos:
+        old = found.readable() if (found := a.line(line.id)) else {}
+        campos = [back(f, old, f.id) for f in line.campos]
+        suma = back(line.suma, old, line.suma.campo)
+        ramos.append(line.model_copy(update={"campos": campos, "suma": suma}))
+    return p.model_copy(update={"ramos": ramos})
 
 
 def _content(p: Package, section: str) -> dict[str, Any]:

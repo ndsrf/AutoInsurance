@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import io
+import json
 import zipfile
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -16,22 +17,25 @@ from temporalio.exceptions import ApplicationError
 from ... import config, rulebook, rulebook_store, staffing
 from ...activities.budget import reservation
 from ...activities.core import load_agent_config
-from ...contracts import Identity, Role
+from ...contracts import Identity, ReadFormat, Role
 from ...db import AuditEvent, Case, RuleVersion, dump
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError
 from ...llm.manual import MAX_PROPOSALS, Proposal, apply, propose
+from ...llm.reading import interpret
 from ...lookups import LINE_LOOKUPS
-from ...registry import AGENT_BY_KIND, LINE_AGENT, READERS, RULES_WRITER
-from ...rulebook import Package, is_claims, kind_of, line_of
+from ...registry import AGENT_BY_KIND, LINE_AGENT, READERS, RULES_WRITER, agent_for
+from ...rulebook import Package, hint_changes, is_claims, is_cover, kind_of, line_of, with_hints_of
 from ...rulebook_files import MAX_BYTES, MAX_FILES, InvalidPackage, as_zip, parse
 from ...rulebook_files import check as validate
 from ...rulebook_files import dump as to_files
 from ...rules import authority
 from ...rules.engine import try_example
+from ...rules.form import fields
 from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
+from ..hints_evaluation import readers, untested
 from ..rules_evaluation import blocker, evaluate
 from .deps import counter
 from .golden import new_cases_blocker, saved_cases
@@ -358,6 +362,68 @@ async def try_content(body: Trial, _: Identity = Depends(editor)) -> dict[str, A
     }
 
 
+@router.post("/read")
+async def try_reading(
+    s: Db,
+    file: Annotated[UploadFile, File()],
+    content: Annotated[str, Form()],
+    section: Annotated[str, Form()],
+    ident: Identity = Depends(editor),
+) -> dict[str, Any]:
+    """Qué se lee de un PDF con un paquete a medio escribir y qué se leía con las indicaciones que rigen.
+
+    No guarda ni el documento ni las reglas."""
+    try:
+        package = _checked(json.loads(content))
+    except ValueError as e:
+        raise HTTPException(422, ["Las reglas no son un JSON válido"]) from e
+    if section not in package.sections() or not is_cover(section):
+        raise HTTPException(422, ["Elige un ramo de estas reglas"])
+    data = await file.read(MANUAL_BYTES + 1)
+    if len(data) > MANUAL_BYTES:
+        raise HTTPException(413, "El documento es demasiado grande")
+    try:
+        inspect(data)
+    except InvalidDocument as e:
+        raise HTTPException(422, str(e)) from e
+    active, kind = rulebook_store.package_of(await rulebook_store.active(s)), kind_of(section)
+    changed = hint_changes(active, package).get(section, {})
+    pages = await asyncio.to_thread(read_pages, data)
+    cfg = await load_agent_config(agent_for(kind))
+    count = counter(s, f"rules:{ident.sub}", hashlib.sha256(data).hexdigest())
+
+    async def read(p: Package) -> Any:
+        return (await interpret(cfg, kind, pages, reservation(cfg, None), count, specs=fields(kind, p)))[0]
+
+    try:
+        now = await read(package)
+        with_ai = now.reading.format != ReadFormat.STANDARD
+        before = await read(with_hints_of(package, active)) if changed and with_ai else None
+    except ProviderError as e:
+        raise HTTPException(503, str(e)) from e
+    except ApplicationError as e:
+        raise HTTPException(409, e.message) from e
+    return {
+        "file": file.filename,
+        "format": now.reading.format,
+        "with_ai": with_ai,
+        "simulated": config.MOCK_LLM,
+        "compared": before is not None,
+        "fields": [
+            now.fields[f.name].model_dump(mode="json")
+            | {
+                "name": f.name,
+                "label": f.label,
+                "type": f.type,
+                "critical": f.critical,
+                "before": before.fields[f.name].model_dump(mode="json") if before else None,
+                "untested": untested(package, section, f.name, changed.get(f.name, [])),
+            }
+            for f in fields(kind, package)
+        ],
+    }
+
+
 class Restore(BaseModel):
     notes: str = Field(min_length=1, max_length=500)
 
@@ -509,6 +575,13 @@ async def approve(version: str, body: Approval, s: Db, ident: Identity = Depends
     for agent in READERS:
         if why := await new_cases_blocker(s, agent, row.evaluation):
             raise HTTPException(409, why)
+    if hints := (row.evaluation or {}).get("reading"):
+        # Las indicaciones y el prompt van juntos al modelo: con otro prompt, nadie las ha probado.
+        kinds = [kind_of(f["section"]) for f in hints["fields"]]
+        if readers({a: await load_agent_config(a) for a in map(agent_for, kinds)}, kinds) != hints["readers"]:
+            raise HTTPException(
+                409, "Ha cambiado la versión de quien lee después de evaluar: evalúalo de nuevo"
+            )
     needs = _needs(rows, row)
     mine = await _mine(s, ident, needs, rulebook_store.package_of(active))
     if not mine:

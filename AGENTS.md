@@ -53,6 +53,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
 ./seguros reglas ver                     # versiones de las reglas; con una, sus ficheros. También comparar, evaluar, aprobar y volver
 ./seguros reglas comprobar companias/compania-b   # si unos ficheros están bien escritos, sin guardar nada
+./seguros reglas leer ciber solicitud.pdf v2   # qué se lee de un PDF con esa versión, y qué se leía antes
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cubierta dudosa" --decision HUMAN_REVIEW  # vista previa anonimizada
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cuestionario en inglés" --tipo MEDICAL --documento 1   # qué era de verdad un documento
 ./seguros versiones                      # versiones de workflow y Expedientes abiertos en cada una
@@ -109,6 +110,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   `backend/tests/test_reading.py`. Ante cualquier duda devuelve diferencias, nunca un dato probable.
 - **La Clasificación dice qué es un documento,** no de quién es ni qué se hace con él. Lo que se acepta está en `backend/aip/rules/sorting.py` y la reserva
   por palabras, en `backend/aip/documents/classify.py` ([ADR 013](docs/adr/013-clasificacion-con-ia.md)).
+- **Cómo se lee un campo concreto** va en sus Indicaciones de lectura, en las reglas de la Compañía. El prompt es para lo que vale en todos los ramos
+  ([ADR 017](docs/adr/017-indicaciones-de-lectura.md)).
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en
   `backend/`. Una base de datos ya sembrada conserva la versión anterior hasta `make reset` o hasta que se
   promocione un borrador.

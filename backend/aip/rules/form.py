@@ -25,7 +25,7 @@ TYPE = {
 def _spec(f: OwnField, used: set[str], prose: dict[str, tuple[str, ...]]) -> FieldSpec:
     wanted = f.si_falta == "pedir" or (f.si_falta == "si_se_usa" and f.id in used)
     return FieldSpec(
-        f.id, f.etiqueta, TYPE[f.tipo], wanted, prose.get(f.id, ()), f.pregunta, tuple(f.valores)
+        f.id, f.etiqueta, TYPE[f.tipo], wanted, prose.get(f.id, ()), f.pregunta, tuple(f.valores), **f.hints()
     )
 
 

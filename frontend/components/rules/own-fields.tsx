@@ -2,9 +2,11 @@
 
 import { Button, Empty, Panel } from "../ui";
 import { ConditionList } from "./conditions";
+import { HintsEditor } from "./hints";
 import { INPUT, Labelled, ListInput, Order } from "./inputs";
 import {
   MISSING,
+  NO_HINTS,
   TYPE_LABEL,
   factsOf,
   renameFact,
@@ -97,6 +99,7 @@ export function FieldsEditor({
             <Labelled label={`Pregunta para el bróker del campo ${i + 1}`}>
               <input maxLength={200} value={f.pregunta} onChange={(e) => set(i, { pregunta: e.target.value })} className={INPUT} />
             </Labelled>
+            <HintsEditor name={`campo ${i + 1}`} value={f} onChange={(change) => set(i, change)} />
             {f.tipo === "texto" && <GroupingEditor name={`campo ${i + 1}`} value={f.agrupa} onChange={(agrupa) => set(i, { agrupa })} />}
             <ConditionList
               legend="Solo si (opcional)"
@@ -112,7 +115,7 @@ export function FieldsEditor({
       <div className="border-t border-line p-4">
         <Button
           onClick={() =>
-            update((s) => void s.campos.push({ id: "", etiqueta: "", tipo: "texto", valores: [], pregunta: "", solo_si: [], si_falta: "pedir", agrupa: null, _new: true }))
+            update((s) => void s.campos.push({ id: "", etiqueta: "", tipo: "texto", valores: [], pregunta: "", solo_si: [], si_falta: "pedir", agrupa: null, ...NO_HINTS, _new: true }))
           }
         >
           Añadir campo

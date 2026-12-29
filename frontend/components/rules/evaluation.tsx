@@ -2,7 +2,7 @@
 
 import { KIND, ROUTE, eur, num, pct } from "@/lib/format";
 import { Badge, Cell, Panel, Table } from "../ui";
-import { DECISION, premiumText, type Evaluation, type SectionInfo } from "./model";
+import { DECISION, HINT_LABEL, premiumText, type Evaluation, type HintsReport, type SectionInfo } from "./model";
 
 const route = (r: string) => ROUTE[r] ?? r;
 const signed = (v: number) => `${v > 0 ? "+" : ""}${eur(v)}`;
@@ -33,6 +33,7 @@ export function EvaluationPanel({ version, evaluation: e, sections }: { version:
           </p>
         ))}
       </div>
+      {e.reading && <HintsResult report={e.reading} />}
       <h3 className="border-t border-line px-4 py-2 text-sm font-semibold">Documentos de prueba</h3>
       <Table head={["Documento", "Antes", "Después", "Esperado", "Prima antes", "Prima después"]}>
         {e.documents.map((d) => (
@@ -78,5 +79,46 @@ export function EvaluationPanel({ version, evaluation: e, sections }: { version:
         </Table>
       )}
     </Panel>
+  );
+}
+
+/** Con las indicaciones nuevas y sin ellas, en los mismos documentos. */
+function HintsResult({ report: r }: { report: HintsReport }) {
+  return (
+    <div className="space-y-2 border-t border-line px-4 py-3 text-sm">
+      <h3 className="flex flex-wrap items-center gap-2 font-semibold">
+        Indicaciones de lectura
+        <Badge tone={r.passed ? "ok" : "bad"}>{r.passed ? "No lee peor" : "No superada"}</Badge>
+      </h3>
+      <p>
+        {num(r.cases)} documentos de lectura y {num(r.decision_cases)} de decisión, leídos con las indicaciones nuevas y con las que rigen.
+      </p>
+      <ul>
+        {Object.entries(r.layouts).map(([name, g]) => (
+          <li key={name} className={r.worse.includes(name) ? "font-semibold text-bad" : ""}>
+            {name}: {num(g.right)} de {num(g.fields)} datos{r.active[name] !== g.right && `, antes ${num(r.active[name])}`}
+          </li>
+        ))}
+      </ul>
+      {r.newly_invented.length > 0 && <p className="text-bad">Da valores que no están: {r.newly_invented.join(", ")}.</p>}
+      {r.regressions.map((x) => (
+        <p key={`${x.case}-${x.field}`} className="text-bad">
+          {x.title}: {x.field === "needless" ? "pediría al bróker algo que ya está" : `lee mal «${x.field}»`}.
+        </p>
+      ))}
+      {r.fields.map((f) => (
+        <div key={`${f.section}-${f.field}`}>
+          <p>
+            <span className="font-semibold">{f.label}.</span> Lo traen {num(f.cases)} documentos leídos con IA.
+          </p>
+          {f.unmeasured && <p className="text-bad">Ningún caso lo prueba: así no se puede aprobar.</p>}
+          {f.untested.length > 0 && (
+            <p className="text-warn">
+              Sin medir: {f.untested.map((k) => HINT_LABEL[k].toLowerCase()).join(", ")}. El lector simulado no lo lee, hace falta un modelo real.
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }

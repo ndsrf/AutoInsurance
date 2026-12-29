@@ -139,13 +139,32 @@ def squash(text: str) -> str:
     return "".join(text.split()).lower()
 
 
-def contains_quote(page_text: str, quote: str) -> bool:
-    """Coincidencia literal salvo espacios. Una cita que corta una cifra («1» de «1.200») no vale."""
+def _quote_pattern(quote: str) -> re.Pattern[str] | None:
     chars = "".join(quote.split())
     if not chars:
-        return False
+        return None
     body = r"\s*".join(re.escape(c) for c in chars)
-    return re.search(rf"(?<!\d)(?<!\d[.,]){body}(?![.,]?\d)", page_text, re.IGNORECASE) is not None
+    return re.compile(rf"(?<!\d)(?<!\d[.,]){body}(?![.,]?\d)", re.IGNORECASE)
+
+
+def contains_quote(page_text: str, quote: str) -> bool:
+    """Coincidencia literal salvo espacios. Una cita que corta una cifra («1» de «1.200») no vale."""
+    pattern = _quote_pattern(quote)
+    return pattern is not None and pattern.search(page_text) is not None
+
+
+def whole_phrases(page_text: str, quote: str) -> list[str]:
+    """Cada sitio donde está la cita, sin palabras cortadas y hasta el final de su frase o renglón."""
+    if not (pattern := _quote_pattern(quote)):
+        return []
+    out = []
+    for m in pattern.finditer(page_text):
+        start = m.start()
+        while start and page_text[start - 1].isalnum():
+            start -= 1
+        rest = re.match(r"[^\n.;]*", page_text[m.end() :])
+        out.append(page_text[start : m.end()] + (rest.group() if rest else ""))
+    return out
 
 
 def render_page(data: bytes, number: int, quote: str | None = None, scale: float = 1.6) -> bytes:

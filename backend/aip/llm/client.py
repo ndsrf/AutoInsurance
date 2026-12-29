@@ -11,6 +11,7 @@ queda con confianza 0.
 import json
 import re
 import time
+import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -22,7 +23,7 @@ from opentelemetry import trace as otel
 
 from .. import config
 from ..contracts import AgentConfig, Evidence, Extraction, Gap, StepUse
-from ..documents.reader import contains_quote
+from ..documents.reader import contains_quote, whole_phrases
 from ..version import CODE_VERSION
 from . import mock, mock_models, traces
 from .redaction import Redactor, injection_flags
@@ -475,13 +476,37 @@ async def extract(
 
 
 FIGURE = re.compile(r"[A-Z]?\d[\d.,/-]*[A-Z]?")
+# «Si» sin tilde solo es una respuesta si no sigue nada: «Si fuma, indique cuánto» es una condición.
+YES = re.compile(r"\b(?:sí|yes|true)\b|\bsi(?=\s*(?:[.,;)\n]|$))", re.IGNORECASE)
+NO = re.compile(r"\b(?:no|not|nunca|jamás|false)\b", re.IGNORECASE)
+NOT_AN_ANSWER = re.compile(
+    r"\bno\s+(?:(?:lo\s+)?(?:sé|sabe)|consta|contest\w+|respond\w+|aplica|procede|(?:se\s+)?(?:indica|informa|especifica"
+    r"|facilita)\w*|disponible)\b",
+    re.IGNORECASE,
+)
 
 
-def _supported(value: Any, quote: str, kind: str) -> bool:
+def _answer_in(phrase: str) -> bool | None:
+    """Lo que contesta una frase a una pregunta de sí o no. None si no lo dice, o si dice las dos cosas."""
+    phrase = unicodedata.normalize("NFC", phrase)
+    yes, no = YES.search(phrase), NO.search(phrase)
+    return None if NOT_AN_ANSWER.search(phrase) or bool(yes) == bool(no) else bool(yes)
+
+
+def _answers(value: bool, quote: str, page: str) -> bool:
+    """La cita dice de qué habla, y su frase entera contesta lo mismo que el modelo."""
+    if not re.search(r"\w", NO.sub("", YES.sub("", unicodedata.normalize("NFC", quote)))):
+        return False
+    return all(_answer_in(phrase) is value for phrase in whole_phrases(page, quote))
+
+
+def _supported(value: Any, quote: str, kind: str, page: str) -> bool:
     """El valor tiene que leerse en la propia cita, no solo en la misma página."""
     if kind == "text":
         # Sin esto, un modelo podía citar el renglón de los antecedentes y responder «Ninguno».
         return contains_quote(quote, str(value))
+    if kind == "bool":
+        return _answers(value, quote, page)
     if kind not in ("money", "int", "number", "date", "nif"):
         return True
     return any(normalize(t.rstrip(".,/-"), kind) == value for t in FIGURE.findall(quote))
@@ -506,8 +531,10 @@ def verify(
             note = "La cita no aparece en la página indicada"
         elif value is None:
             note = f"Lo escrito no se entiende como {expected(spec)}"
-        elif not _supported(value, quote, spec.type):
-            note = "La cita no contiene ese valor"
+        elif not _supported(value, quote, spec.type, pages[page - 1]):
+            note = (
+                "La cita no apoya esa respuesta" if spec.type == "bool" else "La cita no contiene ese valor"
+            )
         else:
             note = None
         conf = min(max(float(f.get("confidence") or 0), 0), 1) if note is None else 0.0

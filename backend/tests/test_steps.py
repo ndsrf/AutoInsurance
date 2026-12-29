@@ -300,7 +300,7 @@ async def test_agents_say_which_step_they_do(db):
         steps = {a["agent_id"]: a["step"] for a in await governance.agents(s, CREATOR)}
     assert steps[registry.INGESTION] == "ingestion" and steps[PROPERTY] == "interpretation"
     assert steps["finance-payout-agent"] is None
-    assert cases_for(registry.INGESTION) == 22
+    assert cases_for(registry.INGESTION) == 23
 
 
 # --- Solicitud solo por correo -------------------------------------------------------------

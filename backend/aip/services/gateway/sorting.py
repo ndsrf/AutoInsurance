@@ -18,7 +18,7 @@ from ...llm.redaction import injection_flags
 from ...registry import CLASSIFICATION
 from ...rules.sorting import Sorted, fall_back, settle
 from ...security.crypto import key_id_for
-from ...storage import store_trace
+from ...storage import store_trace, unfiled_key
 from .deps import forms_now, rules_now
 
 AT_ONCE = asyncio.Semaphore(8)  # llamadas simultáneas de todos los envíos
@@ -60,13 +60,20 @@ class Calls:
 
     async def adopt(self, case_id: str) -> None:
         """Con Expediente hay clave: ya se puede guardar, cifrado, lo que se envió y lo que se contestó."""
+        await self._store(key_id_for(case_id), workflow_id=case_id)
+
+    async def keep(self) -> None:
+        """Lo que no acaba en ningún Expediente se guarda por un tiempo limitado."""
+        await self._store(unfiled_key())
+
+    async def _store(self, key_id: str, **values: str) -> None:
         for id_, attempt in self.made:
-            uri, digest = await store_trace(key_id_for(case_id), asdict(attempt))
+            uri, digest = await store_trace(key_id, asdict(attempt))
             async with Session() as s:
                 await s.execute(
                     update(LlmCall)
                     .where(LlmCall.id == id_)
-                    .values(workflow_id=case_id, trace_uri=uri, trace_sha256=digest)
+                    .values(trace_uri=uri, trace_sha256=digest, **values)
                 )
                 await s.commit()
         self.made = []

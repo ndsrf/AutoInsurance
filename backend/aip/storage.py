@@ -15,6 +15,7 @@ from .contracts import DocType, DocumentRef, Sorting
 from .security.crypto import KeyProvider, KmsKeys, seal, unseal
 
 _keys: KeyProvider = KmsKeys()
+UNFILED = "sin-expediente-"
 
 
 class IntegrityError(Exception):
@@ -64,6 +65,11 @@ async def store_record(key_id: str, folder: str, record: dict) -> tuple[str, str
     name = f"{key_id}/{folder}/{digest}.json.enc"
     await asyncio.to_thread(client().put_object, config.BUCKET_DOCUMENTS, name, io.BytesIO(blob), len(blob))
     return f"s3://{config.BUCKET_DOCUMENTS}/{name}", digest
+
+
+def unfiled_key() -> str:
+    """Clave de las trazas sin Expediente: una por día, para poder destruirlas por antigüedad."""
+    return f"{UNFILED}{datetime.now(UTC).date().isoformat()}"
 
 
 async def load_document(ref: DocumentRef) -> bytes:

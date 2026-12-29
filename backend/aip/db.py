@@ -7,7 +7,18 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, Numeric, String, Text, func, select
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    FetchedValue,
+    ForeignKey,
+    Identity,
+    Numeric,
+    String,
+    Text,
+    func,
+    select,
+)
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -85,6 +96,7 @@ class Case(Base):
     namespace: Mapped[str]
     channel: Mapped[str]
     broker_id: Mapped[str]
+    broker_reference: Mapped[str | None]  # cómo lo llama el bróker, si lo dice
     customer_ref: Mapped[str | None] = mapped_column(index=True)
     title: Mapped[str] = mapped_column(default="")
     status: Mapped[str] = mapped_column(default="RECEIVED", index=True)
@@ -299,6 +311,27 @@ class Notification(Base):
     at: Mapped[datetime] = created()
 
 
+class Mail(Base):
+    """Correo que no se sabe a qué Expediente pertenece. El contenido va aparte, cifrado."""
+
+    __tablename__ = "mails"
+    __table_args__ = {"schema": "core"}
+    id: Mapped[int] = mapped_column(Identity(start=100), primary_key=True)
+    broker_id: Mapped[str]
+    kind: Mapped[str | None]  # lo que parece pedir
+    status: Mapped[str] = mapped_column(default="UNASSIGNED", index=True)  # ver gateway/mails.py
+    reason: Mapped[str]
+    candidates: Mapped[list[str]]
+    attachments: Mapped[int]
+    content_uri: Mapped[str | None]  # nulo cuando el contenido ya está en un Expediente
+    content_sha256: Mapped[str | None]
+    received_at: Mapped[datetime] = created()
+    case_id: Mapped[str | None]
+    resolved_by: Mapped[str | None]
+    resolved_at: Mapped[datetime | None]
+    note: Mapped[str] = mapped_column(default="")
+
+
 class DailyPayout(Base):
     """Reservas contra el tope diario de pagos desatendidos."""
 
@@ -323,7 +356,9 @@ class IngestKey(Base):
 class Policy(Base):
     __tablename__ = "policies"
     __table_args__ = {"schema": "pas"}
-    id: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[str] = mapped_column(primary_key=True)  # referencia externa: la ven cliente y bróker
+    # Referencia interna del PAS, solo para el personal. La numera PostgreSQL.
+    internal_ref: Mapped[str | None] = mapped_column(unique=True, server_default=FetchedValue())
     lob: Mapped[str]
     broker_id: Mapped[str]
     holder_name: Mapped[str]

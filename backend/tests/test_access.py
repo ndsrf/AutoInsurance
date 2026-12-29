@@ -90,13 +90,21 @@ def test_the_menu_only_offers_what_the_role_can_see():
     assert screens_for(ROLES["admin.arch"]) == ["/governance", "/team", "/qa", "/product", "/alerts"]
     assert screens_for(ROLES["ana.underwriter"]) == [
         "/underwriting",
+        "/mails",
         "/policies",
         "/readings",
         "/team",
         "/qa",
         "/alerts",
     ]
-    assert screens_for(ROLES["laura.claims"]) == ["/operations", "/policies", "/readings", "/team", "/alerts"]
+    assert screens_for(ROLES["laura.claims"]) == [
+        "/operations",
+        "/mails",
+        "/policies",
+        "/readings",
+        "/team",
+        "/alerts",
+    ]
     assert kinds_for(ROLES["admin.arch"]) == []
 
 

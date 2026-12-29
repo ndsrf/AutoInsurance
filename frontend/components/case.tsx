@@ -46,7 +46,8 @@ export function CaseHeader({ c }: { c: CaseDetail }) {
         {c.qa_sampled && <Badge tone="info">Muestra QA</Badge>}
       </div>
       <p className="mt-1 text-sm text-muted">
-        {c.id} · {KIND[c.kind]} · {CHANNEL[c.channel]} · {c.broker_id} · {when(c.created_at)}
+        {c.id} · {KIND[c.kind]} · {CHANNEL[c.channel]} · {c.broker_id}
+        {c.broker_reference && ` (su ref. ${c.broker_reference})`} · {when(c.created_at)}
         {c.sla_due_at && ` · SLA: ${timeLeft(c.sla_due_at)}`}
       </p>
       {!c.seeded && (

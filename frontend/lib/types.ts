@@ -70,6 +70,7 @@ export interface CaseRow {
   namespace: string;
   channel: string;
   broker_id: string;
+  broker_reference: string | null;
   customer_ref: string | null;
   title: string;
   status: string;
@@ -192,7 +193,10 @@ export interface History {
 }
 
 export interface Policy {
+  /** La externa: la ven el cliente y el bróker. */
   id: string;
+  /** La del PAS, solo para el personal. */
+  internal_ref: string;
   lob: string;
   broker_id: string;
   holder_name: string;

@@ -77,6 +77,14 @@ def send_email(
     return api(READER, "POST", "/ingest/email", data=form, files=files)
 
 
+def opened(sent: dict[str, Any]) -> str:
+    """El Expediente de un correo. Si ha quedado sin asignar, por parecerse a otro abierto, abre uno nuevo."""
+    if sent["case_id"]:
+        return sent["case_id"]
+    who = "laura.claims" if sent["kind"] in ("CLAIM", "PREMIUM") else "ana.underwriter"
+    return ok(api(who, "POST", f"/mails/{sent['mail_id']}/open", json={"kind": sent["kind"]}))["case_id"]
+
+
 def broker_request(case_id: str) -> dict[str, Any]:
     """La petición sin contestar de un expediente, con el correo del bróker que debe responder."""
     found = ok(api(READER, "GET", "/sim/mailbox"))["requests"]

@@ -91,3 +91,12 @@ def explain_gaps(kind: str, fields: dict[str, Evidence], pages: list[str]) -> di
         if out[spec.name].gap == Gap.ABSENT:
             out[spec.name] = _look(kind, spec, pages)
     return out
+
+
+def mentioned(kind: str, names: list[str], pages: list[str]) -> list[str]:
+    """Datos de los que habla el texto. No dice cuánto valen."""
+    # En un correo caben varios datos en la misma frase: cada nombre empieza un renglón.
+    every = "|".join(_names(s) for s in SPECS[kind])
+    pages = [re.sub(rf"(?i)(?<!\w)(?=(?:{every})\s*:)", "\n", page) for page in pages]
+    specs = [s for s in SPECS[kind] if s.name in names]
+    return [s.name for s in specs if _look(kind, s, pages).gap == Gap.UNCLEAR]

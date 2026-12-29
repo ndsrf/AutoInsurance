@@ -191,6 +191,7 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
             force_qa=body.force_qa,
             subject=subject,
             body=text,
+            new=True,
         )
     pdf = render(SCENARIOS[body.scenario].layout, kind, {**data, "broker": name})
     filename = f"{body.scenario}_{secrets.token_hex(3)}.pdf"
@@ -210,6 +211,7 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
             data=pdf,
             filename=filename,
             force_qa=body.force_qa,
+            new=True,
         )
     return await submit(
         channel=Channel(body.channel),

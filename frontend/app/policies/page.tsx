@@ -23,7 +23,7 @@ function Policies() {
   const [text, setText] = useState("");
   const { data, error } = useApi<Policy[]>("/pas/policies", 5000);
   const needle = text.trim().toLowerCase();
-  const rows = data?.filter((p) => `${p.id} ${p.holder_name}`.toLowerCase().includes(needle));
+  const rows = data?.filter((p) => `${p.id} ${p.internal_ref} ${p.holder_name}`.toLowerCase().includes(needle));
   const selected = wanted ?? rows?.[0]?.id ?? null;
 
   return (
@@ -89,6 +89,8 @@ function Detail({ id }: { id: string }) {
           </p>
         </div>
         <dl className="border-t border-line py-2">
+          <Row label="Referencia externa">{p.id}</Row>
+          <Row label="Referencia interna del PAS">{p.internal_ref}</Row>
           <Row label="Vigencia">
             {show(p.effective_from)} a {show(p.effective_to)}
           </Row>

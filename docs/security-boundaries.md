@@ -26,6 +26,14 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 
 La Clasificación recibe las 4 primeras páginas de todo documento sin Formato conocido, con la misma redacción. Lo hace al entrar, también si después no se abre ningún Expediente.
 
+Un modelo local de Ollama recibe lo mismo, ya redactado. El texto no sale a ningún proveedor: no hay reserva y los modelos de la nube de Ollama se rechazan por su nombre. Si `OLLAMA_URL`
+apunta a otra máquina, viaja hasta ella sin cifrar.
+
+## Modo de pruebas
+
+Con `MODEL_PLAYGROUND=true`, Gobierno IA puede poner en un agente un modelo que no ha pasado el Golden Dataset. Es solo para la demo: está apagado por defecto, se enciende al arrancar
+y no existe con `MOCK_LLM=false`. Solo admite modelos simulados y locales, no cambia los umbrales, no toca la versión activa y queda en la auditoría.
+
 ## Lo que puede consultar un agente
 
 - La Investigación solo hace las Consultas de la lista de su versión. Lo comprueba el workflow, y el worker solo conoce las de

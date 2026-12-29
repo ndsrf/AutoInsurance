@@ -17,13 +17,14 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any
 
+import httpx
 from opentelemetry import trace as otel
 
 from .. import config
 from ..contracts import AgentConfig, Evidence, Extraction, Gap, StepUse
 from ..documents.reader import contains_quote
 from ..version import CODE_VERSION
-from . import mock, traces
+from . import mock, mock_models, traces
 from .redaction import Redactor, injection_flags
 from .schemas import (
     LOCATE_SCHEMA,
@@ -38,6 +39,8 @@ from .schemas import (
 
 MAX_OUTPUT_TOKENS = 8000
 EFFORT = "medium"
+# Dos llamadas, una por paso, caben en el plazo de la lectura.
+OLLAMA_TIMEOUT = 95
 tracer = otel.get_tracer("aip.llm")
 # Lo que queda del presupuesto para la respuesta de la llamada en curso.
 OUTPUT_LIMIT: ContextVar[int] = ContextVar("aip_output_limit", default=MAX_OUTPUT_TOKENS)
@@ -145,11 +148,13 @@ def estimate_tokens(text: str) -> int:
 async def _call_mock(
     model: str, kind: str, system: str, user: str, material: list[Any], step: Step
 ) -> RawAnswer:
-    payload = step.mock(kind, material)
+    if model == mock_models.DOWN:
+        raise ProviderError("simulado: el modelo no responde")
+    payload = await mock_models.spoil(model, step.mock(kind, material), user)
     return RawAnswer(
         payload,
         "mock",
-        "mock-deterministic-1",
+        model or mock_models.PERFECT,
         estimate_tokens(system + user),
         estimate_tokens(json.dumps(payload)),
         0,
@@ -220,6 +225,63 @@ async def _call_openai(
     )
 
 
+def is_cloud(model: str) -> bool:
+    """Ollama también sirve modelos de su nube, y con ellos el texto saldría de la máquina."""
+    return re.search(r"[:-]cloud$", model.strip().lower()) is not None
+
+
+async def _call_ollama(
+    model: str, kind: str, system: str, user: str, material: list[Any], step: Step
+) -> RawAnswer:
+    if is_cloud(model):
+        raise ProviderError("ollama: solo se admiten modelos locales")
+    output = OUTPUT_LIMIT.get()
+    body = {
+        "model": model,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "format": step.schema,
+        "stream": False,
+        "think": False,
+        # Con el contexto por defecto, un documento largo se recortaría sin avisar.
+        "options": {
+            "temperature": 0,
+            "num_predict": output,
+            "num_ctx": 2 * estimate_tokens(system + user) + output,
+        },
+    }
+    try:
+        async with httpx.AsyncClient(base_url=config.OLLAMA_URL, timeout=OLLAMA_TIMEOUT) as c:
+            r = await c.post("/api/chat", json=body)
+        r.raise_for_status()
+        answer = r.json()
+        text, reason = answer["message"]["content"], answer.get("done_reason")
+    except httpx.HTTPStatusError as e:
+        missing = e.response.status_code == 404
+        detail = f"no tiene el modelo {model}" if missing else f"error {e.response.status_code}"
+        raise ProviderError(f"ollama: {detail}") from e
+    except httpx.HTTPError as e:
+        raise ProviderError(f"ollama: {type(e).__name__}") from e
+    except (ValueError, KeyError, TypeError) as e:
+        raise ProviderError("ollama: respuesta no utilizable") from e
+    if reason != "stop" or not text:
+        raise ProviderError(f"ollama: respuesta no utilizable ({reason})")
+    tokens_in, tokens_out = answer.get("prompt_eval_count") or 0, answer.get("eval_count") or 0
+    return RawAnswer(_parse(text, step.schema), "ollama", model, tokens_in, tokens_out, 0)
+
+
+async def ollama_models() -> list[str] | None:
+    """Los descargados en este Ollama. None si no responde."""
+    if not config.OLLAMA_URL:
+        return None
+    try:
+        async with httpx.AsyncClient(base_url=config.OLLAMA_URL, timeout=2) as c:
+            r = await c.get("/api/tags")
+        r.raise_for_status()
+        return sorted(m["name"] for m in r.json()["models"] if not is_cloud(m["name"]))
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return None
+
+
 def _parse(text: str, schema: dict[str, Any]) -> dict[str, Any]:
     try:
         data = json.loads(text)
@@ -237,17 +299,35 @@ PROVIDERS: dict[str, Callable[..., Awaitable[RawAnswer]]] = {
     "mock": _call_mock,
     "anthropic": _call_anthropic,
     "openai": _call_openai,
+    "ollama": _call_ollama,
 }
+
+
+def simulated(cfg: AgentConfig) -> bool:
+    """Si contesta un modelo simulado. Un modelo local es de verdad aunque los demás sean simulados."""
+    return config.MOCK_LLM and cfg.provider != "ollama"
+
+
+def _available(provider: str, model: str) -> tuple[str, str] | None:
+    """Quién contesta de verdad cuando el registro nombra ese modelo."""
+    if provider == "ollama":
+        return (provider, model) if config.OLLAMA_URL else None
+    if config.MOCK_LLM:
+        return "mock", model if provider == "mock" else mock_models.PERFECT
+    keys = {"anthropic": config.ANTHROPIC_API_KEY, "openai": config.OPENAI_API_KEY}
+    return (provider, model) if keys.get(provider) else None
 
 
 def _chain(cfg: AgentConfig) -> list[tuple[str, str]]:
     """Proveedor principal y respaldo, según el registro y las claves disponibles."""
-    if config.MOCK_LLM:
-        return [("mock", "")]
-    keys = {"anthropic": config.ANTHROPIC_API_KEY, "openai": config.OPENAI_API_KEY}
-    options = [(cfg.provider, cfg.model), (cfg.fallback_provider, cfg.fallback_model)]
-    chain = [(p, m) for p, m in options if p and m and keys.get(p)]
+    options = [(cfg.provider, cfg.model)]
+    if cfg.provider != "ollama":
+        # Quien elige un modelo local no espera que, si falla, el texto salga a un proveedor.
+        options.append((cfg.fallback_provider or "", cfg.fallback_model or ""))
+    chain = list(dict.fromkeys(x for p, m in options if p and m and (x := _available(p, m))))
     if not chain:
+        if cfg.provider == "ollama":
+            raise ProviderError("Falta OLLAMA_URL, la dirección del Ollama con los modelos locales")
         raise ProviderError("MOCK_LLM=false, pero no hay ninguna API key configurada")
     return chain
 

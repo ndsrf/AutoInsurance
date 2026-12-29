@@ -1,4 +1,4 @@
-.PHONY: audit backup restore up down reset logs ps check lint test eval spec portal gates demo load e2e capturas tools histories
+.PHONY: ollama audit backup restore up down reset logs ps check lint test eval spec portal gates demo load e2e capturas tools histories
 
 TESTS = docker compose run --rm --no-deps tests
 
@@ -9,6 +9,10 @@ up: ## Construye y arranca todo; termina cuando está listo
 	@echo "  Temporal UI ... http://localhost:8233"
 	@echo "  MinIO ......... http://localhost:9001  (aipadmin / aipadmin-dev-only)"
 	@echo
+
+ollama: ## Arranca Ollama y descarga un modelo local: make ollama MODEL=qwen3.5:4b
+	docker compose up -d --wait ollama
+	docker compose exec ollama ollama pull $(or $(MODEL),qwen3.5:4b)
 
 down: ## Para los servicios y conserva los datos
 	docker compose down

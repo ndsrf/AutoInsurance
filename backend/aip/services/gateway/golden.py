@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import config, rulebook_store
-from ...activities.core import load_agent_config
+from ...activities.core import active_agent_config
 from ...contracts import Identity, Role
 from ...db import AuditEvent, Broker, Case, GoldenCase, dump
 from ...documents.anonymize import anonymize, printed
@@ -210,7 +210,7 @@ async def preview(case_id: str, body: Proposal, s: Db, ident: Identity = Depends
     """El texto que se guardaría y si la versión activa del agente ya acierta con él."""
     out = await _build(case_id, body, s, ident)
     try:
-        cfg = await load_agent_config(out["case"]["agent"])
+        cfg = await active_agent_config(out["case"]["agent"])
         package = rulebook_store.package_of(await rulebook_store.active(s))
         result = await run_case(out["case"] | {"id": "nuevo"}, cfg, package)
     except ProviderError as e:
@@ -259,7 +259,7 @@ async def preview_type(
     """El texto que se guardaría y qué dice hoy la Clasificación."""
     out = await _build_type(case_id, body, s, ident)
     try:
-        cfg = await load_agent_config(CLASSIFICATION)
+        cfg = await active_agent_config(CLASSIFICATION)
         result = await classification.run_case(out["case"] | {"id": "nuevo"}, cfg, await rules_now(s))
     except ProviderError as e:
         raise HTTPException(503, str(e)) from e

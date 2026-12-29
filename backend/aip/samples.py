@@ -31,6 +31,7 @@ class Scenario:
     expected: str
     build: Callable[[random.Random], dict[str, Any]]
     layout: str = "standard"  # ver documents/variants.py
+    extras: tuple[str, ...] = ()  # otros documentos del mismo envío, ver documents/generator.py
 
 
 def _policy(pid: str) -> dict[str, Any]:
@@ -172,11 +173,16 @@ SCENARIOS = {
                  lambda r: _life(r, impreso={"Fumador": "Pendiente de contestar"})),
         Scenario("life_hidden_answer", "LIFE", "Life con un dato escrito en otro sitio", "PENDING_REVIEW",
                  lambda r: _life(r, impreso={"Fumador": None}, extra=HIDDEN_ANSWER)),
+        Scenario("life_medical_form", "LIFE", "Life con el cuestionario médico aparte", "PENDING_REVIEW",
+                 lambda r: _life(r, impreso={"Índice de masa corporal": None, "Antecedentes médicos": None}),
+                 extras=("medical_form", "conditions")),
         Scenario("life_email", "LIFE", "Life en un correo sin PDF", "PENDING_REVIEW", _life, "email"),
         Scenario("endorsement_auto", "ENDORSEMENT", "Suplemento auto-aprobable", "PENDING_SIGNATURE", _endorsement),
         Scenario("endorsement_review", "ENDORSEMENT", "Suplemento con aumento del 90 %", "PENDING_REVIEW",
                  lambda r: _endorsement(r, suma_asegurada=4_000_000, cobertura=None)),
         Scenario("claim_normal", "CLAIM", "Siniestro con pago automático", "PAID", _claim),
+        Scenario("claim_with_invoice", "CLAIM", "Siniestro con su factura en otro PDF", "PAID", _claim,
+                 extras=("invoice", "logo")),
         Scenario("claim_four_eyes", "CLAIM", "Siniestro con pago a 4 ojos", "PAYMENT_PENDING",
                  lambda r: _claim(r, importe=2600.0)),
         Scenario("claim_review", "CLAIM", "Siniestro a tramitador", "PENDING_REVIEW",
@@ -217,4 +223,14 @@ SAMPLE_FILES = {
     "16_claim_carta.pdf": "claim_letter",
     "17_property_actividad_rara.pdf": "property_rare_activity",
     "18_property_actividad_peligrosa.pdf": "property_rare_hazard",
+    "19_life_con_cuestionario.pdf": "life_medical_form",
+    "20_claim_con_factura.pdf": "claim_with_invoice",
+}
+
+# Documentos que acompañan a una solicitud: de qué ejemplo sale cada uno y cuál es.
+EXTRA_FILES = {
+    "19b_cuestionario_medico.pdf": ("19_life_con_cuestionario.pdf", "medical_form"),
+    "20b_factura.pdf": ("20_claim_con_factura.pdf", "invoice"),
+    "90_condiciones_generales.pdf": ("19_life_con_cuestionario.pdf", "conditions"),
+    "91_logo.png": ("20_claim_con_factura.pdf", "logo"),
 }

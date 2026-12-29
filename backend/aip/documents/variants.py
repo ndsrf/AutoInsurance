@@ -5,7 +5,7 @@ import random
 from collections.abc import Callable
 from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import Image
 from pypdfium2 import PdfDocument
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -18,8 +18,8 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 from ..llm.mock import ALIASES
 from ..llm.schemas import SPECS
 from ..money import euros
-from ..samples import SAMPLE_FILES, SCENARIOS
-from .generator import ACCENT, BODY, GENERATORS, H1, fecha, letter, mail_pdf
+from ..samples import EXTRA_FILES, SAMPLE_FILES, SCENARIOS
+from .generator import ACCENT, BODY, EXTRAS, GENERATORS, H1, fecha, letter, logo, mail_pdf
 from .reader import PDFIUM
 
 TITLES = {
@@ -43,21 +43,12 @@ def _printed(value: Any, type_: str) -> str:
 
 def _logo() -> Picture:
     """Un logotipo ficticio, como imagen: su texto no se puede leer como texto del PDF."""
-    img = Image.new("RGB", (520, 150), "white")
-    draw = ImageDraw.Draw(img)
-    draw.ellipse([10, 15, 130, 135], fill="#0f5c63")
-    draw.polygon([(70, 35), (110, 110), (30, 110)], fill="#ffe45c")
-    draw.rectangle([160, 45, 500, 65], fill="#0f5c63")
-    draw.rectangle([160, 85, 400, 97], fill="#6b7780")
-    out = io.BytesIO()
-    img.save(out, "PNG")
-    out.seek(0)
-    picture = Picture(out, width=5.2 * cm, height=1.5 * cm)
+    picture = Picture(io.BytesIO(logo()), width=5.2 * cm, height=1.5 * cm)
     picture.hAlign = "LEFT"
     return picture
 
 
-def table(kind: str, d: dict[str, Any], logo: bool = False) -> bytes:
+def table(kind: str, d: dict[str, Any], with_logo: bool = False) -> bytes:
     """Una tabla en una sola página, con otros nombres para los datos."""
     rows = [
         [Paragraph(ALIASES[s.name][0], BODY), Paragraph(_printed(d[s.name], s.type), BODY)]
@@ -66,14 +57,14 @@ def table(kind: str, d: dict[str, Any], logo: bool = False) -> bytes:
     ]
     grid = Table(rows, colWidths=[5.5 * cm, 11 * cm])
     grid.setStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP")])
-    if logo:
+    if with_logo:
         grid.setStyle(
             [("BACKGROUND", (0, 0), (0, -1), colors.whitesmoke), ("LINEABOVE", (0, 0), (-1, 0), 2, ACCENT)]
         )
     out = io.BytesIO()
     SimpleDocTemplate(out, pagesize=A4, title=TITLES[kind], invariant=1).build(
         [
-            *([_logo(), Spacer(1, 14)] if logo else []),
+            *([_logo(), Spacer(1, 14)] if with_logo else []),
             Paragraph(TITLES[kind], H1),
             Paragraph("Documento ficticio de demostración.", BODY),
             Spacer(1, 10),
@@ -159,7 +150,7 @@ LAYOUTS: dict[str, Callable[[str, dict[str, Any]], bytes]] = {
     "changed": changed,
     "table": table,
     "scanned": scanned,
-    "logo_table": lambda kind, d: table(kind, d, logo=True),
+    "logo_table": lambda kind, d: table(kind, d, with_logo=True),
     "letter": written_letter,
     "email": email,
 }
@@ -169,7 +160,14 @@ def render(layout: str, kind: str, d: dict[str, Any]) -> bytes:
     return LAYOUTS[layout](kind, d)
 
 
+def extras(names: tuple[str, ...], d: dict[str, Any]) -> list[tuple[str, bytes]]:
+    """Los documentos que acompañan a la solicitud: nombre y contenido."""
+    return [(EXTRAS[name][0], EXTRAS[name][1](d)) for name in names]
+
+
 def sample_pdf(name: str) -> bytes:
-    """PDF de `data/samples`: el nombre es la semilla, así que siempre lleva los mismos datos."""
-    scenario = SCENARIOS[SAMPLE_FILES[name]]
-    return render(scenario.layout, scenario.kind, scenario.build(random.Random(name)))
+    """Fichero de `data/samples`: el nombre es la semilla, así que siempre lleva los mismos datos."""
+    main, extra = EXTRA_FILES.get(name, (name, ""))
+    scenario = SCENARIOS[SAMPLE_FILES[main]]
+    data = scenario.build(random.Random(main))
+    return EXTRAS[extra][1](data) if extra else render(scenario.layout, scenario.kind, data)

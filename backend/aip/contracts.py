@@ -73,6 +73,17 @@ class Authority(Person):
     available: bool = True
 
 
+class DocType(StrEnum):
+    """Qué es un documento de un envío. Lo dice el código a partir de su texto."""
+
+    APPLICATION = "APPLICATION"  # solicitud, parte, suplemento o justificante
+    MEDICAL = "MEDICAL"
+    REPORT = "REPORT"
+    INVOICE = "INVOICE"
+    NO_DATA = "NO_DATA"  # condiciones generales, logotipos: se guarda y no se lee
+    OTHER = "OTHER"
+
+
 class DocumentRef(BaseModel):
     """Claim Check: por Temporal solo viajan el URI y el hash."""
 
@@ -80,6 +91,17 @@ class DocumentRef(BaseModel):
     sha256: str
     filename: str
     pages: int = 0
+    type: DocType | None = None
+
+
+class Enclosure(BaseModel):
+    """Lo que ha dado de sí un documento que acompaña a la solicitud."""
+
+    document: DocumentRef
+    at: str
+    attachment: bool = True
+    fields: list[str] = []  # datos que ha aportado o aclarado
+    problem: str | None = None  # por qué no se ha leído
 
 
 class CaseInput(BaseModel):
@@ -88,6 +110,7 @@ class CaseInput(BaseModel):
     channel: Channel
     broker_id: str
     document: DocumentRef | None = None
+    attachments: list[DocumentRef] = []  # los demás documentos del envío
     structured: dict[str, Any] | None = None
     force_qa: bool = False
     sla_seconds: int | None = None

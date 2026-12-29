@@ -23,6 +23,7 @@ from aip.contracts import (
     Authority,
     CaseInput,
     CasePatch,
+    DocumentRef,
     Extraction,
     Identity,
     LookupChoice,
@@ -102,7 +103,9 @@ class World:
         self.broken_lookup: str | None = None
         self.choose_error: str | None = None
         self.llm_error: str | None = None
-        self.read: Extraction | None = None  # lo que devuelve la lectura; sin él, falla
+        # Lo que devuelve la lectura, igual para todo o por nombre de fichero; sin ello, falla.
+        self.read: Extraction | dict[str, Extraction] | None = None
+        self.opened: list[str] = []
 
     def events(self) -> list[str]:
         return [p.event for p in self.patches]
@@ -184,9 +187,11 @@ class World:
             return f"payout-{order.claim_id}"
 
         @activity.defn
-        async def extract_document(kind: Any, doc: Any, cfg: AgentConfig) -> Extraction:
-            if w.read:
-                return w.read
+        async def extract_document(kind: Any, doc: DocumentRef, cfg: AgentConfig) -> Extraction:
+            w.opened.append(doc.filename)
+            read = w.read.get(doc.filename) if isinstance(w.read, dict) else w.read
+            if read:
+                return read
             raise ApplicationError("fallo", type=w.llm_error or "Otro", non_retryable=True)
 
         @activity.defn

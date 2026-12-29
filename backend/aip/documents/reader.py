@@ -14,8 +14,15 @@ from . import ocr
 
 MAX_BYTES = 15 * 1024 * 1024
 MAX_PAGES = 60
+# De todo un envío.
+MAX_DOCUMENTS = 10
+MAX_TOTAL_BYTES = 40 * 1024 * 1024
+MAX_TOTAL_PAGES = 100
+MAX_PIXELS = 40_000_000
+IMAGES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
 MAX_OCR_PAGES = 12  # cabe en el plazo de la lectura, también con la máquina cargada
 OCR_SCALE = 200 / 72
+EICAR = b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"
 # PDFium no admite hilos: dos lecturas a la vez tumban el proceso entero.
 PDFIUM = threading.Lock()
 
@@ -24,11 +31,30 @@ class InvalidDocument(ValueError):
     pass
 
 
+def as_pdf(data: bytes) -> bytes:
+    """Una foto o un logotipo adjunto se guarda como PDF de una página. Lo demás queda como está."""
+    if not data.startswith(IMAGES) or EICAR in data or len(data) > MAX_BYTES:
+        return data
+    try:
+        with Image.open(io.BytesIO(data), formats=("PNG", "JPEG")) as img:
+            if img.width * img.height > MAX_PIXELS:
+                raise InvalidDocument("La imagen es demasiado grande")
+            # Sin transparencia ni metadatos.
+            flat = Image.new("RGB", img.size, "white")
+            rgba = img.convert("RGBA")
+            flat.paste(rgba, mask=rgba.getchannel("A"))
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as e:
+        raise e if isinstance(e, InvalidDocument) else InvalidDocument("Imagen dañada") from e
+    out = io.BytesIO()
+    flat.save(out, "PDF", resolution=max(flat.size) / 11.0)
+    return out.getvalue()
+
+
 def inspect(data: bytes) -> int:
     """Control perimetral de adjuntos. Devuelve el número de páginas."""
     if len(data) > MAX_BYTES:
         raise InvalidDocument("El documento supera 15 MB")
-    if b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE" in data:
+    if EICAR in data:
         raise InvalidDocument("El antivirus ha bloqueado el adjunto")
     if not data.startswith(b"%PDF-"):
         raise InvalidDocument("El adjunto no es un PDF")

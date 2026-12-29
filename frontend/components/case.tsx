@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CHANNEL, FORMAT, KIND, ROUTE, STEP, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
+import { CHANNEL, DOCUMENT, FORMAT, KIND, ROUTE, STEP, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
-import type { CaseDetail, Evidence, FieldSpec, StepUse, User } from "@/lib/types";
+import type { CaseDetail, Enclosure, Evidence, FieldSpec, StepUse, User } from "@/lib/types";
 import { useSharedQueue } from "./team";
 import { Badge, Button, Panel, StatusBadge } from "./ui";
 
 export interface Focus {
   page: number;
   quote: string | null;
-  /** 0 o sin valor, la solicitud; n, el documento n de las respuestas del bróker. */
+  /** 0 o sin valor, la solicitud; n, el documento n de los que se le han unido. */
   source?: number;
 }
 
@@ -65,6 +65,52 @@ export function CaseHeader({ c }: { c: CaseDetail }) {
   );
 }
 
+/** «Factura», «Respuesta 2»: de dónde sale un dato. */
+export function sourceName(c: CaseDetail, source: number): string {
+  const found = c.data.replies ?? [];
+  const mine = found[source - 1];
+  if (!mine) return "Solicitud";
+  if (mine.attachment) return mine.document.type === "APPLICATION" ? "Otra solicitud" : DOCUMENT[mine.document.type ?? "OTHER"];
+  return `Respuesta ${source - found.filter((r) => r.attachment).length}`;
+}
+
+/** Qué ha dado de sí cada documento del envío. */
+function Enclosures({ c, source, onFocus }: { c: CaseDetail; source: number; onFocus: (f: Focus) => void }) {
+  const found = c.data.replies ?? [];
+  if (!c.document || !found.some((r) => r.attachment)) return null;
+  const labels = Object.fromEntries(c.field_specs.map((s) => [s.name, s.label]));
+  const result = (r: Enclosure) => {
+    if (r.problem) return `Sin leer: ${r.problem}`;
+    if (r.fields?.length) return `Aporta: ${r.fields.map((f) => labels[f]).join(", ")}`;
+    return r.document.type === "NO_DATA" ? "Se guarda, pero no se lee" : "No aporta datos nuevos";
+  };
+  const rows = [
+    { document: c.document, text: "Abre el expediente" },
+    ...found.map((r) => ({ document: r.document, text: result(r) })),
+  ];
+  return (
+    <ul aria-label="Documentos del expediente" className="divide-y divide-line border-t border-line text-sm">
+      {rows.map(({ document, text }, i) => (
+        <li key={i}>
+          <button
+            type="button"
+            aria-pressed={i === source}
+            onClick={() => onFocus({ page: 1, quote: null, source: i })}
+            className={`flex w-full flex-wrap items-baseline justify-between gap-x-3 px-4 py-2 text-left ${
+              i === source ? "bg-brand-soft" : "hover:bg-canvas"
+            }`}
+          >
+            <span className="min-w-0 break-all">
+              <span className="font-medium">{sourceName(c, i)}</span> <span className="text-muted">{document.filename}</span>
+            </span>
+            <span className="text-xs text-muted">{text}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Página del PDF con la cita del agente resaltada. */
 export function DocumentViewer({ c, focus, onFocus }: { c: CaseDetail; focus: Focus; onFocus: (f: Focus) => void }) {
   const { user } = useSession();
@@ -103,7 +149,7 @@ export function DocumentViewer({ c, focus, onFocus }: { c: CaseDetail; focus: Fo
               (d, i) =>
                 d && (
                   <option key={i} value={i}>
-                    {i === 0 ? "Solicitud" : `Respuesta ${i}`}: {d.filename}
+                    {sourceName(c, i)}: {d.filename}
                   </option>
                 ),
             )}
@@ -136,6 +182,7 @@ export function DocumentViewer({ c, focus, onFocus }: { c: CaseDetail; focus: Fo
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt={`Página ${focus.page} de ${shown.filename}`} className="w-full" onError={() => setFailed(true)} />
       )}
+      <Enclosures c={c} source={source} onFocus={onFocus} />
       <p className="border-t border-line px-4 py-2 text-xs break-all text-muted">
         SHA-256 verificado: {shown.sha256}
       </p>
@@ -227,11 +274,11 @@ export function Fields({
               <span className="text-muted">{spec.label}</span>
               <span className="min-w-0 font-medium break-words">
                 {display(spec, e)}
+                {!!e?.source && <span className="block text-xs font-normal text-muted">{sourceName(c, e.source)}</span>}
                 {e?.note && <span className="block text-xs font-normal text-muted">{e.note}</span>}
               </span>
               <span className="flex items-center justify-end gap-2 text-xs text-muted">
-                {e?.source ? "Respuesta, " : ""}
-                {e?.page && `${e.source ? "pág." : "Pág."} ${e.page}`}
+                {e?.page && `Pág. ${e.page}`}
                 {e && <Confidence e={e} />}
               </span>
             </>

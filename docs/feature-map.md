@@ -6,14 +6,14 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/broker-intake/spec.md](../openspec/specs/broker-intake/spec.md)  
 **Pantalla:** `/mails`, y Simulador Demo, visible en todas  
-**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `backend/aip/rules/matching.py`, `backend/aip/services/gateway/placement.py`, `backend/aip/services/gateway/mails.py`, `backend/tests/test_mails.py`, `frontend/app/mails/page.tsx`, `scripts/cli.py`, `scripts/load.py`
+**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `backend/aip/rules/matching.py`, `backend/aip/services/gateway/placement.py`, `backend/aip/services/gateway/mails.py`, `backend/tests/test_mails.py`, `backend/aip/rules/envelope.py`, `backend/tests/test_envelopes.py`, `frontend/app/mails/page.tsx`, `scripts/cli.py`, `scripts/load.py`
 
 ## `document-reading` · Lectura de documentos
 
 **Especificación:** [openspec/specs/document-reading/spec.md](../openspec/specs/document-reading/spec.md)  
 **Pantalla:** `/readings`  
 **Workflow:** todos los que reciben un documento  
-**Código:** `backend/aip/documents/reader.py`, `backend/aip/documents/ocr.py`, `backend/aip/documents/formats.py`, `backend/aip/documents/classify.py`, `backend/aip/documents/variants.py`, `backend/aip/llm/reading.py`, `backend/aip/llm/client.py`, `backend/aip/evals/reading.py`, `backend/aip/rules/reading.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/readings.py`, `backend/tests/test_reading.py`, `backend/tests/test_steps.py`, `scripts/cli.py`, `frontend/app/readings/page.tsx`
+**Código:** `backend/aip/documents/reader.py`, `backend/aip/documents/ocr.py`, `backend/aip/documents/formats.py`, `backend/aip/documents/classify.py`, `backend/aip/documents/variants.py`, `backend/aip/llm/reading.py`, `backend/aip/llm/client.py`, `backend/aip/evals/reading.py`, `backend/aip/rules/reading.py`, `backend/aip/rules/envelope.py`, `backend/tests/test_envelopes.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/readings.py`, `backend/tests/test_reading.py`, `backend/tests/test_steps.py`, `scripts/cli.py`, `frontend/app/readings/page.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
@@ -22,6 +22,8 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `claim_other_format` | Siniestro en otro formato | `PENDING_REVIEW` |
 | `property_logo_table` | Property con logo y tabla | `PENDING_REVIEW` |
 | `claim_letter` | Siniestro en una carta | `PENDING_REVIEW` |
+| `claim_with_invoice` | Siniestro con su factura en otro PDF | `PAID` |
+| `life_medical_form` | Life con el cuestionario médico aparte | `PENDING_REVIEW` |
 | `life_email` | Life en un correo sin PDF | `PENDING_REVIEW` |
 
 ## `underwriting` · Suscripción

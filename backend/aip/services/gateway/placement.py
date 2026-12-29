@@ -3,12 +3,12 @@
 import base64
 import re
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import or_, select
 
 from ... import config
-from ...contracts import Kind
+from ...contracts import Channel, DocType, Kind
 from ...db import AuditEvent, Case, Mail, Session
 from ...llm.schemas import SPECS
 from ...llm.traces import mentioned
@@ -18,8 +18,15 @@ from ...security.crypto import customer_ref
 from ...storage import store_record
 from .deps import http
 
-# Fichero con su nombre, su contenido y sus páginas.
-Attachment = tuple[str, bytes, int]
+
+class Attachment(NamedTuple):
+    filename: str
+    data: bytes
+    pages: int
+    type: DocType | None = None
+    kind: Kind | None = None  # el trámite al que parece pertenecer
+    part: int | None = None  # número de solicitud propuesta, si el envío trae varias
+
 
 NIF = re.compile(
     r"(?<!\w)(?:\d{2}\.?\d{3}\.?\d{3}[\s-]?[A-Z]|[XYZ][\s-]?\d{7}[\s-]?[A-Z]"
@@ -89,6 +96,8 @@ async def keep(
     text: str,
     files: list[Attachment],
     pages: Sequence[str],
+    channel: Channel = Channel.EMAIL,
+    own_reference: str | None = None,
 ) -> dict[str, Any]:
     """Deja el correo en «Correos sin asignar». Su contenido se guarda cifrado, como un documento."""
     async with Session() as s:
@@ -99,6 +108,10 @@ async def keep(
             reason=reason,
             candidates=[c.id for c in found],
             attachments=len(files),
+            channel=channel,
+            broker_reference=own_reference or broker_reference(text),
+            kinds=sorted({f.kind for f in files if f.kind and f.part is not None}),
+            parts=[],
             note="",
         )
         s.add(mail)
@@ -106,14 +119,12 @@ async def keep(
         key = mail_key(mail.id)
         record = {
             "text": text,
-            "files": [
-                {"filename": name, "pages": count, "data": base64.b64encode(data).decode()}
-                for name, data, count in files
-            ],
+            "files": [f._asdict() | {"data": base64.b64encode(f.data).decode()} for f in files],
         }
         mail.content_uri, mail.content_sha256 = await store_record(key, "mail", record)
         if customers := nifs("\n".join(pages)):
-            # Así el borrado de datos de ese cliente alcanza también a este correo.
+            # Así el borrado de datos de ese cliente alcanza también a este correo. Con varios clientes manda
+            # el primero: hasta que alguien lo reparta, los demás comparten su clave.
             await http(
                 "POST",
                 f"{config.CODEC_URL}/kms/keys/{key}/bind",

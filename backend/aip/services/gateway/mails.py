@@ -7,12 +7,13 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...contracts import Identity, Kind
+from ...contracts import Channel, Identity, Kind
 from ...db import AuditEvent, Case, Mail, Session, dump
+from ...documents.reader import MAX_DOCUMENTS
 from ...llm.schemas import SPECS
 from ...rules.matching import awaited
 from ...rules.requests import labels
@@ -37,7 +38,8 @@ async def _cases(s: AsyncSession, mails: list[Mail]) -> dict[str, Case]:
 
 def _visible(mail: Mail, cases: dict[str, Case], ident: Identity) -> bool:
     """Lo ve quien puede abrir alguno de sus posibles Expedientes. Si no hay ninguna pista, todos."""
-    kinds = {cases[i].kind for i in mail.candidates if i in cases} | ({mail.kind} if mail.kind else set())
+    kinds = {cases[i].kind for i in mail.candidates if i in cases} | set(mail.kinds or [])
+    kinds |= {mail.kind} if mail.kind else set()
     return bool(visible_kinds(ident)) and (not kinds or bool(kinds & set(visible_kinds(ident))))
 
 
@@ -91,7 +93,17 @@ async def _content(mail: Mail) -> tuple[str, list[Attachment]]:
         record = json.loads(await load_sealed(mail.content_uri, mail.content_sha256))
     except KeyDestroyed as e:
         raise HTTPException(410, "Correo ilegible: la clave del cliente se destruyó") from e
-    return record["text"], [(f["filename"], base64.b64decode(f["data"]), f["pages"]) for f in record["files"]]
+    return record["text"], [Attachment(**f | {"data": base64.b64decode(f["data"])}) for f in record["files"]]
+
+
+def _placed(mail: Mail) -> dict[int, str]:
+    """Documentos que ya están en un Expediente."""
+    return {n: part["case_id"] for part in mail.parts or [] for n in part["files"]}
+
+
+def _may_open(file: Attachment, ident: Identity) -> bool:
+    """El cuestionario médico de una solicitud de Life no lo ve quien solo tramita el siniestro que la acompaña."""
+    return file.kind is None or file.kind in visible_kinds(ident)
 
 
 @router.get("/{mail_id}")
@@ -99,9 +111,23 @@ async def get_mail(mail_id: str, s: Db, ident: Identity = Depends(caseworker)) -
     mail = await _find(s, mail_id, ident)
     out = _view(mail, await _cases(s, [mail]), ident)
     if not mail.content_uri:
-        return out | {"text": None, "files": []}
+        return out | {"text": None, "files": [], "hidden_files": 0}
     text, files = await _content(mail)
-    return out | {"text": text, "files": [{"filename": name, "pages": n} for name, _, n in files]}
+    placed = _placed(mail)
+    shown = [
+        {
+            "number": n,
+            "filename": f.filename,
+            "pages": f.pages,
+            "type": f.type,
+            "kind": f.kind,
+            "part": f.part,
+            "case_id": placed.get(n),
+        }
+        for n, f in enumerate(files)
+        if _may_open(f, ident)
+    ]
+    return out | {"text": text, "files": shown, "hidden_files": len(files) - len(shown)}
 
 
 @router.get("/{mail_id}/files/{number}.pdf")
@@ -109,7 +135,9 @@ async def attachment(mail_id: str, number: int, s: Db, ident: Identity = Depends
     _, files = await _content(await _find(s, mail_id, ident))
     if not 0 <= number < len(files):
         raise HTTPException(404, "El correo no tiene ese adjunto")
-    return Response(files[number][1], media_type="application/pdf")
+    if not _may_open(files[number], ident):
+        raise HTTPException(403, "Ese documento es de otra área")
+    return Response(files[number].data, media_type="application/pdf")
 
 
 class Assign(BaseModel):
@@ -118,6 +146,24 @@ class Assign(BaseModel):
 
 class Open(BaseModel):
     kind: Kind
+
+
+class SplitPart(BaseModel):
+    """Documentos que van juntos: a un Expediente abierto o a uno nuevo de ese tipo."""
+
+    files: list[int]
+    case_id: str | None = None
+    kind: Kind | None = None
+
+    @model_validator(mode="after")
+    def _one_target(self) -> "SplitPart":
+        if bool(self.case_id) == bool(self.kind):
+            raise ValueError("Indica un Expediente o el tipo del que hay que abrir")
+        return self
+
+
+class Split(BaseModel):
+    parts: list[SplitPart] = Field(min_length=1, max_length=MAX_DOCUMENTS)
 
 
 class Discard(BaseModel):
@@ -146,44 +192,143 @@ async def _settle(s: AsyncSession, mail: Mail, ident: Identity, case_id: str) ->
 
 @router.post("/{mail_id}/assign", status_code=202)
 async def assign(mail_id: str, body: Assign, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
-    """Une el correo al Expediente elegido, como una Respuesta del bróker: sus datos los confirma una persona."""
-    async with KEYED, Session() as s:
-        mail = await _pending(s, mail_id, ident)
-        case = check_visible(await s.get(Case, body.case_id.strip().upper()), ident)
-        if case.broker_id != mail.broker_id:
-            raise HTTPException(409, f"El Expediente {case.id} es de otro bróker")
-        if case.seeded:
-            raise HTTPException(409, f"El Expediente {case.id} no admite correos")
-        text, files = await _content(mail)
-        result = await join_mail(
-            case,
-            text,
-            files,
-            key=f"{mail_key(mail.id)}:{case.id}",
-            event="MAIL_ASSIGNED",
-            actor=ident.sub,
-            reason=f"Correo {mail_key(mail.id)} asignado a mano",
-        )
-        await _settle(s, mail, ident, case.id)
-    return result
+    """Une el correo entero al Expediente elegido, como una Respuesta del bróker: sus datos los confirma una persona."""
+    return (await _distribute(mail_id, ident, case_id=body.case_id))[0]
 
 
 @router.post("/{mail_id}/open", status_code=202)
 async def open_new(mail_id: str, body: Open, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
-    """Abre un Expediente nuevo con el correo."""
-    if body.kind not in SPECS or body.kind not in visible_kinds(ident):
-        raise HTTPException(403, "Tu rol no puede abrir ese tipo de expediente")
+    """Abre un Expediente nuevo con el correo entero."""
+    return (await _distribute(mail_id, ident, kind=body.kind))[0]
+
+
+@router.post("/{mail_id}/split", status_code=202)
+async def split_mail(mail_id: str, body: Split, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
+    """Reparte los documentos entre varios Expedientes. Lo que no se reparte sigue en la bandeja."""
+    return {"cases": await _distribute(mail_id, ident, body.parts)}
+
+
+async def _distribute(
+    mail_id: str,
+    ident: Identity,
+    parts: list[SplitPart] | None = None,
+    *,
+    case_id: str | None = None,
+    kind: Kind | None = None,
+) -> list[dict[str, Any]]:
+    """Con `case_id` o `kind`, todo lo que queda va junto."""
+    for opened in [kind] if parts is None else [p.kind for p in parts]:
+        if opened and (opened not in SPECS or opened not in visible_kinds(ident)):
+            raise HTTPException(403, "Tu rol no puede abrir ese tipo de expediente")
+    results = []
     async with KEYED, Session() as s:
         mail = await _pending(s, mail_id, ident)
         text, files = await _content(mail)
-        result = await open_mail(body.kind, mail.broker_id, text, files)
-        reason = f"Abierto a mano con el correo {mail_key(mail.id)}"
+        placed = _placed(mail)
+        left = [n for n in range(len(files)) if n not in placed]
+        whole = parts is None
+        parts = parts or [SplitPart(files=left, case_id=case_id, kind=kind)]
+        cases = await _check_parts(s, mail, ident, files, left, parts, whole)
+        for part, case in zip(parts, cases, strict=True):
+            chosen = [files[n] for n in sorted(part.files, key=lambda n: (files[n].type != "APPLICATION", n))]
+            try:
+                result = await _place(mail, ident, text, chosen, part, case, whole and not placed)
+            except HTTPException as e:
+                if not results:
+                    raise
+                # Lo anterior ya está en su Expediente: se queda anotado y el resto sigue esperando.
+                done = ", ".join(r["case_id"] for r in results)
+                raise HTTPException(e.status_code, f"Repartido solo en parte ({done}). {e.detail}") from e
+            results.append(result)
+            mail.parts = [*(mail.parts or []), {"case_id": result["case_id"], "files": part.files}]
+            left = [n for n in left if n not in part.files]
+            if left:
+                mail.status, mail.note = "UNASSIGNED", ""
+                mail.kinds = sorted({k for n in left if (k := files[n].kind)})
+                await s.commit()
+                seen = mail.parts
+                mail = await s.get(Mail, mail.id, with_for_update=True, populate_existing=True)
+                assert mail
+                if mail.parts != seen:
+                    raise HTTPException(409, "Otra persona está repartiendo este envío: vuelve a mirarlo")
+            else:
+                await _settle(s, mail, ident, result["case_id"])
+    return results
+
+
+async def _check_parts(
+    s: AsyncSession,
+    mail: Mail,
+    ident: Identity,
+    files: list[Attachment],
+    left: list[int],
+    parts: list[SplitPart],
+    whole: bool,
+) -> list[Case | None]:
+    """Todo se comprueba antes de mover el primer documento."""
+    asked = [n for part in parts for n in part.files]
+    if not whole and any(not part.files for part in parts):
+        raise HTTPException(422, "Cada Expediente necesita al menos un documento")
+    if len(set(asked)) != len(asked) or not set(asked) <= set(left):
+        raise HTTPException(409, "Cada documento va a un solo Expediente, y alguno ya está repartido")
+    if any(not _may_open(files[n], ident) for n in asked):
+        raise HTTPException(403, "El envío trae documentos de otra área: reparte solo los que ves")
+    cases: list[Case | None] = []
+    for part in parts:
+        if part.kind:
+            cases.append(None)
+            continue
+        assert part.case_id
+        case = check_visible(await s.get(Case, part.case_id.strip().upper()), ident)
+        if case.broker_id != mail.broker_id:
+            raise HTTPException(409, f"El Expediente {case.id} es de otro bróker")
+        if case.seeded:
+            raise HTTPException(409, f"El Expediente {case.id} no admite correos")
+        if case.closed_at:
+            raise HTTPException(409, f"El Expediente {case.id} ya está cerrado")
+        cases.append(case)
+    return cases
+
+
+async def _place(
+    mail: Mail,
+    ident: Identity,
+    text: str,
+    files: list[Attachment],
+    part: SplitPart,
+    case: Case | None,
+    whole: bool,
+) -> dict[str, Any]:
+    key = mail_key(mail.id)
+    if case:
+        numbers = "" if whole else ":" + "-".join(map(str, sorted(part.files)))
+        return await join_mail(
+            case,
+            # En un reparto el texto puede hablar de otro cliente: no se une a ninguno.
+            text if whole else "",
+            files,
+            key=f"{key}:{case.id}{numbers}",
+            event="MAIL_ASSIGNED",
+            actor=ident.sub,
+            reason=f"Correo {key} asignado a mano",
+        )
+    assert part.kind
+    result = await open_mail(
+        part.kind,
+        mail.broker_id,
+        text if whole else "",
+        files,
+        channel=Channel(mail.channel or Channel.EMAIL),
+        own_reference=mail.broker_reference if whole else None,
+    )
+    async with Session() as s:
+        reason = f"Abierto a mano con el correo {key}"
         s.add(
             AuditEvent(
                 case_id=result["case_id"], actor=ident.sub, event="MAIL_ASSIGNED", details={"reason": reason}
             )
         )
-        await _settle(s, mail, ident, result["case_id"])
+        await s.commit()
     return result
 
 
@@ -195,6 +340,11 @@ async def discard(
     mail = await _pending(s, mail_id, ident)
     if mail.status == "DISCARDED":
         raise HTTPException(409, "El correo ya está descartado")
+    if len(mail.kinds or []) > 1:
+        _, files = await _content(mail)
+        placed = _placed(mail)
+        if any(not _may_open(f, ident) for n, f in enumerate(files) if n not in placed):
+            raise HTTPException(403, "El envío trae documentos de otra área: no lo puedes descartar entero")
     mail.status, mail.note = "DISCARDED", body.reason.strip()
     mail.resolved_by, mail.resolved_at = ident.sub, datetime.now(UTC)
     details = {"mail": mail_key(mail.id), "reason": mail.note}

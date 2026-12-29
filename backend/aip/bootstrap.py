@@ -50,7 +50,7 @@ from .reference import (
     SEED_POLICIES,
     USERS,
 )
-from .samples import SAMPLE_FILES, SCENARIOS
+from .samples import EXTRA_FILES, SAMPLE_FILES, SCENARIOS
 from .storage import client as minio_client
 from .temporal import SEARCH_ATTRIBUTES
 
@@ -314,7 +314,7 @@ def setup_buckets() -> None:
 def write_samples() -> None:
     folder = Path(config.SAMPLES_DIR)
     folder.mkdir(parents=True, exist_ok=True)
-    for name in SAMPLE_FILES:
+    for name in [*SAMPLE_FILES, *EXTRA_FILES]:
         path = folder / name
         if path.exists():
             continue

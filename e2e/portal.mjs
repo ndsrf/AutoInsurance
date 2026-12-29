@@ -29,7 +29,7 @@ const item = (id) => main.locator("li:has(> button)", { hasText: id });
 const module = (name) =>
   page.getByRole("navigation", { name: "Módulos" }).getByRole("link", { name: new RegExp(`^${name}`) }).click(); // puede llevar contador
 const as = async (username) => {
-  await page.locator("header select").selectOption(username);
+  await page.getByRole("combobox", { name: /^Usuario/ }).selectOption(username);
   await page.waitForLoadState("networkidle").catch(() => {});
 };
 const shot = async (name) => {
@@ -239,6 +239,43 @@ await step("Un correo sin referencia: se une por el DNI o lo asigna Ana", async 
   await module("Pólizas");
   await main.getByText("Referencia interna del PAS").waitFor();
   await shot("24-referencias-de-la-poliza");
+  await module("Underwriter Workbench");
+});
+
+await step("Varios documentos: el que falta sale del cuestionario, y dos solicitudes las reparte cada área", async () => {
+  const add = (name) => simulator.getByLabel("Añadir otro documento").selectOption(name);
+  await mail("19_life_con_cuestionario.pdf"); // el simulador ya le añade su cuestionario y las condiciones
+  const id = await caseId("Correo aceptado");
+  await openAsResponsible(id);
+  const papers = main.getByRole("list", { name: "Documentos del expediente" });
+  await papers.getByText(/^Aporta: /).waitFor();
+  await papers.getByText("Se guarda, pero no se lee").waitFor();
+  await papers.getByRole("button", { name: /Documento médico/ }).click();
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await shot("25-varios-documentos");
+  await main.locator("textarea").last().fill("Prueba del recorrido");
+  await button("Rechazar").click();
+  await gone(item(id));
+
+  await as("super.lectura"); // el simulador completo, para adjuntar documentos de dos áreas
+  await simulator.getByLabel("PDF adjunto").selectOption("19_life_con_cuestionario.pdf");
+  await add("06_claim_normal.pdf");
+  await simulator.getByRole("button", { name: "Enviar correo" }).click();
+  await toast("Correos sin asignar").waitFor();
+  const confirm = async (who, mine, theirs) => {
+    await as(who);
+    await module("Correos sin asignar");
+    await main.locator("button[aria-pressed]", { hasText: "solicitudes distintas" }).last().click();
+    await main.getByLabel(`Destino de ${mine}`).waitFor();
+    if (await main.getByText(theirs).count()) throw new Error(`${who} ve ${theirs}`);
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await shot(`26-repartir-${who.split(".")[0]}`);
+    await button("Confirmar el reparto").click();
+    await toast("Documentos repartidos").waitFor();
+  };
+  await confirm("ana.underwriter", "19b_cuestionario_medico.pdf", "06_claim_normal.pdf");
+  await confirm("laura.claims", "06_claim_normal.pdf", "19b_cuestionario_medico.pdf");
+  await as("ana.underwriter");
   await module("Underwriter Workbench");
 });
 
@@ -497,7 +534,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 await step("Las pantallas caben en un móvil", async () => {
   await as("super.lectura");
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/underwriting", "/team", "/policies", "/readings", "/qa", "/operations", "/product", "/governance"]) {
+  for (const path of ["/underwriting", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/product", "/governance"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

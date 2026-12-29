@@ -69,9 +69,9 @@ def world(monkeypatch):
             raise HTTPException(409, w.refuse)
         w.joined.append((case.id, reply, id))
 
-    async def store_document(case_id, filename, data, pages):
+    async def store_document(case_id, filename, data, pages, type=None):
         sealed[f"{case_id}/{filename}"] = data
-        return DocumentRef(uri=f"{case_id}/{filename}", sha256="0", filename=filename, pages=pages)
+        return DocumentRef(uri=f"{case_id}/{filename}", sha256="0", filename=filename, pages=pages, type=type)
 
     async def store_record(key, folder, record):
         sealed[key] = json.dumps(record).encode()
@@ -104,8 +104,7 @@ async def send(body: str, subject: str = "", pdf: bytes | None = None, id: str =
         sender=f"ana@{domain}",
         message_id=id,
         checks={"SPF": "pass"},
-        data=pdf,
-        filename="adjunto.pdf",
+        files=[("adjunto.pdf", pdf)] if pdf else [],
         subject=subject,
         body=body,
     )
@@ -246,7 +245,7 @@ async def test_a_recognised_pdf_opens_a_case_unless_it_may_be_the_answer(world):
 async def test_the_simulator_always_opens_its_case(world):
     world.db.seed(waiting("SOL-2026-1", "fumador"))
     r = await ingest.receive_email(
-        sender="ana@atlas.example", message_id="1", checks={}, data=life_pdf(), filename="a.pdf", new=True
+        sender="ana@atlas.example", message_id="1", checks={}, files=[("a.pdf", life_pdf())], new=True
     )
     assert r["case_id"] == "SOL-2026-9"
 

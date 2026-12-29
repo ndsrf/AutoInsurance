@@ -93,6 +93,9 @@ El panel **Simulador Demo**, a la derecha, hace de bróker, de firmante y de ban
 16. **Un correo sin referencia.** Con Ana García, lanza «Life con un dato sin contestar» y copia su NIF. En «Correo de un bróker»,
     elige ese mismo bróker, sin PDF, y escribe `Sobre el cliente con DNI …, ya os llamo`: no trae el dato, así que queda en
     **Correos sin asignar**. Escribe otro con `Fumador: No` y se une solo.
+17. **Varios documentos.** Con Ana García, envía `19_life_con_cuestionario.pdf`: el simulador le añade el cuestionario médico y las
+    condiciones generales. En el expediente, bajo el PDF, está lo que aporta cada uno. Después, como **Superusuario**, envíalo otra vez
+    añadiendo `06_claim_normal.pdf`: son dos solicitudes, así que Ana y Laura confirman su parte en **Correos sin asignar**.
 
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
 
@@ -209,6 +212,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros remitentes
 ./seguros correo data/samples/01_property_auto_aprobable.pdf --de produccion@nortebrokers.example
 ./seguros correo data/samples/07_claim_fraudulento.pdf
+./seguros correo data/samples/20_claim_con_factura.pdf data/samples/20b_factura.pdf   # varios documentos
 ./seguros correo --ejemplo LIFE                                            # sin PDF, con un texto ya escrito
 ./seguros correo --asunto "Seguro de vida" --texto "Tomador: Eva Gil. Edad: 41. Fumador: No"
 ./seguros correo data/samples/01_property_auto_aprobable.pdf --suplantado   # se rechaza
@@ -232,17 +236,19 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros decidir SOL-2026-8800 pedir-informacion --datos cubierta
 ./seguros correos                              # los que esperan a que alguien diga de qué expediente son
 ./seguros asignar-correo MAIL-101 --a SOL-2026-8800   # o --nuevo LIFE, o --descartar "Motivo"
+./seguros ver-correo MAIL-102                  # documentos de un envío con varias solicitudes
+./seguros asignar-correo MAIL-102 --repartir   # confirma el reparto propuesto; o escríbelo: LIFE=0,2 SOL-2026-8800=1
 ./seguros responder SOL-2026-8800 --texto "Material de cubierta: Hormigón"   # o --completa, o --pdf
 ./seguros pendiente
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent
 
-# Comprobar los 26 casos contra su resultado esperado
+# Comprobar los 30 casos contra su resultado esperado
 ./seguros verificar
 ```
 
 Los PDF de ejemplo se crean en `data/samples` al arrancar. También puedes copiar uno en `data/sftp/BRK-ATLAS/`: el
-vigilante lo recoge como si llegara por SFTP. Tus propios PDF se leerán a medias mientras uses el
+vigilante lo recoge como si llegara por SFTP. Una carpeta es un solo envío. Tus propios PDF se leerán a medias mientras uses el
 lector simulado: ver [Cómo se lee un PDF](#cómo-se-lee-un-pdf). Si envías dos veces el mismo parte, el motor de fraude detecta la factura repetida.
 
 Para una IA basta con pedírselo: [AGENTS.md](AGENTS.md) le explica las normas del proyecto y cómo usar el CLI.
@@ -272,6 +278,26 @@ Los formatos conocidos son los de los PDF de ejemplo. Sin claves, la IA es un le
 la demo; no se ha medido el acierto de un modelo real. El OCR lee texto impreso, hasta 12 páginas por documento.
 
 ![Un correo escrito en el simulador, abierto como expediente con la cita resaltada](docs/capturas/correo-sin-pdf.webp)
+
+### Varios documentos en un envío
+
+Un correo, una llamada a la API o una carpeta de SFTP pueden traer hasta 10 documentos (PDF, PNG o JPEG), con 100 páginas y 40 MB en
+total. Se buscan los datos en todos, y cada dato dice de qué documento sale.
+
+| Lo que llega con la solicitud | Qué se hace |
+| --- | --- |
+| Cuestionario médico, informe o algo sin reconocer | Rellena lo que falte y lo mira siempre una persona |
+| Factura de un siniestro | Se compara con el parte. Si el número y el importe coinciden, no frena el pago |
+| Condiciones generales, un logotipo | Se guarda como «Sin datos» y no se envía a la IA |
+| Un dato que contradice a la solicitud | Se enseñan los dos y elige una persona |
+| Otra solicitud distinta | No se abre nada: va a **Correos sin asignar** con un reparto propuesto, y cada área confirma lo suyo |
+
+![Un expediente de Life con la lista de documentos y lo que aporta cada uno](docs/capturas/varios-documentos.webp)
+
+![Reparto propuesto para un correo con dos solicitudes, visto por suscripción](docs/capturas/repartir-documentos.webp)
+
+Si un fichero está dañado o no se admite, se rechaza el envío entero y el aviso dice cuál es. Ver
+[ADR 010](docs/adr/010-varios-documentos-por-envio.md).
 
 ### Dos pasos de IA, cada uno a su ritmo
 
@@ -312,7 +338,7 @@ Pruébalo con «Property con actividad fuera de la tarifa» y «Property con act
 | El dato no está, o la casilla está vacía, y no hay ninguna otra duda | La petición al bróker sale sola, con todo lo que falta en un mensaje |
 | Hay una pista en el documento, una página sin leer o cualquier otra duda | Lo mira una persona, que lo completa o elige qué pedir |
 
-El bróker no tiene usuario. Contesta por correo con la referencia, con una frase, un PDF con los datos o la solicitud entera, y todo
+El bróker no tiene usuario. Contesta por correo con la referencia, con una frase, uno o varios documentos o la solicitud entera, y todo
 se une al mismo expediente. También sirve por SFTP, con la referencia en el nombre del fichero, y por la API de documentos. Si
 llama por teléfono, una persona escribe el dato en «Datos que faltan».
 
@@ -323,6 +349,7 @@ Si se olvida de la referencia, se busca entre los expedientes abiertos de ese br
 | Coincide con uno solo, que esperaba justo ese dato | Se une, y el expediente anota por qué |
 | Coincide con varios, o con uno que no esperaba ese dato | Va a **Correos sin asignar**, con los posibles, y elige una persona |
 | No coincide con ninguno, pero es una solicitud | Abre un expediente nuevo |
+| Trae dos solicitudes distintas | Va a **Correos sin asignar**, con un reparto propuesto |
 | No coincide y no se reconoce | Va a **Correos sin asignar** |
 
 ![Un correo que solo trae el DNI, con el expediente al que puede pertenecer](docs/capturas/correos-sin-asignar.webp)

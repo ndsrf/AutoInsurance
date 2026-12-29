@@ -37,6 +37,7 @@ class Base(DeclarativeBase):
     type_annotation_map = {
         dict[str, Any]: JSONB,
         list[str]: JSONB,
+        list[dict[str, Any]]: JSONB,
         datetime: DateTime(timezone=True),
         Decimal: Numeric(14, 2),
     }
@@ -323,6 +324,11 @@ class Mail(Base):
     reason: Mapped[str]
     candidates: Mapped[list[str]]
     attachments: Mapped[int]
+    channel: Mapped[str] = mapped_column(default="EMAIL")
+    broker_reference: Mapped[str | None]
+    kinds: Mapped[list[str]] = mapped_column(default=list)  # trámites que propone el reparto
+    # Lo ya repartido: Expediente y documentos.
+    parts: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     content_uri: Mapped[str | None]  # nulo cuando el contenido ya está en un Expediente
     content_sha256: Mapped[str | None]
     received_at: Mapped[datetime] = created()

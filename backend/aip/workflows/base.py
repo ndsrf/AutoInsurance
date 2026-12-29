@@ -25,6 +25,9 @@ with workflow.unsafe.imports_passed_through():
         CasePatch,
         CaseResult,
         Decision,
+        DocType,
+        DocumentRef,
+        Enclosure,
         Evidence,
         Extraction,
         Queue,
@@ -37,7 +40,7 @@ with workflow.unsafe.imports_passed_through():
     from ..llm.client import from_structured
     from ..llm.schemas import SPECS, normalize
     from ..registry import AGENT_BY_KIND
-    from ..rules import authority, requests
+    from ..rules import authority, envelope, requests
     from ..rules.finance import FourEyesViolation, assert_signatures, check_second_pair_of_eyes
     from ..rules.reading import confirmation_reason
     from ..security.identity import SYSTEM, current_identity
@@ -233,8 +236,66 @@ class CaseWorkflow:
                     fields={s.name: Evidence(note="Pendiente de introducir a mano") for s in SPECS[self.kind]}
                 )
                 problem = HUMAN_REASONS.get(failure_type(e), "El agente de extracción no responde")
-        await self.project("DATA_EXTRACTED", data={"extraction": self.ex.model_dump(mode="json")})
+        data: dict[str, Any] = {}
+        if self.version >= 9 and self.inp.attachments:
+            await self._read_attachments(self.inp.attachments)
+            data["replies"] = self.replies
+        await self.project("DATA_EXTRACTED", data={"extraction": self.ex.model_dump(mode="json"), **data})
         return problem
+
+    async def _read_document(self, doc: DocumentRef) -> tuple[Extraction | None, str]:
+        """Lo leído o por qué no se ha podido leer."""
+        assert self.cfg
+        try:
+            read = await run(
+                llm_acts.extract_document,
+                self.kind,
+                doc,
+                self.cfg,
+                queue=config.TQ_LLM,
+                retry=LLM_RETRY,
+                seconds=200,
+            )
+        except ActivityError as e:
+            return None, HUMAN_REASONS.get(failure_type(e), "El agente de extracción no responde")
+        return envelope.contribution(doc.type, read) if self.version >= 9 else read, ""
+
+    async def _read_attachments(self, docs: list[DocumentRef]) -> None:
+        """Junta con la solicitud los demás documentos del envío. Se leen a la vez y se unen en orden."""
+
+        async def read(doc: DocumentRef) -> tuple[Extraction | None, str]:
+            return (None, "") if doc.type == DocType.NO_DATA else await self._read_document(doc)
+
+        for doc, (found, why) in zip(docs, await asyncio.gather(*map(read, docs)), strict=True):
+            entry = Enclosure(document=doc, at=workflow.now().isoformat(), problem=why or None)
+            name = envelope.named(doc.filename)
+            if why:
+                self._notices.append(f"{why}: {name} está sin leer, complétalo a mano")
+            elif found:
+                entry.fields = self._merge(found, len(self.replies) + 1)
+                if entry.fields:
+                    given = ", ".join(requests.labels(self.kind, entry.fields))
+                    self._notices.append(f"Confirma {given}: sale de {name}")
+                if found.reading and found.reading.unread_pages:
+                    self._notices.append(f"{name} tiene páginas sin leer")
+                if doubt := envelope.unchecked_invoice(doc.type, self.kind, found, doc.filename):
+                    self._notices.append(doubt)
+            if look := envelope.look_reason(doc.type, doc.filename):
+                self._notices.append(look)
+            self.replies.append(entry.model_dump(mode="json"))
+
+    def _merge(self, read: Extraction, source: int) -> list[str]:
+        self.ex, given = requests.merge_reply(
+            self.kind, self.ex, read, source, self.t.get("min_confidence", 1)
+        )
+        return given
+
+    def doubt(self, problem: str | None) -> None:
+        """Lo que la lectura deja por confirmar pasa a una persona, diga lo que diga el Motor de reglas."""
+        if problem:
+            self.to_human(problem)
+        if self.version >= 9:
+            self._explain()
 
     async def killed(self) -> bool:
         assert self.cfg
@@ -520,23 +581,15 @@ class CaseWorkflow:
         for doc in reply.documents:
             number = len(self.replies) + 1
             entry: dict[str, Any] = {"document": doc.model_dump(), "at": workflow.now().isoformat()}
-            try:
-                read = await run(
-                    llm_acts.extract_document,
-                    self.kind,
-                    doc,
-                    self.cfg,
-                    queue=config.TQ_LLM,
-                    retry=LLM_RETRY,
-                    seconds=200,
-                )
-            except ActivityError as e:
-                why = HUMAN_REASONS.get(failure_type(e), "El agente de extracción no responde")
+            if self.version >= 9 and doc.type == DocType.NO_DATA:
+                self.replies.append(entry)
+                continue
+            read, why = await self._read_document(doc)
+            if read is None:
                 self._notices.append(f"Respuesta del bróker sin leer, complétala a mano. {why}")
             else:
-                self.ex, found = requests.merge_reply(
-                    self.kind, self.ex, read, number, self.t.get("min_confidence", 1)
-                )
+                found = self._merge(read, number)
+                entry["fields"] = found
                 given += [name for name in found if name not in given]
                 if read.reading and read.reading.unread_pages:
                     self._notices.append("La respuesta del bróker tiene páginas sin leer")
@@ -563,9 +616,12 @@ class CaseWorkflow:
         if self.version >= 6:
             self.adjusted_premium = None
 
+    def _enclosed(self) -> int:
+        return len(self.inp.attachments) if self.inp and self.version >= 9 else 0
+
     def _explain(self) -> None:
         """Añade a la decisión lo que las reglas no saben: qué ha pasado con el bróker."""
-        found = [*self._notices, *requests.conflict_reasons(self.kind, self.ex)]
+        found = [*self._notices, *requests.conflict_reasons(self.kind, self.ex, self._enclosed())]
         if found:
             kept = [] if self.decision.route == Route.AUTO_APPROVE else self.decision.reasons
             reasons = list(dict.fromkeys([*found, *kept]))

@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 from xml.sax.saxutils import escape
 
+from PIL import Image, ImageDraw
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -248,4 +249,70 @@ GENERATORS: dict[str, Callable[[dict[str, Any]], bytes]] = {
     "ENDORSEMENT": endorsement_request,
     "CLAIM": claim_report,
     "PREMIUM": premium_receipt,
+}
+
+
+# --- Lo que acompaña a una solicitud ---------------------------------------------
+def medical_form(d: dict[str, Any]) -> bytes:
+    d = {**d, "impreso": {}}  # lo que la solicitud deja en blanco, aquí está contestado
+    return _pdf(
+        "Cuestionario médico",
+        d,
+        "Atlas Correduría",
+        [
+            [
+                ("h", "1. Persona asegurada"),
+                ("kv", ("Tomador", d["tomador"])),
+                ("kv", ("NIF/CIF", d["nif"])),
+                ("h", "2. Datos de salud"),
+                ("kv", ("Índice de masa corporal", str(d["imc"]).replace(".", ","))),
+                ("kv", ("Antecedentes médicos", d.get("antecedentes", "Ninguno"))),
+            ]
+        ],
+    )
+
+
+def invoice(d: dict[str, Any]) -> bytes:
+    """La emite el taller: lleva su CIF y su fecha, que no son los del siniestro."""
+    return _pdf(
+        "Factura",
+        d,
+        d["beneficiario"],
+        [
+            [
+                ("kv", ("Número de factura", d["factura"])),
+                ("kv", ("Emisor", d["beneficiario"])),
+                ("kv", ("CIF", "B12345674")),
+                ("p", "Mano de obra y materiales, según el presupuesto aceptado."),
+                ("kv", ("Total a pagar", euros(d["importe"]))),
+            ]
+        ],
+    )
+
+
+def conditions(d: dict[str, Any]) -> bytes:
+    text = (
+        "Este documento describe las coberturas, las exclusiones y los plazos de comunicación del contrato."
+    )
+    return _pdf("Condiciones generales", d, "Atlas Correduría", [[("p", text)]])
+
+
+def logo(d: dict[str, Any] | None = None) -> bytes:
+    """Un logotipo ficticio, como imagen: su texto no se puede leer como texto del PDF."""
+    img = Image.new("RGB", (520, 150), "white")
+    draw = ImageDraw.Draw(img)
+    draw.ellipse([10, 15, 130, 135], fill="#0f5c63")
+    draw.polygon([(70, 35), (110, 110), (30, 110)], fill="#ffe45c")
+    draw.rectangle([160, 45, 500, 65], fill="#0f5c63")
+    draw.rectangle([160, 85, 400, 97], fill="#6b7780")
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    return out.getvalue()
+
+
+EXTRAS: dict[str, tuple[str, Callable[[dict[str, Any]], bytes]]] = {
+    "medical_form": ("cuestionario_medico.pdf", medical_form),
+    "invoice": ("factura.pdf", invoice),
+    "conditions": ("condiciones_generales.pdf", conditions),
+    "logo": ("logo.png", logo),
 }

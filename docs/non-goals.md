@@ -10,7 +10,11 @@
 | Portal o usuario para el bróker | El bróker contesta por correo, SFTP o la API de documentos. Lo que dice por teléfono lo escribe una persona en el Expediente. |
 | Enviar correos de verdad | La Petición al bróker se guarda en el registro de avisos y se ve en el simulador. |
 | Juntar el PDF y el texto del correo que lo trae | En una solicitud nueva con PDF se lee el PDF y el texto no se tiene en cuenta. En una respuesta del bróker cuentan los dos. |
-| Leer la imagen o los adjuntos de un correo sin PDF | Solo se lee el texto. Las tablas de un correo HTML llegarían como texto seguido. |
+| Separar dos solicitudes que vienen en el mismo PDF | Se separan documentos, no páginas. |
+| Leer Word, Excel o un ZIP | Se admiten PDF, PNG y JPEG. Otro fichero rechaza el Envío entero, y el aviso lo nombra. |
+| Entender cualquier informe o cuestionario | El tipo se reconoce por palabras del documento. Lo que no se reconoce lo mira una persona. |
+| Llevar el texto del correo a los Expedientes que salen de un reparto | Podría hablar de otro cliente. Se lee en «Correos sin asignar» antes de confirmar. |
+| Leer las imágenes incrustadas en el texto de un correo | Solo se lee el texto. Las tablas de un correo HTML llegarían como texto seguido. |
 | Entender cualquier respuesta | Sin claves, el lector simulado entiende renglones como «Fumador: No» y los PDF de la demo. Lo demás lo completa una persona. |
 | Unir por DNI lo que llega por SFTP o por las API | Solo se hace con los correos. En los demás canales hace falta la referencia. |
 | Reconocer cualquier referencia del bróker | Se buscan rótulos como «Nuestra referencia» o «N/Ref.». Otra forma de escribirla no se guarda. |

@@ -32,9 +32,10 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el comando está mal escrito.
 
 ```bash
-./seguros verificar                      # los 28 escenarios contra su estado esperado
+./seguros verificar                      # los 30 escenarios contra su estado esperado
 ./seguros lanzar property_low_confidence # un caso, con motivos, citas y eventos
 ./seguros correo data/samples/06_claim_normal.pdf --de produccion@nortebrokers.example
+./seguros correo data/samples/19_life_con_cuestionario.pdf data/samples/19b_cuestionario_medico.pdf   # varios documentos
 ./seguros correo --ejemplo PROPERTY           # una solicitud escrita en el correo, sin PDF
 ./seguros leer data/samples/12_claim_otro_formato.pdf   # qué se entiende de un PDF, sin abrir nada
 ./seguros cola                           # lo que espera a una persona, y a quién
@@ -44,6 +45,8 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros responder SOL-2026-8800 --texto "Fumador: No"   # contesta como bróker a una petición
 ./seguros correos                        # correos sin asignar, con el motivo y los expedientes posibles
 ./seguros asignar-correo MAIL-101 --a SOL-2026-8800   # o --nuevo LIFE, o --descartar "Motivo"
+./seguros ver-correo MAIL-102            # sus documentos y el reparto propuesto si trae varias solicitudes
+./seguros asignar-correo MAIL-102 --repartir --como laura.claims   # confirma lo suyo, o SOL-2026-8800=1 LIFE=0,2
 ./seguros ver SOL-2026-8800
 ./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
 ./seguros producto ver PROPERTY         # versiones de tarifas, coberturas y Franquicia

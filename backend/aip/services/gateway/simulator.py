@@ -13,10 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ... import config
 from ...contracts import Channel, Identity, Kind
 from ...db import Case, Endorsement, IncomingTransfer, Policy
-from ...documents.variants import prose, render, sample_pdf
+from ...documents.variants import extras, prose, render, sample_pdf
 from ...llm.schemas import SPECS
 from ...reference import BLOCKED_BROKER, BROKERS
-from ...samples import SAMPLE_FILES, SCENARIOS
+from ...samples import EXTRA_FILES, SAMPLE_FILES, SCENARIOS
 from ...temporal import connect
 from ..common import Db
 from .deps import check_visible, http, visible_kinds
@@ -64,6 +64,7 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
             "scenario": scenario,
             "label": SCENARIOS[scenario].label,
             "expected": SCENARIOS[scenario].expected,
+            "with": [extra for extra, (main, _) in EXTRA_FILES.items() if main == name],
         }
         for name, scenario in SAMPLE_FILES.items()
         if SCENARIOS[scenario].kind in kinds
@@ -92,7 +93,9 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
         for c in waiting
         if c.broker_id in domains
     ]
-    return {"senders": senders, "samples": samples, "emails": emails, "requests": requests}
+    names = {s["name"] for s in samples}
+    more = [extra for extra, (main, _) in EXTRA_FILES.items() if main in names]
+    return {"senders": senders, "samples": samples, "extras": more, "emails": emails, "requests": requests}
 
 
 @router.get("/complete/{case_id}.pdf")
@@ -110,9 +113,10 @@ async def complete(case_id: str, s: Db, ident: Identity = Depends(simulating)) -
 @router.get("/samples/{name}")
 async def sample(name: str) -> Response:
     """El mismo PDF que el arranque deja en `data/samples`."""
-    if name not in SAMPLE_FILES:
+    if name not in SAMPLE_FILES and name not in EXTRA_FILES:
         raise HTTPException(404, "PDF de ejemplo desconocido")
-    return Response(sample_pdf(name), media_type="application/pdf")
+    media = "image/png" if name.endswith(".png") else "application/pdf"
+    return Response(sample_pdf(name), media_type=media)
 
 
 async def _pick_premium(s: AsyncSession) -> dict[str, Any]:
@@ -167,6 +171,9 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
     written = getattr(SCENARIOS.get(body.scenario), "layout", None) == "email"
     if written and body.channel not in ("EMAIL", "API_JSON"):
         raise HTTPException(422, "Este caso no lleva PDF: solo se puede enviar por correo o por la API JSON")
+    accompanied = getattr(SCENARIOS.get(body.scenario), "extras", ())
+    if accompanied and body.channel == "API_JSON":
+        raise HTTPException(422, "Este caso lleva varios documentos: no se puede enviar por la API JSON")
     kind, data = await build(s, body.scenario)
     await s.close()  # devuelve la conexión: el envío abre las suyas
     broker_id, name, domain = random.choice(BROKERS)
@@ -186,38 +193,43 @@ async def launch(body: Launch, s: Db) -> dict[str, Any]:
             sender=f"produccion@{domain}",
             message_id=secrets.token_hex(8),
             checks={"SPF": "pass", "DKIM": "pass", "DMARC": "pass"},
-            data=None,
-            filename="",
             force_qa=body.force_qa,
             subject=subject,
             body=text,
             new=True,
         )
     pdf = render(SCENARIOS[body.scenario].layout, kind, {**data, "broker": name})
-    filename = f"{body.scenario}_{secrets.token_hex(3)}.pdf"
+    code = secrets.token_hex(3)
+    filename = f"{body.scenario}_{code}.pdf"
+    files = [(filename, pdf), *extras(accompanied, {**data, "broker": name})]
     if body.channel == "SFTP":
         folder = Path(config.SFTP_DIR) / broker_id
         folder.mkdir(parents=True, exist_ok=True)
         # Se escribe con otro nombre y se renombra: el vigilante nunca lee a medias.
-        tmp = folder / f".{filename}.part"
-        tmp.write_bytes(pdf)
-        tmp.rename(folder / filename)
+        if len(files) == 1:
+            tmp = folder / f".{filename}.part"
+            tmp.write_bytes(pdf)
+            tmp.rename(folder / filename)
+        else:
+            tmp = folder / f".{code}.part"
+            tmp.mkdir()
+            for each, content in files:
+                (tmp / each).write_bytes(content)
+            tmp.rename(folder / f"{body.scenario}_{code}")
         return {"case_id": None, "kind": kind, "status": "QUEUED_SFTP", "filename": filename}
     if body.channel == "EMAIL":
         return await receive_email(
             sender=f"produccion@{domain}",
             message_id=secrets.token_hex(8),
             checks={"SPF": "pass", "DKIM": "pass", "DMARC": "pass"},
-            data=pdf,
-            filename=filename,
+            files=files,
             force_qa=body.force_qa,
             new=True,
         )
     return await submit(
         channel=Channel(body.channel),
         broker_id=broker_id,
-        data=pdf,
-        filename=filename,
+        files=files,
         force_qa=body.force_qa,
     )
 

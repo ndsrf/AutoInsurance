@@ -121,8 +121,7 @@ class UnderwritingWorkflow(CaseWorkflow):
             self.product = await run(core_acts.load_product, self.kind, queue=config.TQ_INGESTION)
         problem = await self.extract()
         await self.assess()
-        if problem:
-            self.to_human(problem)
+        self.doubt(problem)
         if self.decision.route != Route.HUMAN_REVIEW and await self.killed():
             self.to_human("Kill Switch activado: revisión manual obligatoria")
 
@@ -389,8 +388,7 @@ class EndorsementWorkflow(CaseWorkflow):
         await self.begin(inp.case_id, inp.kind, inp.broker_id, inp.channel)
         problem = await self.extract()
         await self.assess()
-        if problem:
-            self.to_human(problem)
+        self.doubt(problem)
         if self.decision.route != Route.HUMAN_REVIEW and await self.killed():
             self.to_human("Kill Switch activado: revisión manual obligatoria")
         automatic = self.decision.route != Route.HUMAN_REVIEW

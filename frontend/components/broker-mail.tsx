@@ -7,7 +7,8 @@ import { Button } from "./ui";
 
 interface Mailbox {
   senders: { address: string; name: string }[];
-  samples: { name: string; label: string; expected: string }[];
+  samples: { name: string; label: string; expected: string; with: string[] }[];
+  extras: string[];
   emails: { kind: string; subject: string; body: string }[];
   requests: { case_id: string; sender: string; text: string; labels: string[]; can_complete: boolean }[];
 }
@@ -24,7 +25,8 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
   const { data, error } = useApi<Mailbox>("/sim/mailbox", 4000);
   const [sender, setSender] = useState("");
   const [attachment, setAttachment] = useState("");
-  const [own, setOwn] = useState<File | null>(null);
+  const [own, setOwn] = useState<File[]>([]);
+  const [more, setMore] = useState<string[] | null>(null);
   const [spoofed, setSpoofed] = useState(false);
   const [replyTo, setReplyTo] = useState("");
   const [subject, setSubject] = useState("");
@@ -37,11 +39,17 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
   // Quien escribe el correo sin elegir un PDF quiere enviar solo el texto.
   const chosen = attachment || (request || subject.trim() || text.trim() ? NONE : data.samples[0].name);
   const sample = data.samples.find((s) => s.name === chosen);
+  // Los documentos que acompañan a cada ejemplo van puestos; se pueden quitar.
+  const others = chosen === NONE ? [] : (more ?? sample?.with ?? []);
+  const attach = (name: string) => {
+    setAttachment(name);
+    setMore(null);
+  };
 
   const answer = (id: string) => {
     const next = data.requests.find((r) => r.case_id === id);
     setReplyTo(id);
-    setAttachment("");
+    attach("");
     setSubject("");
     setText(next ? next.labels.map((l) => `${l}: `).join("\n") : "");
   };
@@ -49,30 +57,31 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
   const example = (kind: string) => {
     const next = data.emails.find((e) => e.kind === kind);
     if (!next) return;
-    setAttachment(NONE);
+    attach(NONE);
     setSubject(next.subject);
     setText(next.body);
   };
 
-  const pdf = async () => {
-    const path = chosen === COMPLETE ? `complete/${replyTo}.pdf` : `samples/${chosen}`;
+  const pdf = async (name = chosen) => {
+    const path = name === COMPLETE ? `complete/${replyTo}.pdf` : `samples/${name}`;
     const r = await fetch(`/api/sim/${path}`, { headers: { authorization: `Bearer ${token}` } });
     if (!r.ok) throw new Error("No se pudo leer el PDF de ejemplo");
-    return new File([await r.blob()], chosen === COMPLETE ? "solicitud_completa.pdf" : chosen, { type: "application/pdf" });
+    return new File([await r.blob()], name === COMPLETE ? "solicitud_completa.pdf" : name);
   };
 
   const send = () =>
     run(async () => {
-      const file = sample || chosen === COMPLETE ? await pdf() : chosen === UPLOAD ? own : null;
-      if (!file && chosen === UPLOAD) throw new Error("Elige el PDF que quieres subir");
-      if (!file && !text.trim()) throw new Error("Escribe el texto del correo o adjunta un PDF");
+      const files = sample || chosen === COMPLETE ? [await pdf()] : chosen === UPLOAD ? [...own] : [];
+      if (!files.length && chosen === UPLOAD) throw new Error("Elige el PDF que quieres subir");
+      for (const name of others) files.push(await pdf(name));
+      if (!files.length && !text.trim()) throw new Error("Escribe el texto del correo o adjunta un PDF");
       const form = new FormData();
       form.set("sender", from);
       form.set("message_id", crypto.randomUUID());
       form.set("spf", "pass");
       form.set("dkim", "pass");
       form.set("dmarc", spoofed ? "fail" : "pass");
-      if (file) form.set("file", file);
+      for (const file of files) form.append("file", file);
       form.set("subject", request ? `RE: ${request.case_id}: necesitamos información` : subject);
       form.set("body", text);
       const r = await call<{ case_id: string | null; reason?: string }>("/ingest/email", "POST", form);
@@ -151,7 +160,7 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
       </label>
       <label className="block">
         <span className="text-muted">PDF adjunto</span>
-        <select value={chosen} onChange={(e) => setAttachment(e.target.value)} className={FIELD}>
+        <select value={chosen} onChange={(e) => attach(e.target.value)} className={FIELD}>
           <option value={NONE}>Sin adjunto</option>
           {request?.can_complete && <option value={COMPLETE}>La solicitud completa</option>}
           {data.samples.map((s) => (
@@ -159,7 +168,7 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
               {s.name}
             </option>
           ))}
-          <option value={UPLOAD}>Subir un PDF mío</option>
+          <option value={UPLOAD}>Subir documentos míos</option>
         </select>
       </label>
       {!request && chosen === NONE && (
@@ -172,18 +181,55 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
       {sample ? (
         <p className="text-xs text-muted">
           {!request && `La primera vez termina en «${STATUS[sample.expected]?.[0] ?? sample.expected}». `}
-          <button type="button" className="font-medium text-brand underline" onClick={open}>
+          <button type="button" className="font-medium text-brand underline" onClick={() => open()}>
             Ver el PDF
           </button>
         </p>
       ) : chosen !== UPLOAD ? null : (
         <input
           type="file"
-          accept="application/pdf"
-          aria-label="PDF propio"
-          onChange={(e) => setOwn(e.target.files?.[0] ?? null)}
+          multiple
+          accept="application/pdf,image/png,image/jpeg"
+          aria-label="Documentos propios"
+          onChange={(e) => setOwn([...(e.target.files ?? [])])}
           className="w-full text-xs"
         />
+      )}
+      {chosen !== NONE && (
+        <div className="space-y-1">
+          <label className="block">
+            <span className="text-muted">Añadir otro documento</span>
+            <select
+              value=""
+              onChange={(e) => e.target.value && setMore([...others, e.target.value])}
+              className={FIELD}
+            >
+              <option value="">Elige uno</option>
+              {[...data.extras, ...data.samples.map((s) => s.name)]
+                .filter((name) => name !== chosen && !others.includes(name))
+                .map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <ul aria-label="También adjuntos" className="text-xs">
+            {others.map((name) => (
+              <li key={name} className="flex items-center justify-between gap-2">
+                <span className="min-w-0 break-all">{name}</span>
+                <button
+                  type="button"
+                  aria-label={`Quitar ${name}`}
+                  className="font-medium text-brand underline"
+                  onClick={() => setMore(others.filter((o) => o !== name))}
+                >
+                  Quitar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <label className="flex items-center gap-2">
         <input

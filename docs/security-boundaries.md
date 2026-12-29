@@ -4,9 +4,9 @@
 
 Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 
-- Antes de abrir el Expediente se comprueba cabecera PDF, tamaño (15 MB), páginas (1 a 60), que se pueda abrir y la firma EICAR. No hay antivirus real.
+- Antes de abrir el Expediente se comprueba en cada documento que sea PDF, PNG o JPEG, su tamaño (15 MB), páginas (1 a 60), que se pueda abrir y la firma EICAR. Un Envío lleva como mucho 10 documentos, 100 páginas y 40 MB. Si uno falla, se rechaza entero. No hay antivirus real.
 - El prompt indica que el contenido es externo y que no se obedezcan sus instrucciones. Además, unos patrones buscan frases de prompt injection; si aparecen, el Expediente no se aprueba solo. Son pocos patrones y se pueden esquivar. En cualquier tipo de Expediente son motivo de revisión, salvo que antes se aplique un rechazo o una derivación a SIU.
-- Solo un Formato conocido, leído por código, sigue sin una persona. Lo leído con IA u OCR espera a que alguien lo confirme, también si la decisión fuera un rechazo.
+- Solo un Formato conocido, leído por código, sigue sin una persona. Lo leído con IA u OCR espera a que alguien lo confirme, también si la decisión fuera un rechazo. La excepción es una factura cuyo número e importe coinciden con los del parte: no aporta datos, solo los confirma.
 - Un correo sin PDF pasa los mismos controles de remitente y nunca sigue solo. Su texto se guarda como documento cifrado.
 - La Interpretación solo recibe fragmentos que el código ha encontrado en la página. Una instrucción escondida fuera de ellos
   no le llega, pero sí a la Ingesta, que ve el documento entero ya redactado.
@@ -15,6 +15,7 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - Una respuesta del bróker solo se une a un Expediente abierto de ese mismo bróker; con la referencia de otro se contesta como si no existiera. Pasa los mismos controles que un envío nuevo, no sustituye un dato fiable sin que alguien elija y nunca termina en una decisión automática.
 - Un correo sin referencia solo se une solo si coincide con un único Expediente abierto de ese bróker y trae un dato que se esperaba. Un DNI no basta.
 - Un Correo sin asignar se guarda cifrado con una clave ligada al cliente que nombra. Si nombra a varios, solo al primero; si no nombra a ninguno, el Crypto-shredding no lo alcanza. Al unirlo se borra la copia; descartado, se conserva.
+- Dos solicitudes distintas nunca se mezclan ni se separan solas: lo confirma una persona. Cada una solo ve, abre y reparte los documentos de sus tipos.
 - La decisión la toma el Motor de reglas. El Agente de extracción no tiene claves del PAS ni del banco.
 
 ## Redacción de datos personales

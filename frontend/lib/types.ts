@@ -40,6 +40,19 @@ export interface CaseDocument {
   filename: string;
   sha256: string;
   pages: number;
+  type?: DocType | null;
+}
+
+export type DocType = "APPLICATION" | "MEDICAL" | "REPORT" | "INVOICE" | "NO_DATA" | "OTHER";
+
+/** Un documento que se ha unido a la solicitud. */
+export interface Enclosure {
+  document: CaseDocument;
+  at: string;
+  /** Llegó en el mismo envío; si no, es una respuesta del bróker. */
+  attachment?: boolean;
+  fields?: string[];
+  problem?: string | null;
 }
 
 export interface Fraud {
@@ -107,7 +120,7 @@ export interface Evidence {
   verified: boolean;
   note: string | null;
   gap?: "ABSENT" | "BLANK" | "UNCLEAR" | null;
-  /** 0, la solicitud; n, el documento n de las respuestas del bróker. */
+  /** 0, la solicitud; n, el documento n de los que se le han unido. */
   source?: number;
 }
 
@@ -195,7 +208,7 @@ export interface CaseData {
   transfer?: { id: string; status: string; at: string; replayed: boolean };
   reconciliation?: Reconciliation;
   request?: { fields: string[]; text: string; automatic: boolean; at: string; due_at: string };
-  replies?: { document: CaseDocument; at: string }[];
+  replies?: Enclosure[];
 }
 
 export type Mode = "AUTOMATIC" | "MANUAL" | "EXTERNAL";

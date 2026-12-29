@@ -37,7 +37,7 @@ ALIASES = {
     "tipo": ("Causa del daño",),
     "descripcion": ("Relato",),
     "factura": ("Factura n.º",),
-    "importe": ("Total reclamado", "Total abonado"),
+    "importe": ("Total reclamado", "Total abonado", "Total a pagar"),
     "beneficiario": ("Pagar a",),
     "iban": ("Cuenta de abono",),
     "referencia": ("Contrato n.º",),

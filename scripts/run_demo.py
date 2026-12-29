@@ -239,6 +239,58 @@ def emails() -> None:
     ok(api("ana.underwriter", "POST", f"/mails/{mail}/discard", json={"reason": "No es de un seguro"}))
 
 
+def sample(name: str) -> tuple[str, bytes]:
+    r = api(READER, "GET", f"/sim/samples/{name}")
+    return name, r.content if r.is_success else ok(r)
+
+
+def envelopes() -> None:
+    section("3d. Varios documentos en un envío")
+    c = wait(launch("claim_with_invoice", "SFTP"), "PAYMENT_PENDING", "PAID")
+    types = [r["document"]["type"] for r in c["data"]["replies"]]
+    check("SFTP: una carpeta es un solo Expediente", types == ["INVOICE", "NO_DATA"], types)
+    check("...y la factura que coincide no frena el pago", c["route"] == "AUTO_APPROVE", reasons(c))
+    c = wait(launch("life_medical_form", "API_DOC"), "PENDING_REVIEW")
+    imc = c["data"]["extraction"]["fields"]["imc"]
+    check("API: el dato que falta sale del cuestionario médico", imc["source"] == 1 and imc["verified"], imc)
+    check("...y lo confirma una persona", "Confirma" in reasons(c) and "míralo" in reasons(c), reasons(c))
+    who = assignee(c["id"])
+    page = api(who, "GET", f"/cases/{c['id']}/pages/1.png", params={"source": 1, "quote": imc["quote"]})
+    check("...con su página", page.content[:4] == b"\x89PNG", page.status_code)
+    ok(decide(who, c["id"], "REJECT", justification="Prueba de varios documentos"))
+
+    names = (
+        "19_life_con_cuestionario.pdf",
+        "19b_cuestionario_medico.pdf",
+        "06_claim_normal.pdf",
+        "91_logo.png",
+    )
+    sender = "produccion@nortebrokers.example"
+    r = ok(send_email(sender, uuid.uuid4().hex, [sample(n) for n in names]))
+    check("Dos solicitudes en un correo: no se abre nada", r["status"] == "UNASSIGNED", r)
+    path = f"/mails/{r['mail_id']}"
+    ana, laura = ok(api("ana.underwriter", "GET", path)), ok(api("laura.claims", "GET", path))
+    seen = [f["filename"] for f in laura["files"]]
+    check("Siniestros no ve el cuestionario médico", seen == ["06_claim_normal.pdf"], seen)
+    medical = next(f["number"] for f in ana["files"] if f["type"] == "MEDICAL")
+    denied = api("laura.claims", "GET", f"{path}/files/{medical}.pdf")
+    check("...ni lo puede abrir", denied.status_code == 403, denied.status_code)
+    opened_by = {}
+    for who, mail in (("ana.underwriter", ana), ("laura.claims", laura)):
+        files = [f["number"] for f in mail["files"] if f["part"] is not None]
+        body = {"parts": [{"files": files, "kind": next(f["kind"] for f in mail["files"])}]}
+        ((opened_by[who]),) = ok(api(who, "POST", f"{path}/split", json=body))["cases"]
+    kinds = [c["kind"] for c in opened_by.values()]
+    check("Cada área confirma lo suyo y abre su Expediente", kinds == ["LIFE", "CLAIM"], kinds)
+    left = ok(api("super.lectura", "GET", path))
+    check("...y el correo sale de la bandeja", left["status"] == "ASSIGNED" and left["text"] is None, left)
+    c = wait(opened_by["ana.underwriter"]["case_id"], "PENDING_REVIEW")
+    check(
+        "El Expediente de Life lleva sus documentos", len(c["data"]["replies"]) >= 1, c["data"].get("replies")
+    )
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de varios documentos"))
+
+
 def unreferenced() -> None:
     section("3c. Correos sin nuestra referencia")
     sender, nif = "produccion@nortebrokers.example", f"{random.randrange(10**8):08d}K"
@@ -730,7 +782,7 @@ def missing_data() -> None:
     wait(c["id"], "PENDING_SIGNATURE")
 
     c = wait(launch("life_unanswered"), "WAITING_BROKER")
-    ok(reply(c["id"], filename="solicitud_completa.pdf", pdf=complete_application(c["id"])))
+    ok(reply(c["id"], files=[("solicitud_completa.pdf", complete_application(c["id"]))]))
     c = wait(c["id"], "PENDING_REVIEW")
     check("Respuesta con la solicitud completa: se une al mismo", len(c["data"]["replies"]) == 1, reasons(c))
     page = api("ana.underwriter", "GET", f"/cases/{c['id']}/pages/1.png?source=1")
@@ -751,6 +803,7 @@ def main() -> int:
         policy = underwriting()
         readings()
         emails()
+        envelopes()
         unreferenced()
         endorsements()
         claims()

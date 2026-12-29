@@ -60,10 +60,24 @@ def _step(label: str, factor: float, decimals: int = 4) -> dict[str, Any]:
     return {"label": label, "factor": round(factor, decimals)}
 
 
+def activity_rate(activity: Any, terms: ProductTerms) -> float | None:
+    """Tasa por mil de la primera actividad de la tarifa que aparece en el texto."""
+    text = str(activity or "").lower()
+    return next((r.rate for r in terms.activity_rates if r.activity in text), None)
+
+
+def excluded_activity(activity: Any) -> str | None:
+    text = str(activity or "").lower()
+    return next((word for word in EXCLUDED_ACTIVITIES if word in text), None)
+
+
 def rate_property(risk: dict[str, Any], enrichment: dict[str, Any], terms: ProductTerms) -> Rating:
     f = terms.factors
-    activity = str(risk.get("actividad") or "").lower()
-    rate = next((r.rate for r in terms.activity_rates if r.activity in activity), f["unknown_activity"])
+    # Si la tarifa no reconoce lo declarado, vale la clase que confirmó la Investigación.
+    known = activity_rate(risk.get("actividad"), terms) or activity_rate(
+        (enrichment.get("activity") or {}).get("tariff_class"), terms
+    )
+    rate = f["unknown_activity"] if known is None else known
     geo = enrichment.get("geo") or {}
     losses = int((enrichment.get("losses") or {}).get("count", 0))
     steps = [
@@ -79,7 +93,12 @@ def rate_property(risk: dict[str, Any], enrichment: dict[str, Any], terms: Produ
     premium = float(risk.get("suma_asegurada") or 0) * math.prod(factors)
     load = math.prod(factors[1:])
     profile = "bajo" if load < 1.05 else "medio" if load < 1.6 else "alto"
-    return Rating(premium=round(max(premium, f["min_premium"]), 2), risk_profile=profile, breakdown=steps)
+    return Rating(
+        premium=round(max(premium, f["min_premium"]), 2),
+        classified=known is not None,
+        risk_profile=profile,
+        breakdown=steps,
+    )
 
 
 def rate_life(risk: dict[str, Any], enrichment: dict[str, Any], terms: ProductTerms) -> Rating:
@@ -131,30 +150,37 @@ def critical_doubts(kind: str, ex: Extraction, minimum: float) -> list[str]:
     return doubts
 
 
-def _sure(ex: Extraction, field: str, minimum: float) -> bool:
+def sure(ex: Extraction, field: str, minimum: float) -> bool:
     f = ex.fields.get(field)
     return bool(f and f.verified and f.confidence >= minimum)
 
 
 def decide_property(
-    ex: Extraction, enrichment: dict[str, Any], rating: Rating, t: dict[str, float]
+    ex: Extraction,
+    enrichment: dict[str, Any],
+    rating: Rating,
+    t: dict[str, float],
+    unclassified_ok: bool = False,
 ) -> Decision:
+    """Una actividad sin tasa va a una persona. `unclassified_ok` es lo anterior a la v8."""
     risk = risk_values(ex)
     geo = enrichment.get("geo") or {}
     cad = enrichment.get("building") or {}
     minimum = t["min_confidence"]
 
     # Ruta C: solo con datos fiables. Una duda en el dato que excluye va a una persona.
-    activity = str(risk.get("actividad") or "").lower()
-    if _sure(ex, "actividad", minimum):
-        for word in EXCLUDED_ACTIVITIES:
-            if word in activity:
-                return Decision(route=Route.AUTO_REJECT, reasons=[f"Actividad excluida del apetito: {word}"])
-    if _sure(ex, "direccion", minimum) and geo.get("found") and not geo.get("covered"):
+    word = excluded_activity(risk.get("actividad"))
+    if word and sure(ex, "actividad", minimum):
+        return Decision(route=Route.AUTO_REJECT, reasons=[f"Actividad excluida del apetito: {word}"])
+    if sure(ex, "direccion", minimum) and geo.get("found") and not geo.get("covered"):
         return Decision(route=Route.AUTO_REJECT, reasons=["Zona sin cobertura"])
 
     reasons = [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]
     reasons += critical_doubts("PROPERTY", ex, minimum)
+    researched = (enrichment.get("research") or {}).get("reasons", [])
+    reasons += researched
+    if not rating.classified and not researched and not unclassified_ok:
+        reasons.append("Actividad sin clasificar en la tarifa")
     total = float(risk.get("suma_asegurada") or 0)
     if total > t["max_sum_auto"]:
         reasons.append(f"Suma asegurada por encima del límite automático ({euros(t['max_sum_auto'], 0)})")
@@ -187,9 +213,9 @@ def decide_life(
     risk = risk_values(ex)
     minimum = t["min_confidence"]
     excluded: list[str] = []
-    if _sure(ex, "edad", minimum) and risk["edad"] > t["max_age"]:
+    if sure(ex, "edad", minimum) and risk["edad"] > t["max_age"]:
         excluded.append(f"Edad por encima del máximo ({t['max_age']:.0f})")
-    if _sure(ex, "profesion", minimum):
+    if sure(ex, "profesion", minimum):
         for word in EXCLUDED_PROFESSIONS:
             if word in str(risk["profesion"]).lower():
                 excluded.append(f"Profesión excluida: {word}")
@@ -222,10 +248,11 @@ def decide(
     rating: Rating,
     t: dict[str, float],
     life_rejects: bool = False,
+    unclassified_ok: bool = False,
 ) -> Decision:
     if kind == "LIFE":
         return decide_life(ex, enrichment, rating, t, life_rejects)
-    return decide_property(ex, enrichment, rating, t)
+    return decide_property(ex, enrichment, rating, t, unclassified_ok)
 
 
 # --- Suplementos -------------------------------------------------------------
@@ -254,7 +281,7 @@ def endorsement_diff(changes: dict[str, Any], terms: dict[str, Any]) -> list[dic
 
 def endorsement_facts(ex: Extraction, lob: str, terms: dict[str, Any], minimum: float) -> dict[str, Any]:
     """Condiciones de la póliza, completadas con lo que falta si el Suplemento lo aporta con garantías."""
-    given = {k: ex.val(k) for k in POLICY_FACTS[lob] if terms.get(k) is None and _sure(ex, k, minimum)}
+    given = {k: ex.val(k) for k in POLICY_FACTS[lob] if terms.get(k) is None and sure(ex, k, minimum)}
     return {**terms, **given}
 
 
@@ -290,7 +317,7 @@ def decide_endorsement(
     t: dict[str, float],
     life_rejects: bool = False,
 ) -> Decision:
-    if not _sure(ex, "poliza", t["min_confidence"]):
+    if not sure(ex, "poliza", t["min_confidence"]):
         return Decision(route=Route.HUMAN_REVIEW, reasons=critical_doubts("ENDORSEMENT", ex, 1.01)[:1])
     if policy is None:
         return Decision(route=Route.AUTO_REJECT, reasons=["La póliza no existe en el PAS"])

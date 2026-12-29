@@ -3,8 +3,10 @@
 from typing import Any
 
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from .. import config
+from ..lookups import LOOKUPS
 from .http import call
 
 
@@ -33,9 +35,18 @@ async def fetch_mortality(age: int, smoker: bool) -> dict[str, Any]:
 
 
 @activity.defn
+async def run_lookup(tool: str, value: str) -> dict[str, Any]:
+    """Una Consulta del catálogo. Qué versión del agente puede pedir cuál lo comprueba el workflow."""
+    lookup = LOOKUPS.get(tool)
+    if lookup is None:
+        raise ApplicationError(f"Consulta desconocida: {tool}", type="RequestRejected", non_retryable=True)
+    return await call("GET", f"{config.EVALUATION_URL}/{lookup.path}", params={lookup.param: value})
+
+
+@activity.defn
 async def score_fraud(check: dict[str, Any]) -> dict[str, Any]:
     return await call("POST", f"{config.FRAUD_URL}/score", json=check)
 
 
-INTERNAL_ACTIVITIES = [fetch_geo, fetch_building, fetch_losses, fetch_mortality]
+INTERNAL_ACTIVITIES = [fetch_geo, fetch_building, fetch_losses, fetch_mortality, run_lookup]
 FRAUD_ACTIVITIES = [score_fraud]

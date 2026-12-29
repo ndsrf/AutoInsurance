@@ -29,7 +29,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/underwriting/spec.md](../openspec/specs/underwriting/spec.md)  
 **Pantalla:** `/underwriting`, y `/team` para las autorizaciones y el reparto  
 **Workflow:** `PropertyUnderwritingWorkflow`, `LifeUnderwritingWorkflow`  
-**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/authority.py`, `backend/aip/staffing.py`, `backend/aip/services/gateway/team.py`, `backend/tests/test_authority.py`, `frontend/app/team/page.tsx`, `frontend/components/team.tsx`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `backend/aip/rules/requests.py`, `backend/aip/llm/traces.py`, `backend/tests/test_requests.py`, `frontend/app/underwriting/page.tsx`, `frontend/components/broker-request.tsx`
+**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/authority.py`, `backend/aip/staffing.py`, `backend/aip/services/gateway/team.py`, `backend/tests/test_authority.py`, `frontend/app/team/page.tsx`, `frontend/components/team.tsx`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `backend/aip/rules/requests.py`, `backend/aip/llm/traces.py`, `backend/tests/test_requests.py`, `backend/aip/workflows/research.py`, `backend/aip/rules/research.py`, `backend/aip/lookups.py`, `backend/tests/test_research.py`, `frontend/app/underwriting/page.tsx`, `frontend/components/broker-request.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
@@ -37,6 +37,8 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `property_low_confidence` | Property con confianza baja | `PENDING_REVIEW` |
 | `property_reject` | Property fuera de apetito | `REJECTED` |
 | `property_high_sum` | Property de alta suma (4 ojos) | `PENDING_REVIEW` |
+| `property_rare_activity` | Property con actividad fuera de la tarifa | `PENDING_SIGNATURE` |
+| `property_rare_hazard` | Property con actividad rara y peligrosa | `PENDING_REVIEW` |
 | `property_injection` | Property con prompt injection | `PENDING_REVIEW` |
 | `life_auto` | Life auto-aprobable | `PENDING_SIGNATURE` |
 | `life_review` | Life con antecedentes médicos | `PENDING_REVIEW` |
@@ -114,7 +116,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/agent-governance/spec.md](../openspec/specs/agent-governance/spec.md)  
 **Pantalla:** `/governance`  
-**Código:** `backend/aip/registry.py`, `backend/aip/services/gateway/governance.py`, `backend/aip/evals/runner.py`, `backend/aip/evals/reading.py`, `backend/aip/activities/llm.py`, `backend/tests/test_steps.py`, `frontend/app/governance/page.tsx`
+**Código:** `backend/aip/registry.py`, `backend/aip/services/gateway/governance.py`, `backend/aip/evals/runner.py`, `backend/aip/evals/reading.py`, `backend/aip/activities/llm.py`, `backend/aip/llm/research.py`, `backend/aip/lookups.py`, `backend/tests/test_steps.py`, `backend/tests/test_research.py`, `frontend/app/governance/page.tsx`
 
 ## `privacy` · Privacidad
 

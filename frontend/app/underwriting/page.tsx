@@ -15,9 +15,9 @@ import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
 import { Assignment } from "@/components/team";
 import { Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
-import { KIND, eur, eur0, show, timeLeft, when } from "@/lib/format";
+import { KIND, LOOKUP, RESEARCH_END, eur, eur0, show, timeLeft, when } from "@/lib/format";
 import { useApi, useSession } from "@/lib/session";
-import type { CaseDetail, CaseRow, User } from "@/lib/types";
+import type { CaseDetail, CaseRow, Research, User } from "@/lib/types";
 
 const UW = "PROPERTY,LIFE,ENDORSEMENT";
 const TERMS: Record<string, string> = {
@@ -153,6 +153,46 @@ function Workbench() {
   );
 }
 
+/** Lo que contestó la fuente, en una frase. */
+function answer({ refused, result: r }: Research["steps"][number]): string {
+  if (refused) return `No se hizo. ${refused}`;
+  if (!r) return "La fuente no respondió";
+  if (!r.found) return "Sin resultados";
+  if (r.codes) return r.codes.map((c) => `${c.code} ${c.label}`).join("; ");
+  if (r.favourable !== undefined) {
+    return `${r.favourable ? "Favorable" : "Desfavorable"} (${r.date})${r.notes ? `. ${r.notes}` : ""}`;
+  }
+  const hazards = r.hazards?.length ? `Peligros: ${r.hazards.join(", ")}` : "Sin peligros";
+  return `${r.label}. ${r.tariff_class ? `Clase de tarifa: ${r.tariff_class}` : "Sin clase de tarifa"}. ${hazards}`;
+}
+
+function ResearchPanel({ research, activity }: { research: Research; activity?: { code: string; label: string } }) {
+  return (
+    <Panel
+      title="Qué ha consultado el agente"
+      aside={<span className="text-xs text-muted">{RESEARCH_END[research.end] ?? research.end}</span>}
+    >
+      <p className="px-4 pt-3 text-sm">
+        {activity
+          ? `Las reglas han clasificado la actividad como ${activity.label} (CNAE ${activity.code}).`
+          : "Las reglas no han podido clasificar la actividad. La prima usa la tasa de una actividad sin clasificar."}
+      </p>
+      <ol className="space-y-3 px-4 py-3 text-sm">
+        {research.steps.map((s, i) => (
+          <li key={i}>
+            <p className="font-medium">
+              {i + 1}. {LOOKUP[s.tool] ?? s.tool}
+              {s.argument && `: ${s.argument}`}
+            </p>
+            <p className={s.refused || !s.result ? "text-warn" : ""}>{answer(s)}</p>
+            {s.why && <p className="text-xs text-muted">Motivo del agente: {s.why}</p>}
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  );
+}
+
 function Detail({ id }: { id: string }) {
   const { data: c, error, reload } = useApi<CaseDetail>(`/cases/${id}`);
   const [focus, setFocus] = useFocus(c);
@@ -223,6 +263,7 @@ function Detail({ id }: { id: string }) {
             </dl>
           </Panel>
         )}
+        {en?.research && <ResearchPanel research={en.research} activity={en.activity} />}
         {rating === null && (
           <Panel title="Prima calculada por reglas">
             {c.data.product && (

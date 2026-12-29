@@ -117,6 +117,24 @@ def underwriting() -> str:
     c = wait(c["id"], "PENDING_SIGNATURE")
     check("Aprobada por la suscriptora con prima ajustada", c["premium"] == 15_500, c["premium"])
 
+    c = wait(launch("property_rare_activity"), "PENDING_SIGNATURE")
+    found = c["data"]["enrichment"]
+    check(
+        "Actividad fuera de la tarifa: el agente consulta y las reglas la clasifican",
+        found["research"]["end"] == "DONE" and found["activity"]["tariff_class"] == "oficina",
+        found.get("research"),
+    )
+    calls = [x["agent_id"] for x in c["llm_calls"]]
+    check("...y cada elección del agente queda anotada", set(calls) == {"research-agent"}, calls)
+    c = wait(launch("property_rare_hazard"), "PENDING_REVIEW")
+    check("Actividad peligrosa: decide una persona", "Inspección desfavorable" in reasons(c), reasons(c))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Sin sala separada para baterías"))
+    switch("research-agent", True)
+    c = wait(launch("property_rare_activity"), "PENDING_REVIEW")
+    switch("research-agent", False)
+    check("Investigación en pausa: decide una persona", "Kill Switch" in reasons(c), reasons(c))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de la pausa"))
+
     c = wait(launch("property_injection"), "PENDING_REVIEW")
     check("Un prompt injection nunca se auto-aprueba", "prompt injection" in reasons(c), reasons(c))
     ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Documento manipulado"))

@@ -1,17 +1,47 @@
-"""Activity que lee los documentos (tq-llm-agents). No tiene credenciales de PAS ni de banco."""
+"""Activities que llaman al modelo (tq-llm-agents): leer un documento y elegir una Consulta. No tienen credenciales de PAS ni de banco."""
 
 from dataclasses import asdict
 
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from ..contracts import AgentConfig, DocumentRef, Extraction, Kind
+from ..contracts import AgentConfig, DocumentRef, Extraction, Kind, LookupChoice, LookupStep
 from ..db import LlmCall, Session
-from ..llm.client import Attempt
+from ..llm import research
+from ..llm.client import Attempt, Tracer
 from ..llm.reading import read_document
 from ..security.crypto import KeyDestroyed, key_id_for
 from ..storage import IntegrityError, load_document, store_trace
 from .budget import check_kill_switch, reservation
+
+
+def _tracer(workflow_id: str, document_sha256: str | None) -> Tracer:
+    """Deja constancia de cada llamada, también de las que fallan y pasan al respaldo."""
+
+    async def trace(a: Attempt) -> None:
+        key_id = key_id_for(workflow_id)
+        uri, digest = await store_trace(key_id, asdict(a))
+        async with Session() as s:
+            s.add(
+                LlmCall(
+                    workflow_id=workflow_id,
+                    agent_id=a.agent_id,
+                    config_version=a.config_version,
+                    prompt_version=a.prompt_version,
+                    provider=a.provider,
+                    model=a.model,
+                    document_sha256=document_sha256,
+                    tokens_in=a.tokens_in,
+                    tokens_out=a.tokens_out,
+                    latency_ms=a.latency_ms,
+                    error=a.error,
+                    trace_uri=uri,
+                    trace_sha256=digest,
+                )
+            )
+            await s.commit()
+
+    return trace
 
 
 @activity.defn
@@ -27,32 +57,22 @@ async def extract_document(kind: Kind, doc: DocumentRef, cfg: AgentConfig) -> Ex
             f"Documento no legible: {e}", type="DocumentIntegrity", non_retryable=True
         ) from e
 
-    async def trace(a: Attempt) -> None:
-        """Deja constancia de cada llamada, también de las que fallan y pasan al respaldo."""
-        key_id = key_id_for(workflow_id)
-        uri, digest = await store_trace(key_id, asdict(a))
-        async with Session() as s:
-            s.add(
-                LlmCall(
-                    workflow_id=workflow_id,
-                    agent_id=a.agent_id,
-                    config_version=a.config_version,
-                    prompt_version=a.prompt_version,
-                    provider=a.provider,
-                    model=a.model,
-                    document_sha256=doc.sha256,
-                    tokens_in=a.tokens_in,
-                    tokens_out=a.tokens_out,
-                    latency_ms=a.latency_ms,
-                    error=a.error,
-                    trace_uri=uri,
-                    trace_sha256=digest,
-                )
-            )
-            await s.commit()
-
-    result, _ = await read_document(cfg, kind, data, reserve, trace)
+    result, _ = await read_document(cfg, kind, data, reserve, _tracer(workflow_id, doc.sha256))
     return result
 
 
-ACTIVITIES = [extract_document]
+@activity.defn
+async def choose_lookup(
+    kind: Kind, about: dict[str, str], steps: list[LookupStep], cfg: AgentConfig, on_behalf: str
+) -> LookupChoice:
+    """La siguiente Consulta que propone el modelo. `on_behalf` es el agente del ramo: su pausa también cuenta."""
+    await check_kill_switch(on_behalf)
+    workflow_id = activity.info().workflow_id
+    hide = [str(v) for k, v in about.items() if k != "actividad"]
+    trace = _tracer(workflow_id, None)
+    return await research.choose(
+        cfg, kind, about["actividad"], steps, hide, reservation(cfg, workflow_id), trace
+    )
+
+
+ACTIVITIES = [extract_document, choose_lookup]

@@ -33,6 +33,7 @@ admin = require(Role.GOVERNANCE)
 # Quien opera un ramo puede pararlo; volver a activarlo es cosa de Gobierno.
 STOPPERS = {
     "property-uw-agent": Role.SENIOR_UNDERWRITER,
+    registry.RESEARCH: Role.SENIOR_UNDERWRITER,
     "life-uw-agent": Role.SENIOR_UNDERWRITER,
     "endorsement-agent": Role.SENIOR_UNDERWRITER,
     "claims-agent": Role.CLAIMS,
@@ -78,9 +79,11 @@ async def set_switch(
 
 
 def step_of(agent_id: str) -> str | None:
-    """Qué hace con un documento: localizar los datos, interpretarlos o nada."""
+    """Qué hace con la IA: localizar los datos de un documento, interpretarlos, investigar o nada."""
     if agent_id == registry.INGESTION:
         return "ingestion"
+    if agent_id == registry.RESEARCH:
+        return "research"
     return "interpretation" if agent_id in registry.READERS else None
 
 

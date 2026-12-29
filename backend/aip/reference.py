@@ -177,6 +177,47 @@ SEED_POLICIES = [
 ]  # fmt: skip
 
 
+@dataclass(frozen=True)
+class Cnae:
+    """Ficha del catálogo de actividades. `words` son las que la reconocen en un texto."""
+
+    code: str
+    label: str
+    words: tuple[str, ...]
+    tariff_class: str | None
+    hazards: tuple[str, ...] = ()
+    inspection_required: bool = False
+
+
+CNAES = {
+    c.code: c
+    for c in [
+        Cnae("8211", "Servicios administrativos y espacios de trabajo compartidos", ("coworking", "despachos"), "oficina"),
+        Cnae("1071", "Fabricación de pan y bollería fresca", ("obrador", "churr", "pan ", "bollería"), "fabricación",
+             ("Hornos o freidoras industriales",), True),
+        Cnae("3831", "Separación y clasificación de materiales", ("reacondicionamiento", "baterías"), "industrial",
+             ("Almacenamiento de baterías de litio",), True),
+        Cnae("9329", "Otras actividades recreativas", ("escape room", "salas de juego"), None),
+        Cnae("6920", "Contabilidad y asesoría fiscal", ("asesoría", "gestoría"), "oficina"),
+    ]
+}  # fmt: skip
+# CNAE que cada empresa tiene en el registro mercantil.
+REGISTERED = {
+    "B50770014": ["8211"],
+    "B46990021": ["3831"],
+    "B28550051": ["6920"],
+}
+# Última inspección por dirección: solo consta en algunos edificios.
+INSPECTIONS = {
+    "zuera": {"date": "2025-03-12", "favourable": False, "notes": "Sin sala separada para baterías"}
+}
+
+
+def site_key(address: str) -> str | None:
+    site = find_site(address)
+    return next((k for k, v in SITES.items() if v is site), None)
+
+
 def find_site(address: str) -> Site | None:
     low = address.lower()
     aliases = {

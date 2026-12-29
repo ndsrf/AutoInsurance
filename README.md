@@ -286,6 +286,19 @@ puede promocionar. El informe dice si el dato se perdió en la Ingesta o en la I
 Los ficheros y [cómo añadir uno](backend/aip/evals/reading_dataset/README.md) están en `backend/aip/evals/reading_dataset`.
 Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave.
 
+## Qué pasa si la tarifa no conoce la actividad
+
+Con «Espacio de coworking» no hay tasa. En vez de aplicar una genérica, un agente averigua a qué se dedica la empresa:
+
+1. Elige una consulta de una lista cerrada: registro mercantil, catálogo de actividades, ficha CNAE o última inspección.
+2. El workflow comprueba que la tiene permitida, la hace y le devuelve el resultado. El agente pide otra o termina.
+3. Las reglas concluyen. Si el registro y el catálogo coinciden en un código con tasa y sin peligros, la prima se calcula y sigue sola.
+
+En cualquier otro caso decide una persona, que ve qué se consultó, por qué y qué contestó cada fuente. También si se agotan los
+máximos: 8 consultas, 20.000 tokens o 5 minutos. El agente no pone precio, y si deja algo sin mirar el expediente no se aprueba solo.
+
+Pruébalo con «Property con actividad fuera de la tarifa» y «Property con actividad rara y peligrosa». Las fuentes son simuladas.
+
 ## Qué pasa si falta un dato
 
 | Qué se encuentra | Qué se hace |

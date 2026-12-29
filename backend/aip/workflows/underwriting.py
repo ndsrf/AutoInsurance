@@ -5,7 +5,8 @@ from typing import Any
 
 from temporalio import workflow
 
-from .base import CaseWorkflow, run
+from .base import CaseWorkflow, agent_responsible, run
+from .research import investigate
 
 with workflow.unsafe.imports_passed_through():
     from .. import config
@@ -13,17 +14,22 @@ with workflow.unsafe.imports_passed_through():
     from ..activities import internal, pas
     from ..contracts import (
         Action,
+        AgentConfig,
         CaseInput,
         CaseResult,
         Decision,
         ProductConfig,
         Rating,
+        Research,
         ReviewRequest,
         Route,
     )
     from ..llm.schemas import SPECS
+    from ..lookups import LOOKUPS
     from ..money import euros
     from ..products import INITIAL, INITIAL_VERSION, LABELS
+    from ..registry import RESEARCH
+    from ..rules import research as research_rules
     from ..rules import underwriting as rules
 
 
@@ -69,9 +75,8 @@ class UnderwritingWorkflow(CaseWorkflow):
         self.rating = rules.rate(self.kind, risk, self.enrichment, self.product.terms) if complete else None
         # Lo que falta es crítico: la decisión va a una persona aunque aquí la prima conste a 0.
         rating = self.rating or Rating(premium=0, risk_profile="sin calcular")
-        self.decision = rules.decide(
-            self.kind, self.ex, self.enrichment, rating, self.t, life_rejects=self.version < 7
-        )
+        before = {"life_rejects": self.version < 7, "unclassified_ok": self.version < 8}
+        self.decision = rules.decide(self.kind, self.ex, self.enrichment, rating, self.t, **before)
         premium = self.rating.premium if self.rating else None
         assert self.cfg
         data: dict[str, Any] = {
@@ -87,7 +92,7 @@ class UnderwritingWorkflow(CaseWorkflow):
                 self.enrichment,
                 rating,
                 self.cfg.shadow_thresholds,
-                life_rejects=self.version < 7,
+                **before,
             )
             data["shadow"] = {
                 "version": self.cfg.shadow_version,
@@ -203,6 +208,42 @@ async def locate(address: Any) -> tuple[dict[str, Any], dict[str, Any]]:
 
 @workflow.defn
 class PropertyUnderwritingWorkflow(UnderwritingWorkflow):
+    def __init__(self) -> None:
+        super().__init__()
+        # Desde la versión 8: qué agente investiga, y lo que encontró para unos datos concretos.
+        self.researcher: AgentConfig | None = None
+        self.researched: tuple[dict[str, Any], Research] | None = None
+
+    def responsibles(self) -> list[dict[str, Any]]:
+        if self.researched is None or self.researcher is None:
+            return super().responsibles()
+        return [*super().responsibles(), agent_responsible(self.researcher)]
+
+    async def _research(self, risk: dict[str, Any]) -> dict[str, Any]:
+        """Lo que averigua el agente y lo que las reglas concluyen. No se repite si sus datos no cambian."""
+        assert self.cfg
+        about = {k: risk[k] for k in ("tomador", "nif", "actividad", "direccion") if k in risk}
+        if self.researched is None or self.researched[0] != about:
+            if self.researcher is None:
+                self.researcher = await run(core_acts.load_agent_config, RESEARCH, queue=config.TQ_INGESTION)
+            found = await investigate(self.researcher, self.cfg.agent_id, self.kind, about)
+            self.researched = (about, found)
+            await self.project(
+                "ACTIVITY_RESEARCHED",
+                details={
+                    "agent": self.researcher.agent_id,
+                    "version": self.researcher.version,
+                    "lookups": [LOOKUPS[s.tool].label for s in found.steps if s.result is not None],
+                    "end": found.end,
+                },
+            )
+        research = self.researched[1]
+        activity, reasons = research_rules.conclude(research, self.product.terms)
+        return {
+            "research": {**research.model_dump(mode="json"), "reasons": reasons},
+            **({"activity": activity} if activity else {}),
+        }
+
     async def enrich(self, risk: dict[str, Any]) -> dict[str, Any]:
         async def losses() -> dict[str, Any]:
             if not risk.get("nif"):
@@ -210,7 +251,12 @@ class PropertyUnderwritingWorkflow(UnderwritingWorkflow):
             return await run(internal.fetch_losses, risk["nif"], queue=config.TQ_INTERNAL)
 
         (geo, building), history = await asyncio.gather(locate(risk.get("direccion")), losses())
-        return {"geo": geo, "building": building, "losses": history}
+        found = {"geo": geo, "building": building, "losses": history}
+        if self.version >= 8 and research_rules.needed(
+            self.ex, found, self.product.terms, self.t["min_confidence"]
+        ):
+            found |= await self._research(risk)
+        return found
 
     @workflow.run
     async def run(self, inp: CaseInput) -> CaseResult:

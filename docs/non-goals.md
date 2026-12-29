@@ -25,11 +25,14 @@
 | Llevar una Lectura real al Golden Dataset de lectura | Los casos se añaden a mano, con datos ficticios ([cómo](../backend/aip/evals/reading_dataset/README.md)). |
 | Aprender formatos solo | Un formato nuevo se añade a mano a `backend/aip/documents/formats.py`. Las revisiones no cambian la Lectura. |
 | Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). Los dos Golden Datasets prueban el recorrido, no la calidad de un modelo. Con una clave, el de lectura sí compara modelos, pero son 19 casos ficticios. |
-| Aplicar la lista de herramientas de cada agente | `tool_allowlist` se guarda con la versión, pero ningún componente la comprueba. |
+| Aplicar la lista de herramientas a lo que el workflow consulta siempre | `tool_allowlist` limita lo que elige la Investigación, que es el único agente que elige. En los demás describe las consultas fijas de su workflow, y nadie la comprueba ([ADR 011](adr/011-investigacion-con-lista-cerrada.md)). |
+| Investigar en otros ramos | Solo Property, y solo si la tarifa no reconoce la actividad. |
+| Registro mercantil, catálogo CNAE e inspecciones reales | Unas pocas fichas ficticias en `backend/aip/reference.py`. Los códigos llevan peligros y clases inventados. |
+| Cambiar la lista de Consultas desde el portal | Se ve en Gobierno IA. Un borrador conserva la lista de la versión activa. |
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
 | Reparto en siniestros y Finanzas | La cola es de todo el equipo: decide cualquiera cuyo límite cubra el importe. Solo la suscripción tiene Responsable ([ADR 007](adr/007-reparto-y-autorizaciones.md)). |
 | Turnos y vacaciones | Cada persona se marca como disponible o no. Lo que ya tenía lo reasigna un sénior. |
 | Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
-| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |
+| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Una versión nueva de Suplementos, pagos, primas o Investigación no se puede promocionar hasta que se añadan casos suyos. |

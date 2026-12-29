@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { CHANNEL, KIND, eur } from "@/lib/format";
+import { CHANNEL, KIND, eur, isLine } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 import type { Kind } from "@/lib/types";
 import { BrokerMail } from "./broker-mail";
@@ -24,6 +24,8 @@ const GROUPS: { title: string; kinds: Kind[]; href: string; user: string }[] = [
   { title: "Siniestros", kinds: ["CLAIM"], href: "/operations", user: "laura.claims" },
   { title: "Primas", kinds: ["PREMIUM"], href: "/operations?tab=premiums", user: "david.finance1" },
 ];
+
+const inGroup = (group: (typeof GROUPS)[number], kind: Kind) => group.kinds.includes(isLine(kind) ? "PROPERTY" : kind);
 
 export function Simulator() {
   const { call, notify, user, active, switchTo } = useSession();
@@ -109,7 +111,7 @@ export function Simulator() {
           <h4 className="font-medium text-muted">{g.title}</h4>
           <ul className="mt-1.5 divide-y divide-line rounded-md border border-line">
             {scenarios.data
-              ?.filter((s) => g.kinds.includes(s.kind))
+              ?.filter((s) => inGroup(g, s.kind))
               .map((s) => (
                 <li key={s.id}>
                   <button

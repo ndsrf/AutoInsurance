@@ -107,7 +107,7 @@ _FACTS: dict[str, tuple[Fact, ...]] = {
 }  # fmt: skip
 FACTS = {section: {f.name: f for f in facts} for section, facts in _FACTS.items()}
 # Los de cualquier Ramo configurable. Los demás son campos propios o salen de sus Consultas.
-_LINE_FACTS = (
+LINE_FACTS = (
     Fact("suma_asegurada", "Suma asegurada", "dinero", ("suma_asegurada",)),
     Fact("prima", "Prima anual", "dinero"),
 )
@@ -532,7 +532,7 @@ class Package(Strict):
             return FACTS[name]
         if is_claims(name):
             return FACTS["siniestros"]
-        facts = {f.name: f for f in _LINE_FACTS}
+        facts = {f.name: f for f in LINE_FACTS}
         for use in self.section(name).consultas:
             for f in LOOKUP_FACTS.get(use.consulta, {}).values():
                 facts[f.name] = replace(f, sources=(use.con,))

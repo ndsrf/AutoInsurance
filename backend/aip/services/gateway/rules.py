@@ -21,6 +21,7 @@ from ...db import AuditEvent, Case, RuleVersion, dump
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError
 from ...llm.manual import MAX_PROPOSALS, Proposal, apply, propose
+from ...lookups import LINE_LOOKUPS
 from ...registry import AGENT_BY_KIND, LINE_AGENT, READERS, RULES_WRITER
 from ...rulebook import Package, is_claims, kind_of, line_of
 from ...rulebook_files import MAX_BYTES, MAX_FILES, InvalidPackage, as_zip, parse
@@ -134,6 +135,37 @@ def _checked(content: Any) -> Package:
 
 
 # --- Consulta ------------------------------------------------------------------------------------
+def _fact(f: rulebook.Fact, own: bool = False) -> dict[str, Any]:
+    return {
+        "name": f.name,
+        "label": f.label,
+        "type": f.type,
+        "options": f.options,
+        "operators": rulebook.OPERATORS_FOR[f.type],
+        "may_miss": f.may_miss,
+        "own": own,
+    }
+
+
+def _new_line() -> dict[str, Any]:
+    """Con qué se describe un Ramo que todavía no existe: sus datos fijos y las Consultas que puede pedir."""
+    return {
+        "facts": [_fact(f) for f in rulebook.LINE_FACTS],
+        "claim_facts": [_fact(f) for f in rulebook.FACTS["siniestros"].values()],
+        "actions": rulebook.ACTIONS["property"],
+        "claim_actions": rulebook.ACTIONS["siniestros"],
+        "lookups": [
+            {
+                "id": name,
+                "label": use.label,
+                "description": use.use,
+                "facts": [_fact(f) for f in rulebook.LOOKUP_FACTS[name].values()],
+            }
+            for name, use in LINE_LOOKUPS.items()
+        ],
+    }
+
+
 def _section(name: str, package: Package) -> dict[str, Any]:
     return {
         "key": name,
@@ -144,16 +176,7 @@ def _section(name: str, package: Package) -> dict[str, Any]:
         "actions": rulebook.actions_of(name),
         "base": package.base(name),
         "facts": [
-            {
-                "name": f.name,
-                "label": f.label,
-                "type": f.type,
-                "options": f.options,
-                "operators": rulebook.OPERATORS_FOR[f.type],
-                "may_miss": f.may_miss,
-                "own": f.name not in package.known_facts(name),
-            }
-            for f in package.facts(name).values()
+            _fact(f, own=f.name not in package.known_facts(name)) for f in package.facts(name).values()
         ],
     }
 
@@ -173,6 +196,7 @@ async def catalogue(s: Db, _: Identity = Depends(viewer)) -> dict[str, Any]:
         "company": {"id": package.compania, "name": package.nombre},
         "active": active.version,
         "sections": [_section(name, package) for name in package.sections()],
+        "new_line": _new_line(),
         "versions": [_summary(rows, r) | {"open_cases": open_cases.get(r.version, 0)} for r in rows],
     }
 

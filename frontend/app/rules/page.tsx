@@ -5,7 +5,7 @@ import type { Source } from "@/components/rules/editor";
 import { Editor } from "@/components/rules/editor";
 import { INPUT, Labelled } from "@/components/rules/inputs";
 import { ManualTab } from "@/components/rules/manual";
-import { STATUS_LABEL, canEditRules, type Catalogue, type FullVersion, type SectionKey } from "@/components/rules/model";
+import { STATUS_LABEL, canEditRules, isLineClaims, lineOf, sectionOf, sectionsOf, type Catalogue, type FullVersion, type SectionKey } from "@/components/rules/model";
 import { VersionsTab } from "@/components/rules/versions";
 import { SectionView } from "@/components/rules/view";
 import { Badge, Button, Empty, ErrorNote, PageTitle, Panel, Tabs } from "@/components/ui";
@@ -51,7 +51,7 @@ function Rules() {
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data && !error && <Empty>Cargando…</Empty>}
       {data && editing ? (
-        <Editor source={editing} sections={data.sections} onSaved={(v) => open(v.version)} onClose={() => setEditing(null)} />
+        <Editor source={editing} catalogue={data} onSaved={(v) => open(v.version)} onClose={() => setEditing(null)} />
       ) : (
         data && (
           <>
@@ -101,7 +101,9 @@ function RulesTab({
   onEdit?: (source: Source) => void;
 }) {
   const { data: v, error } = useApi<FullVersion>(`/rules/versions/${version}`, 10000);
-  const info = catalogue.sections.find((s) => s.key === section)!;
+  const sections = v ? sectionsOf(v.content, catalogue) : catalogue.sections;
+  // La versión elegida puede no tener ese ramo.
+  const info = sections.find((s) => s.key === section) ?? sections[0];
   const summary = catalogue.versions.find((x) => x.version === version);
   return (
     <div className="space-y-4">
@@ -127,7 +129,7 @@ function RulesTab({
                 draft: v.status === "draft" ? v.version : undefined,
                 from: v.version,
                 notes: v.status === "draft" ? v.notes : "",
-                section,
+                section: info.key,
               })
             }
           >
@@ -135,14 +137,21 @@ function RulesTab({
           </Button>
         )}
       </div>
-      <Tabs value={section} onChange={onSection} options={catalogue.sections.map((s) => ({ id: s.key, label: s.label }))} />
+      <Tabs value={info.key} onChange={onSection} options={sections.map((s) => ({ id: s.key, label: s.label }))} />
       {error && <ErrorNote>{error}</ErrorNote>}
       {!v && !error && (
         <Panel>
           <Empty>Cargando…</Empty>
         </Panel>
       )}
-      {v && <SectionView section={v.content[section]} info={info} />}
+      {v && (
+        <SectionView
+          section={sectionOf(v.content, info.key)}
+          info={info}
+          line={isLineClaims(info.key) ? undefined : lineOf(v.content, info.key)}
+          lookups={catalogue.new_line.lookups}
+        />
+      )}
     </div>
   );
 }

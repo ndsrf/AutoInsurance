@@ -16,6 +16,8 @@ import {
   originText,
   type Catalogue,
   type FullVersion,
+  describe,
+  sectionsOf,
   type SectionKey,
   type Version,
 } from "./model";
@@ -37,7 +39,7 @@ export function VersionsTab({
   const editor = canEditRules(user);
   const { versions, sections } = catalogue;
   const name = (u: string) => users.find((x) => x.username === u)?.name ?? (u === "seed" ? "Sistema" : u);
-  const labels = (keys?: SectionKey[]) => (keys ?? []).map((k) => sections.find((s) => s.key === k)?.label ?? k).join(", ");
+  const labels = (keys?: SectionKey[]) => (keys ?? []).map((k) => describe(k, sections).label).join(", ");
   const shown =
     selected ?? versions.find((v) => v.status === "draft" || v.status === "scheduled")?.version ?? catalogue.active;
   const picked = versions.find((v) => v.version === shown);
@@ -69,7 +71,7 @@ export function VersionsTab({
                 <Cell className="min-w-44">
                   {v.needs?.length
                     ? v.needs.map((k) => {
-                        const s = sections.find((x) => x.key === k)!;
+                        const s = describe(k, sections);
                         return (
                           <span key={k} className="block text-xs">
                             {s.label}: {APPROVER_LABEL[s.approver]}
@@ -138,16 +140,18 @@ function Detail({
   if (!v) return <Panel><Empty>Cargando…</Empty></Panel>;
 
   const editor = canEditRules(user);
-  const label = (k: SectionKey) => catalogue.sections.find((s) => s.key === k)?.label ?? k;
+  // Primero las del borrador; detrás, las que rigen, por si ha quitado algún ramo.
+  const sections = [...sectionsOf(v.content, catalogue), ...catalogue.sections];
+  const label = (k: SectionKey) => describe(k, sections).label;
   const author = [v.created_by, ...(v.origin.editors ?? [])].includes(user.username);
   const needs = v.needs ?? [];
-  const hasRole = needs.some((k) => user.roles.includes(catalogue.sections.find((s) => s.key === k)!.approver));
+  const hasRole = needs.some((k) => user.roles.includes(describe(k, sections).approver));
   const blocked =
     v.blocker ??
     (author
       ? "4 ojos: aprueba una persona distinta de quien escribió el borrador."
       : !hasRole
-        ? `Las secciones que faltan las aprueba otro rol: ${needs.map((k) => `${label(k)}, ${APPROVER_LABEL[catalogue.sections.find((s) => s.key === k)!.approver]}`).join("; ")}.`
+        ? `Las secciones que faltan las aprueba otro rol: ${needs.map((k) => `${label(k)}, ${APPROVER_LABEL[describe(k, sections).approver]}`).join("; ")}.`
         : null);
 
   const act = (action: () => Promise<string>) =>
@@ -300,7 +304,7 @@ function Detail({
           ))}
       </Panel>
       {v.evaluation ? (
-        <EvaluationPanel version={version} evaluation={v.evaluation} sections={catalogue.sections} />
+        <EvaluationPanel version={version} evaluation={v.evaluation} sections={sections} />
       ) : (
         v.status === "draft" && <Panel><Empty>Sin evaluar. Evalúa el borrador antes de aprobarlo.</Empty></Panel>
       )}

@@ -327,7 +327,7 @@ def part(text: str) -> dict[str, Any]:
     if not re.fullmatch(r"\d+(,\d+)*", numbers):
         raise ApiError(422, f"«{text}» no se entiende: escribe LIFE=0,2 o SOL-2026-8800=1")
     files = [int(n) for n in numbers.split(",")]
-    return {"files": files, "kind" if target in KINDS else "case_id": target}
+    return {"files": files, "case_id" if "-" in target else "kind": target}
 
 
 def proposal(mail: dict[str, Any]) -> list[dict[str, Any]]:
@@ -691,6 +691,12 @@ RULES_APPROVER = {
 }
 
 
+def approver_of(section: str) -> str:
+    """Un ramo configurable lo aprueba suscripción sénior; sus siniestros, siniestros sénior."""
+    fixed = "siniestros" if section.startswith("siniestros_") else "property"
+    return RULES_APPROVER.get(section, RULES_APPROVER[fixed])
+
+
 def rules_files(paths: list[str]) -> list[tuple[str, tuple[str, bytes]]]:
     """Una carpeta con YAML, un zip o los ficheros sueltos."""
     out = []
@@ -744,7 +750,7 @@ def rules_approve(version: str, who: str | None, since: str | None) -> dict[str,
     body = {"effective_at": since} if since else {}
     while True:
         section = (row.get("needs") or ["property"])[0]
-        approver = who or RULES_APPROVER[section]
+        approver = who or approver_of(section)
         row = ok(api(approver, "POST", f"/rules/versions/{version}/approve", json=body))
         if row["status"] != "draft" or who:
             return row
@@ -876,9 +882,9 @@ def cmd_guardar_caso(args: argparse.Namespace) -> Any:
     }
     path = f"/qa/cases/{args.expediente}/golden"
     if args.visto:
-        row = ok(api(OWNER[c["kind"]], "POST", path, json=body | {"seen": args.visto}))
+        row = ok(api(OWNER.get(c["kind"], RULES_WRITER), "POST", path, json=body | {"seen": args.visto}))
         return {"id": row["id"], "titulo": row["title"], "esperado": row["expected"]}
-    shown = ok(api(OWNER[c["kind"]], "POST", f"{path}/preview", json=body))
+    shown = ok(api(OWNER.get(c["kind"], RULES_WRITER), "POST", f"{path}/preview", json=body))
     return {
         "titulo": shown["case"]["title"],
         "paginas": shown["case"]["pages"],
@@ -897,9 +903,9 @@ def right_type(c: dict[str, Any], args: argparse.Namespace) -> Any:
     path = f"/qa/cases/{c['id']}/golden-type"
     body = {"title": args.titulo, "label": args.tipo, "source": args.documento, "hide": args.ocultar}
     if args.visto:
-        row = ok(api(OWNER[c["kind"]], "POST", path, json=body | {"seen": args.visto}))
+        row = ok(api(OWNER.get(c["kind"], RULES_WRITER), "POST", path, json=body | {"seen": args.visto}))
         return {"id": row["id"], "titulo": row["title"], "esperado": row["expected"]}
-    shown = ok(api(OWNER[c["kind"]], "POST", f"{path}/preview", json=body))
+    shown = ok(api(OWNER.get(c["kind"], RULES_WRITER), "POST", f"{path}/preview", json=body))
     return {
         "titulo": shown["case"]["title"],
         "paginas": shown["case"]["pages"],
@@ -930,7 +936,7 @@ def cmd_retirar_caso(args: argparse.Namespace) -> Any:
     if saved is None:
         raise ApiError(404, "No hay ningún caso guardado con ese número")
     path = f"/qa/golden-cases/{args.caso}/withdraw"
-    return ok(api(OWNER[saved["kind"]], "POST", path, json={"reason": args.motivo}))
+    return ok(api(OWNER.get(saved["kind"], RULES_WRITER), "POST", path, json={"reason": args.motivo}))
 
 
 def parser() -> argparse.ArgumentParser:
@@ -992,7 +998,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("correo", metavar="MAIL-n")
     what = s.add_mutually_exclusive_group(required=True)
     what.add_argument("--a", metavar="EXPEDIENTE")
-    what.add_argument("--nuevo", choices=KINDS)
+    what.add_argument("--nuevo", type=str.upper, metavar="TIPO", help=f"{', '.join(KINDS)} o un ramo de la compañía, como CIBER")
     what.add_argument("--descartar", metavar="MOTIVO")
     what.add_argument(
         "--repartir",
@@ -1042,7 +1048,7 @@ def parser() -> argparse.ArgumentParser:
     )
     s = add("leer", cmd_leer, "Qué se entiende de un PDF, sin abrir ningún expediente")
     s.add_argument("pdf")
-    s.add_argument("--tipo", choices=["PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM"])
+    s.add_argument("--tipo", type=str.upper, help=f"{', '.join(KINDS)} o un ramo de la compañía, como CIBER")
     add(
         "lecturas",
         cmd_lecturas,
@@ -1098,7 +1104,7 @@ def parser() -> argparse.ArgumentParser:
         help="fija hasta qué importe decide en un área; 0 le quita la autorización",
     )
     t.add_argument("persona")
-    t.add_argument("area", choices=["PROPERTY", "LIFE", "CLAIM", "PAYOUT", "PREMIUM"])
+    t.add_argument("area", type=str.upper, help="PROPERTY, LIFE, CLAIM, PAYOUT, PREMIUM o un ramo de la compañía, como CIBER")
     t.add_argument("importe", type=float, metavar="EUR")
     t.add_argument("--motivo", required=True)
     t.add_argument("--como", metavar="USUARIO", help="por defecto, admin.arch")
@@ -1184,7 +1190,11 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--titulo", required=True, help="qué tiene de raro")
     what = s.add_mutually_exclusive_group(required=True)
     what.add_argument("--decision", choices=["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"])
-    what.add_argument("--tipo", choices=RIGHT_TYPES, help="qué es de verdad uno de sus documentos")
+    what.add_argument(
+        "--tipo",
+        type=str.upper,
+        help=f"qué es de verdad uno de sus documentos: {', '.join(RIGHT_TYPES)} o un ramo, como CIBER",
+    )
     s.add_argument("--documento", type=int, default=0, help="con --tipo: 0, la solicitud; n, el n-ésimo")
     s.add_argument(
         "--campo",

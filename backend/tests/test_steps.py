@@ -19,7 +19,8 @@ from aip.evals import reading
 from aip.evals.runner import agent_config, cases_for
 from aip.llm import client
 from aip.llm.reading import read_document
-from aip.llm.schemas import SPECS
+from aip.llm.schemas import SPECS, specs_of
+from aip.rulebook import section_of
 from aip.samples import SCENARIOS
 from aip.services.gateway import governance, ingest, placement, simulator
 
@@ -161,7 +162,8 @@ def test_the_reading_dataset_covers_every_way_a_request_arrives():
     files = {p.name for p in reading.FOLDER.iterdir()} - {"cases.json", "README.md"}
     assert files == {c["file"] for c in cases}
     for c in cases:
-        assert not set(c["expected"]) - {s.name for s in SPECS[c["kind"]]}, c["id"]
+        own = {f.id for f in COMPANY_A.own_fields(section_of(c["kind"]))}
+        assert not set(c["expected"]) - {s.name for s in specs_of(c["kind"])} - own, c["id"]
 
 
 def test_the_reading_dataset_passes(capsys):

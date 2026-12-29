@@ -1,8 +1,10 @@
-import { eur, num } from "@/lib/format";
+import { KIND, eur, num } from "@/lib/format";
 import type { User } from "@/lib/types";
 
 /** La forma del paquete de reglas, con los nombres de `backend/aip/rulebook.py`. */
-export type SectionKey = "property" | "life" | "suplementos" | "siniestros" | "pagos" | "primas";
+export type FixedKey = "property" | "life" | "suplementos" | "siniestros" | "pagos" | "primas";
+/** Las fijas y dos por cada Ramo configurable: `ciber` y `siniestros_ciber`. */
+export type SectionKey = string;
 export type Then = "rechazar" | "revisar" | "siu";
 export type Outcome = "aprobar" | Then;
 export type FactType = "texto" | "numero" | "dinero" | "proporcion" | "si_no" | "opcion";
@@ -65,7 +67,18 @@ export interface Example {
   datos: Record<string, Scalar>;
   esperado: { decision: Outcome; prima: number | null };
 }
-export type Terms = Record<string, number | string[] | { tipo: string; cobertura: string }[] | null>;
+export interface Mapping {
+  tipo: string;
+  cobertura: string;
+  /** Solo en los Ramos configurables. */
+  documentos?: ClaimPaper[];
+}
+export type ClaimPaper = "factura" | "informe";
+export interface Sublimit {
+  cobertura: string;
+  hasta: number | null;
+}
+export type Terms = Record<string, number | string[] | Mapping[] | Sublimit[] | null>;
 export interface Section {
   criterios: Rule[];
   pruebas: { casos: Example[]; documentos: Record<string, Outcome> };
@@ -73,7 +86,19 @@ export interface Section {
   campos?: OwnField[];
   prima?: Price;
 }
-export type Content = { formato: number; compania: string; nombre: string } & Record<SectionKey, Section>;
+/** Un Ramo configurable: su sección de contratación y, dentro, la de sus siniestros. */
+export interface RuleLine extends Section {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  titulos: string[];
+  palabras: string[];
+  consultas: { consulta: string; con: string }[];
+  campos: OwnField[];
+  prima: Price;
+  siniestros: Section;
+}
+export type Content = { formato: number; compania: string; nombre: string; ramos?: RuleLine[] } & Record<FixedKey, Section>;
 
 export interface Fact {
   name: string;
@@ -167,10 +192,107 @@ export interface Catalogue {
   company: { id: string; name: string };
   active: string;
   sections: SectionInfo[];
+  /** Con qué se describe un Ramo configurable, exista ya o no. */
+  new_line: {
+    facts: Fact[];
+    claim_facts: Fact[];
+    actions: Then[];
+    claim_actions: Then[];
+    lookups: { id: string; label: string; description: string; facts: Fact[] }[];
+  };
   versions: Version[];
 }
 
-export const SECTION_KEYS: SectionKey[] = ["property", "life", "suplementos", "siniestros", "pagos", "primas"];
+export const SECTION_KEYS: FixedKey[] = ["property", "life", "suplementos", "siniestros", "pagos", "primas"];
+const CLAIMS = "siniestros_";
+const isFixed = (key: string): key is FixedKey => (SECTION_KEYS as string[]).includes(key);
+export const isLineClaims = (key: SectionKey) => key.startsWith(CLAIMS);
+export const lineOf = (content: Content, key: SectionKey) =>
+  isFixed(key) ? undefined : content.ramos?.find((x) => x.id === (isLineClaims(key) ? key.slice(CLAIMS.length) : key));
+
+export function sectionOf(content: Content, key: SectionKey): Section {
+  if (isFixed(key)) return content[key];
+  const line = lineOf(content, key);
+  if (!line) throw new Error(`No hay ninguna sección ${key}`);
+  return isLineClaims(key) ? line.siniestros : line;
+}
+
+/** Las secciones de unas reglas. Las de un Ramo salen de lo que se está escribiendo, no de las que rigen. */
+export function sectionsOf(content: Content, { sections, new_line: known }: Catalogue): SectionInfo[] {
+  const lines = content.ramos ?? [];
+  const active = new Set(sections.filter((s) => !isFixed(s.key)).map((s) => s.key));
+  const fixed = sections
+    .filter((s) => isFixed(s.key))
+    .map((s) =>
+      s.key !== "suplementos"
+        ? s
+        : {
+            ...s,
+            facts: s.facts.map((f) =>
+              f.name === "ramo" ? { ...f, options: [...f.options.filter((o) => !active.has(o)), ...lines.map((x) => x.id)] } : f,
+            ),
+          },
+    );
+  return [
+    ...fixed,
+    ...lines.flatMap((x): SectionInfo[] => [
+      {
+        key: x.id,
+        label: x.nombre,
+        approver: "senior_underwriter",
+        kind: x.id.toUpperCase(),
+        actions: known.actions,
+        base: x.prima.base,
+        facts: [...known.facts, ...known.lookups.filter((l) => x.consultas.some((u) => u.consulta === l.id)).flatMap((l) => l.facts)],
+      },
+      {
+        key: CLAIMS + x.id,
+        label: `Siniestros de ${x.nombre}`,
+        approver: "senior_claims",
+        kind: "CLAIM",
+        actions: known.claim_actions,
+        base: null,
+        facts: known.claim_facts,
+      },
+    ]),
+  ];
+}
+
+/** Una sección que quizá no está en las reglas que rigen: la de un Ramo que se añade o se quita. */
+export function describe(key: SectionKey, sections: SectionInfo[]): Pick<SectionInfo, "label" | "approver"> {
+  const found = sections.find((s) => s.key === key);
+  if (found) return found;
+  const claims = isLineClaims(key);
+  const id = claims ? key.slice(CLAIMS.length) : key;
+  const name = KIND[id.toUpperCase()] ?? id.charAt(0).toUpperCase() + id.slice(1);
+  return { label: claims ? `Siniestros de ${name}` : name, approver: claims ? "senior_claims" : "senior_underwriter" };
+}
+
+/** Los datos fijos se dejan vacíos: ninguno tiene un valor por defecto que valga para cualquier seguro. */
+export function emptyLine(nombre: string, id: string): RuleLine {
+  const section = (condiciones: Terms) => ({ criterios: [], pruebas: { casos: [], documentos: {} }, condiciones });
+  return {
+    id,
+    nombre,
+    descripcion: "",
+    titulos: [`seguro de ${nombre.toLowerCase()}`],
+    palabras: [],
+    consultas: [],
+    ...section({ automatico_hasta: null, dos_firmas_por_encima_de: null, coberturas: [], franquicia: null, sublimites: [] }),
+    campos: [],
+    prima: { base: "suma_asegurada", pasos: [], prima_minima: null, recargo_por_cobertura: null, perfil: { medio_desde: null, alto_desde: null } },
+    siniestros: section({ automatico_hasta: null, tipos: [] }),
+  };
+}
+
+/** Un importe que siempre consta: la suma asegurada o un campo propio que se pide siempre. */
+export const basesOf = (line: RuleLine) => [
+  { name: "suma_asegurada", label: "Suma asegurada" },
+  ...line.campos
+    .filter((f) => f.id && f.tipo === "dinero" && f.si_falta === "pedir" && !f.solo_si.length)
+    .map((f) => ({ name: f.id, label: f.etiqueta })),
+];
+
 export const STATUS_LABEL = {
   draft: ["Borrador", "idle"],
   scheduled: ["Programada", "info"],
@@ -242,7 +364,7 @@ export const MISSING: Record<OwnField["si_falta"], string> = {
 
 /** Cada condición obligatoria, con lo que significa en su sección. */
 export function termLabel(section: SectionKey, key: string): string {
-  if (key === "automatico_hasta")
+  if (key === "automatico_hasta" && isFixed(section))
     return {
       property: "Suma asegurada que se puede aprobar sin una persona (EUR)",
       life: "Capital que se puede aprobar sin una persona (EUR)",
@@ -251,8 +373,14 @@ export function termLabel(section: SectionKey, key: string): string {
       pagos: "Pago que sale sin firmas (EUR)",
       primas: "Importe automático (EUR)",
     }[section];
+  if (key === "automatico_hasta")
+    return isLineClaims(section)
+      ? "Importe a pagar que se puede aprobar sin una persona (EUR)"
+      : "Suma asegurada que se puede aprobar sin una persona (EUR)";
   return (
     {
+      sublimites: "Lo más que se paga por una cobertura (EUR)",
+      tipos: "Cobertura y documentos de cada tipo de siniestro",
       dos_firmas_por_encima_de: "Dos firmas por encima de (EUR)",
       coberturas: "Coberturas",
       franquicia: "Franquicia (EUR)",
@@ -261,6 +389,16 @@ export function termLabel(section: SectionKey, key: string): string {
       cobertura_por_tipo: "Cobertura que corresponde a cada tipo de siniestro",
     }[key] ?? key
   );
+}
+
+export function termText(value: Terms[string]): string {
+  if (!Array.isArray(value)) return decimal(value);
+  const one = (v: string | Mapping | Sublimit) => {
+    if (typeof v === "string") return v;
+    if ("hasta" in v) return `${v.cobertura}: ${v.hasta == null ? "–" : eur(v.hasta)}`;
+    return `${v.tipo}: ${v.cobertura}${v.documentos?.length ? ` (con ${v.documentos.join(" e ")})` : ""}`;
+  };
+  return value.map(one).join(", ") || "Ninguna";
 }
 
 /** Los datos del producto más los propios que se están escribiendo. */
@@ -316,7 +454,7 @@ export function slug(text: string, separator: "-" | "_", max: number): string {
     .replace(new RegExp(`^${separator}+|${separator}+$`, "g"), "");
 }
 
-export function unique(base: string, taken: Set<string>, separator: "-" | "_"): string {
+export function unique(base: string, taken: Set<string>, separator: "-" | "_" | ""): string {
   let id = base;
   for (let n = 2; taken.has(id); n++) id = `${base}${separator}${n}`;
   return id;
@@ -325,8 +463,8 @@ export function unique(base: string, taken: Set<string>, separator: "-" | "_"): 
 /** Lo que se envía: los ids que faltan se generan aquí y las marcas internas se quitan. */
 export function clean(content: Content): Content {
   const out = structuredClone(content);
-  for (const key of SECTION_KEYS) {
-    const s = out[key];
+  const sections = [...SECTION_KEYS.map((k) => out[k]), ...(out.ramos ?? []).flatMap((x) => [x, x.siniestros])];
+  for (const s of sections) {
     const named = <T extends { id: string }>(items: T[], text: (x: T) => string, fallback: string) => {
       const taken = new Set(items.map((x) => x.id).filter(Boolean));
       for (const x of items)
@@ -343,7 +481,7 @@ export function clean(content: Content): Content {
 }
 
 /** Cambia el nombre de un dato en todo lo que lo usa dentro de su sección. */
-export function renameFact(s: Section, from: string, to: string) {
+export function renameFact(s: Section & Partial<RuleLine>, from: string, to: string) {
   if (!from || !to || from === to) return;
   const conditions = [
     ...s.criterios.flatMap((r) => [...r.si, ...r.si_alguna]),
@@ -351,6 +489,8 @@ export function renameFact(s: Section, from: string, to: string) {
   ];
   for (const c of conditions) if (c.dato === from) c.dato = to;
   for (const r of s.criterios) r.motivo = r.motivo.replaceAll(`{${from}}`, `{${to}}`);
+  if (s.prima?.base === from) s.prima.base = to;
+  for (const u of s.consultas ?? []) if (u.con === from) u.con = to;
   for (const p of s.prima?.pasos ?? []) {
     if (p.tasa_por_mil === from) p.tasa_por_mil = to;
     if (p.factor === from) p.factor = to;

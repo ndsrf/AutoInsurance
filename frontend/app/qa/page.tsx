@@ -53,6 +53,8 @@ const AGENTS: Record<string, string> = {
   LIFE: "life-uw-agent",
   ENDORSEMENT: "endorsement-agent",
 };
+/** Uno para todos los Ramos configurables. */
+const LINE_AGENT = "line-uw-agent";
 const CATEGORY: Record<string, string> = {
   EXTRACCION: "Extracción",
   RATING: "Rating",
@@ -63,7 +65,7 @@ const ROUTES = ["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"];
 const field = "mt-1 w-full rounded-md border border-line bg-surface px-2 py-1.5";
 
 export default function Inspection() {
-  const { user, users } = useSession();
+  const { user, users, lines } = useSession();
   const seesCases = user.kinds.length > 0;
   const [kind, setKind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
@@ -90,7 +92,7 @@ export default function Inspection() {
             className="rounded-md border border-line bg-surface px-2 py-1.5 text-ink"
           >
             <option value="">Todos</option>
-            {Object.keys(AGENTS).map((x) => (
+            {[...Object.keys(AGENTS), ...lines.map((l) => l.kind)].map((x) => (
               <option key={x} value={x}>
                 {KIND[x]}
               </option>
@@ -227,7 +229,7 @@ function KillSwitches({ kind }: { kind: string }) {
   const { user, call } = useSession();
   const { busy, run } = useAction();
   const { data, error, reload } = useApi<Switch[]>("/governance/kill-switches");
-  const ids = kind ? [AGENTS[kind]] : Object.values(AGENTS);
+  const ids = kind ? [AGENTS[kind] ?? LINE_AGENT] : [...Object.values(AGENTS), LINE_AGENT];
   const shown = data?.filter((s) => ids.includes(s.agent_id));
   const governance = user.roles.includes("ai_governance");
   const senior = user.roles.includes("senior_underwriter");

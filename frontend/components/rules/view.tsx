@@ -12,7 +12,10 @@ import {
   premiumText,
   ruleText,
   termLabel,
+  termText,
+  type Catalogue,
   type Fact,
+  type RuleLine,
   type Section,
   type SectionInfo,
   type Step,
@@ -33,11 +36,44 @@ function stepText(s: Step, facts: Fact[]): string {
   return `${head}: ${parts.join(". ")}`;
 }
 
-export function SectionView({ section, info }: { section: Section; info: SectionInfo }) {
+export function SectionView({
+  section,
+  info,
+  line,
+  lookups,
+}: {
+  section: Section;
+  info: SectionInfo;
+  /** Solo en la sección de contratación de un Ramo configurable. */
+  line?: RuleLine;
+  lookups: Catalogue["new_line"]["lookups"];
+}) {
   const facts = factsOf(info, section);
   const price = section.prima;
   return (
     <div className="space-y-4">
+      {line && (
+        <Panel title="Ficha del ramo">
+          <dl className="divide-y divide-line text-sm">
+            {[
+              ["Qué cubre", line.descripcion],
+              ["Títulos con los que se reconoce", line.titulos.join(", ") || "–"],
+              ["Palabras con las que se reconoce", line.palabras.join(", ") || "–"],
+              [
+                "Qué se consulta fuera",
+                line.consultas
+                  .map((u) => `${lookups.find((l) => l.id === u.consulta)?.label ?? u.consulta}, con ${(facts.find((f) => f.name === u.con)?.label ?? u.con.toUpperCase()).toLowerCase()}`)
+                  .join("; ") || "Nada",
+              ],
+            ].map(([label, value]) => (
+              <div key={label} className="flex flex-wrap justify-between gap-x-4 px-4 py-2">
+                <dt className="text-muted">{label}</dt>
+                <dd className="font-medium break-words">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Panel>
+      )}
       <Panel title="Criterios">
         {section.criterios.length === 0 ? (
           <Empty>No hay criterios. Solo actúan los límites de las condiciones.</Empty>
@@ -77,9 +113,7 @@ export function SectionView({ section, info }: { section: Section; info: Section
             <div key={key} className="flex flex-wrap justify-between gap-x-4 px-4 py-2">
               <dt className="text-muted">{termLabel(info.key, key)}</dt>
               <dd className="font-medium break-words">
-                {!Array.isArray(value)
-                  ? decimal(value as number)
-                  : value.map((v) => (typeof v === "string" ? v : `${v.tipo}: ${v.cobertura}`)).join(", ")}
+                {termText(value)}
               </dd>
             </div>
           ))}

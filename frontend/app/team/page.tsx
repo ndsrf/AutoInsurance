@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { AREA, isSenior, limitText, type Member, type Team } from "@/components/team";
+import { areaLabel, isSenior, limitText, type Member, type Team } from "@/components/team";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Table } from "@/components/ui";
 import { num, parseEur } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 import type { Area } from "@/lib/types";
 
+/** Los Ramos configurables van con los suscriptores. */
 const GROUPS: { title: string; areas: Area[]; note: string }[] = [
   {
     title: "Suscriptores",
@@ -61,14 +62,15 @@ export default function TeamTable() {
         </p>
       )}
       {!data && !error && <Empty>Cargando…</Empty>}
-      {GROUPS.map(({ title, areas, note }) => {
-        const members = data?.members.filter((m) => areas.some((a) => m.limits[a] !== undefined)) ?? [];
+      {GROUPS.map(({ title, areas: fixed, note }) => {
         const spread = title === "Suscriptores";
+        const areas = [...fixed, ...(spread ? (data?.areas.filter((a) => a.line).map((a) => a.area) ?? []) : [])];
+        const members = data?.members.filter((m) => areas.some((a) => m.limits[a] !== undefined)) ?? [];
         if (members.length === 0) return null;
         return (
           <Panel key={title} title={title}>
             <Table
-              head={["Persona", ...areas.map((a) => AREA[a]), ...(spread ? ["Expedientes", "Carga", "Reparto"] : [])]}
+              head={["Persona", ...areas.map((a) => areaLabel(data, a)), ...(spread ? ["Expedientes", "Carga", "Reparto"] : [])]}
             >
               {members.map((m) => (
                 <tr key={m.username}>
@@ -112,7 +114,7 @@ export default function TeamTable() {
         );
       })}
       {governs ? (
-        data && <LimitForm members={data.members} reload={reload} />
+        data && <LimitForm team={data} reload={reload} />
       ) : (
         <p className="text-sm text-muted">Los límites los fija Gobierno IA. Nadie cambia el suyo.</p>
       )}
@@ -120,7 +122,8 @@ export default function TeamTable() {
   );
 }
 
-function LimitForm({ members, reload }: { members: Member[]; reload: () => Promise<void> }) {
+function LimitForm({ team, reload }: { team: Team; reload: () => Promise<void> }) {
+  const { members } = team;
   const { call } = useSession();
   const { busy, run } = useAction();
   const [who, setWho] = useState(members[0]?.username ?? "");
@@ -139,7 +142,7 @@ function LimitForm({ members, reload }: { members: Member[]; reload: () => Promi
       setAmount("");
       setReason("");
       await reload();
-      return `${m?.name}: ${limitText(limit).toLowerCase()} en ${AREA[area]}`;
+      return `${m?.name}: ${limitText(limit).toLowerCase()} en ${areaLabel(team, area)}`;
     });
 
   return (
@@ -167,7 +170,7 @@ function LimitForm({ members, reload }: { members: Member[]; reload: () => Promi
           <select value={area} onChange={(e) => setPicked(e.target.value as Area)} className={input}>
             {areas.map((a) => (
               <option key={a} value={a}>
-                {AREA[a]}
+                {areaLabel(team, a)}
               </option>
             ))}
           </select>

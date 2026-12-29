@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CHANNEL, DOCUMENT, FORMAT, KIND, RIGHT_TYPE, ROUTE, STEP, eur, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
+import { CHANNEL, DOCUMENT, FORMAT, KIND, RIGHT_TYPE, ROUTE, STEP, eur, isLine, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
 import type { CaseDetail, Enclosure, Evidence, FieldSpec, Sorting, StepUse, User } from "@/lib/types";
 import { useSharedQueue } from "./team";
@@ -48,7 +48,7 @@ export function CaseHeader({ c }: { c: CaseDetail }) {
       <p className="mt-1 text-sm text-muted">
         {c.id} · {KIND[c.kind]} · {CHANNEL[c.channel]} · {c.broker_id}
         {/* En suscripción sale junto a la tarifa. */}
-        {c.rules_version && c.kind !== "PROPERTY" && c.kind !== "LIFE" && ` · Reglas ${c.rules_version}`}
+        {c.rules_version && ["ENDORSEMENT", "CLAIM", "PAYOUT", "PREMIUM"].includes(c.kind) && ` · Reglas ${c.rules_version}`}
         {c.broker_reference && ` (su ref. ${c.broker_reference})`} · {when(c.created_at)}
         {c.sla_due_at && ` · SLA: ${timeLeft(c.sla_due_at)}`}
       </p>
@@ -430,7 +430,7 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
         : u.roles.includes(role) && !approvals.some((a) => a.sub === u.username)
       : u.username === assignee?.sub,
   );
-  const underwriting = c.kind === "PROPERTY" || c.kind === "LIFE";
+  const underwriting = c.kind === "PROPERTY" || c.kind === "LIFE" || isLine(c.kind);
   // Con datos que faltan, la petición se prepara en su propio panel.
   const gaps = review?.gaps && review.gaps.ask.length + review.gaps.look.length > 0;
 

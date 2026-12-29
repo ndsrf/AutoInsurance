@@ -8,10 +8,11 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from ... import config, workflow_versions
+from ... import config, rulebook_store, workflow_versions
 from ...contracts import Action, ChangeRules, DocumentRef, Identity, ReassignRequest, ReviewAck, ReviewRequest
 from ...db import AuditEvent, Case, LlmCall, Notification, dump
 from ...documents.reader import InvalidDocument, render_page
+from ...rulebook import kind_of
 from ...security.access import CASEWORK, STAFF
 from ...security.crypto import KeyDestroyed
 from ...security.identity import Role, require
@@ -23,6 +24,7 @@ from .deps import (
     fields_of,
     http,
     require_case_authority,
+    rules_now,
     visible,
     workflow_update,
 )
@@ -35,6 +37,19 @@ caseworker = require(*CASEWORK)
 @router.get("/me")
 async def me(ident: Identity = Depends(staff)) -> dict[str, Any]:
     return ident.model_dump()
+
+
+@router.get("/lines")
+async def lines(s: Db, _: Identity = Depends(staff)) -> list[dict[str, Any]]:
+    """Los Ramos configurables que ha habido y cómo se llaman. `active`: la Compañía lo ofrece hoy."""
+    now = {x.id for x in (await rules_now(s)).ramos}
+    names = {
+        x.id: x.nombre
+        for row in reversed(await rulebook_store.every(s))
+        if row.approved_at
+        for x in rulebook_store.package_of(row).ramos
+    }
+    return [{"kind": kind_of(i), "label": name, "active": i in now} for i, name in names.items()]
 
 
 @router.get("/cases")

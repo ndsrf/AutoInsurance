@@ -1,5 +1,7 @@
 # Especificación: Observabilidad
 
+**Personas:** [Gobierno IA](../../../docs/personas.md#ai_governance), [Superusuario](../../../docs/personas.md#superuser), [Operación de la plataforma](../../../docs/personas.md#operator)
+
 ## Purpose
 
 Poder reconstruir qué pasó en cada llamada al modelo y por dónde pasó cada petición.

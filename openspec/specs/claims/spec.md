@@ -1,5 +1,7 @@
 # Especificación: Siniestros
 
+**Personas:** [Bróker](../../../docs/personas.md#broker), [Tramitación de siniestros](../../../docs/personas.md#claims_handler), [Siniestros sénior](../../../docs/personas.md#senior_claims)
+
 ## Purpose
 
 Comprobar la póliza, consultar el fraude, calcular lo que corresponde pagar y decidir entre aprobar, rechazar, revisar o derivar a SIU.

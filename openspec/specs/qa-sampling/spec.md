@@ -1,5 +1,7 @@
 # Especificación: QA Sampling
 
+**Personas:** [Suscripción](../../../docs/personas.md#underwriter), [Suscripción sénior](../../../docs/personas.md#senior_underwriter), [Gobierno IA](../../../docs/personas.md#ai_governance)
+
 ## Purpose
 
 Revisar a posteriori una parte de las decisiones automáticas de suscripción y Suplementos.

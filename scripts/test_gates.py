@@ -93,6 +93,27 @@ BREACHES = [
         "test_inventado_",
     ),
     Breach(
+        "Una especificación nombra a personas que existen",
+        "openspec/specs/claims/spec.md",
+        swap("personas.md#claims_handler", "personas.md#perito"),
+        [*PYTEST, "tests/test_docs.py"],
+        "la persona «perito» no está",
+    ),
+    Breach(
+        "Personas y especificaciones se enlazan en los dos sentidos",
+        "docs/personas.md",
+        swap("[Pagos](../openspec/specs/payouts/spec.md), ", ""),
+        [*PYTEST, "tests/test_docs.py"],
+        "le falta el enlace a payouts",
+    ),
+    Breach(
+        "El manual solo cita comandos que existen",
+        "docs/manual.md",
+        append("\nEjecuta `./seguros inventado`.\n"),
+        [*PYTEST, "tests/test_docs.py"],
+        "./seguros inventado no existe",
+    ),
+    Breach(
         "Relajar umbrales no pasa el Golden Dataset",
         "backend/aip/registry.py",
         swap(

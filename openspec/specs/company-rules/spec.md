@@ -1,5 +1,7 @@
 # Especificación: Reglas de la Compañía
 
+**Personas:** [Suscripción sénior](../../../docs/personas.md#senior_underwriter), [Siniestros sénior](../../../docs/personas.md#senior_claims), [Finanzas sénior](../../../docs/personas.md#senior_finance), [Gobierno IA](../../../docs/personas.md#ai_governance)
+
 ## Purpose
 
 Que cada Compañía suscriba, tarifique y pague con sus propias reglas, las cambie sin tocar código y se sepa siempre con cuáles se decidió

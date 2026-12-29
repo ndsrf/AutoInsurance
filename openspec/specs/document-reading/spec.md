@@ -1,5 +1,7 @@
 # Especificación: Lectura de documentos
 
+**Personas:** [Bróker](../../../docs/personas.md#broker), [Suscripción](../../../docs/personas.md#underwriter), [Tramitación de siniestros](../../../docs/personas.md#claims_handler), [Finanzas](../../../docs/personas.md#finance), [Gobierno IA](../../../docs/personas.md#ai_governance)
+
 ## Purpose
 
 Pasar de un PDF a datos con su cita, saber cuándo no se ha entendido bien y dejar que una persona lo compruebe.

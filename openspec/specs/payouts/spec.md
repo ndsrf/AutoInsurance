@@ -1,5 +1,7 @@
 # Especificación: Pagos de siniestros
 
+**Personas:** [Finanzas](../../../docs/personas.md#finance), [Finanzas sénior](../../../docs/personas.md#senior_finance)
+
 ## Purpose
 
 Ejecutar la transferencia de un siniestro aprobado con controles deterministas, sin pagar dos veces.

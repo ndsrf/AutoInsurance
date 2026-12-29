@@ -1,5 +1,7 @@
 # Especificación: Suplementos
 
+**Personas:** [Bróker](../../../docs/personas.md#broker), [Suscripción](../../../docs/personas.md#underwriter), [Suscripción sénior](../../../docs/personas.md#senior_underwriter)
+
 ## Purpose
 
 Aplicar cambios a una póliza vigente: comparar lo pedido con lo contratado, calcular la variación de prima y decidir si basta el Motor de reglas.

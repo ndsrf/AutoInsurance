@@ -1,5 +1,7 @@
 # Especificación: Recuperación
 
+**Personas:** [Operación de la plataforma](../../../docs/personas.md#operator)
+
 ## Purpose
 
 Volver a tener la plataforma después de perder sus datos.

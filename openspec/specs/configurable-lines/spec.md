@@ -1,5 +1,7 @@
 # Especificación: Ramos
 
+**Personas:** [Bróker](../../../docs/personas.md#broker), [Suscripción](../../../docs/personas.md#underwriter), [Suscripción sénior](../../../docs/personas.md#senior_underwriter), [Tramitación de siniestros](../../../docs/personas.md#claims_handler), [Siniestros sénior](../../../docs/personas.md#senior_claims), [Gobierno IA](../../../docs/personas.md#ai_governance)
+
 ## Purpose
 
 Que cada producto de una Compañía, como Property, Life o Ciber, sea una definición que se escribe y se cambia sin programar, con los mismos controles para todos.

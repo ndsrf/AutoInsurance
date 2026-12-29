@@ -1,5 +1,7 @@
 # Especificación: Suscripción
 
+**Personas:** [Bróker](../../../docs/personas.md#broker), [Suscripción](../../../docs/personas.md#underwriter), [Suscripción sénior](../../../docs/personas.md#senior_underwriter), [Gobierno IA](../../../docs/personas.md#ai_governance)
+
 ## Purpose
 
 Decidir con el Motor de reglas si una solicitud de cualquier Ramo se emite, se rechaza o pasa a una persona, y emitir en el PAS una Póliza sin firmar.

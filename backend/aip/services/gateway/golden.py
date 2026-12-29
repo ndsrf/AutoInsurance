@@ -20,7 +20,7 @@ from ...documents.anonymize import anonymize, printed
 from ...documents.reader import read_pages
 from ...evals import classification
 from ...evals.runner import run_case
-from ...llm.classify import LABELS, MAX_PAGE_TEXT, MAX_PAGES
+from ...llm.classify import MAX_PAGE_TEXT, MAX_PAGES, labels
 from ...llm.client import ProviderError
 from ...llm.schemas import FieldSpec, read_value
 from ...registry import AGENT_BY_KIND, CLASSIFICATION, INGESTION
@@ -219,8 +219,9 @@ async def save(case_id: str, body: Confirmed, s: Db, ident: Identity = Depends(s
 
 async def _build_type(case_id: str, body: RightType, s: Db, ident: Identity) -> dict[str, Any]:
     """El principio del documento, anonimizado, con su tipo correcto. No guarda nada."""
-    if body.label not in LABELS:
-        raise HTTPException(422, f"Tipo desconocido. Los admitidos son: {', '.join(LABELS)}")
+    known_types = labels((await rules_now(s)).ramos)
+    if body.label not in known_types:
+        raise HTTPException(422, f"Tipo desconocido. Los admitidos son: {', '.join(known_types)}")
     case = await _owned(case_id, s, ident)
     read_as = await asyncio.to_thread(read_pages, await document_of(case, body.source), MAX_PAGES)
     pages = [p.text[:MAX_PAGE_TEXT] for p in read_as[:MAX_PAGES]]

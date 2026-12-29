@@ -51,6 +51,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
 ./seguros producto ver PROPERTY         # versiones de tarifas, coberturas y Franquicia
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cubierta dudosa" --decision HUMAN_REVIEW  # vista previa anonimizada
+./seguros guardar-caso SOL-2026-8800 --titulo "Cuestionario en inglés" --tipo MEDICAL --documento 1   # qué era de verdad un documento
 ./seguros versiones                      # versiones de workflow y Expedientes abiertos en cada una
 ```
 
@@ -96,6 +97,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   cambian algo exigen su rol con `require`, y el superusuario queda fuera.
 - **Un formato de PDF nuevo** se añade a `backend/aip/documents/formats.py` junto a los que hay, con un caso en
   `backend/tests/test_reading.py`. Ante cualquier duda devuelve diferencias, nunca un dato probable.
+- **La Clasificación dice qué es un documento,** no de quién es ni qué se hace con él. Lo que se acepta está en `backend/aip/rules/sorting.py` y la reserva
+  por palabras, en `backend/aip/documents/classify.py` ([ADR 012](docs/adr/012-clasificacion-con-ia.md)).
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en
   `backend/`. Una base de datos ya sembrada conserva la versión anterior hasta `make reset` o hasta que se
   promocione un borrador.

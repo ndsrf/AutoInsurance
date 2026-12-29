@@ -41,6 +41,20 @@ export interface CaseDocument {
   sha256: string;
   pages: number;
   type?: DocType | null;
+  /** Ausente en los expedientes anteriores a la Clasificación con IA. */
+  sorting?: Sorting | null;
+}
+
+/** Quién dijo qué es un documento: el código, la IA o las palabras de reserva. */
+export interface Sorting {
+  by: "CODE" | "AI" | "RESERVE";
+  why: string;
+  /** Por qué no se ha dado por bueno. */
+  doubt: string | null;
+  proposed: DocType | null;
+  proposed_kind: Kind | null;
+  confidence: number | null;
+  step: { version: string; model: string } | null;
 }
 
 export type DocType = "APPLICATION" | "MEDICAL" | "REPORT" | "INVOICE" | "NO_DATA" | "OTHER";

@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import Any
 
+from ..contracts import DocType
+from ..documents.classify import HINTS, TITLES, classify_document
 from .schemas import HEDGES, SPECS, FieldSpec, normalize
 
 # Otras formas de llamar a cada dato. Un modelo real no necesita esta lista.
@@ -206,6 +208,42 @@ def choose(kind: str, material: list[Any]) -> dict[str, Any]:
         if tool in allowed and (tool, argument) not in done:
             return {"action": "LOOKUP", "tool": tool, "argument": argument, "why": why}
     return {"action": "FINISH", "tool": "", "argument": "", "why": "Ya no queda nada útil que consultar"}
+
+
+# Otros títulos con los que llega cada tipo, también en otros idiomas. Un modelo real no necesita esta lista.
+OTHER_TITLES = {
+    "MEDICAL": r"(?:health|medical) (?:questionnaire|report|history)|qüestionari (?:de salut|mèdic)"
+    r"|historial clínico|parte de urgencias|prueba de esfuerzo|tu estado de salud",
+    "NO_DATA": r"(?:general )?terms and conditions|folleto|información precontractual",
+    "INVOICE": r"invoice|minuta|nota de honorarios|presupuesto n\.º",
+    "REPORT": r"survey report|memoria técnica|nota simple|acta de comprobación",
+    "OTHER": r"currículum|orden del día|curriculum",
+    "LIFE": r"life insurance application|boletín de adhesión",
+    "ENDORSEMENT": r"cambios? en (?:mi|la) póliza|policy change request",
+    "CLAIM": r"notice of loss|claim form|aviso de avería",
+    "PREMIUM": r"remittance advice|comprobante de pago",
+    "PROPERTY": r"commercial property proposal|seguro para (?:mi|un) (?:local|comercio|nave)",
+}
+
+
+def sort(kind: str, pages: list[str]) -> dict[str, Any]:
+    """La Clasificación: primero otros títulos y después las mismas palabras que la reserva."""
+    lines = [line.strip() for page in pages[:1] for line in page.splitlines() if line.strip()]
+    for line in lines[:4]:
+        for label, titles in OTHER_TITLES.items():
+            if len(line) < 90 and re.match(rf"(?:asunto: )?(?:{titles})", line, re.IGNORECASE):
+                return _sorted(label, 0.95, line, "Lo dice su título")
+    type_, application = classify_document(pages)
+    text = " ".join(" ".join(pages).split()).lower()
+    titled = any(re.search(title, text[:600]) for _, title in TITLES)
+    subjects = sum(sum(h in text for h in hints) >= 2 for hints in HINTS.values())
+    if type_ == DocType.OTHER or (application and not titled and subjects > 1):
+        return _sorted("UNKNOWN", 0.3, "", "No hay nada que diga qué es")
+    return _sorted(application or type_, 0.95, lines[0], "Lo dicen su título o su contenido")
+
+
+def _sorted(label: str, confidence: float, quote: str, why: str) -> dict[str, Any]:
+    return {"type": str(label), "confidence": confidence, "page": 1, "quote": quote, "why": why}
 
 
 def _one_per_line(pages: list[str], names: str) -> list[str]:

@@ -27,11 +27,20 @@ def _agent(agent_id: str, label: str, tools: list[str], thresholds: dict[str, fl
 # Primer paso de toda lectura con IA, común a todos los ramos. El segundo, la Interpretación, es del
 # agente de cada ramo.
 INGESTION = "ingestion-agent"
+# Dice qué es cada documento al recibirlo, antes de que haya Expediente.
+CLASSIFICATION = "classification-agent"
 # Elige Consultas cuando la tarifa no reconoce una actividad. Es el único que elige: las listas de los
 # demás describen lo que su workflow consulta siempre.
 RESEARCH = "research-agent"
 
 AGENTS = [
+    # Los máximos son por documento.
+    _agent(
+        CLASSIFICATION,
+        "Clasificación",
+        [],
+        {"min_confidence": 0.90, "max_seconds": 30, "token_budget": 20_000},
+    ),
     # Sin umbrales: no decide. Sus llamadas cuentan en el presupuesto del agente del ramo.
     _agent(INGESTION, "Ingesta", [], {}),
     _agent(

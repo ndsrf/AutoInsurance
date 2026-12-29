@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { Badge, Button, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
+import { SortedBy } from "@/components/case";
 import { DOCUMENT, KIND, num, when } from "@/lib/format";
 import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
-import type { DocType, Kind } from "@/lib/types";
+import type { DocType, Kind, Sorting } from "@/lib/types";
 
 interface Candidate {
   id: string;
@@ -46,6 +47,7 @@ interface MailFile {
   filename: string;
   pages: number;
   type: DocType | null;
+  sorting: Sorting | null;
   kind: Kind | null;
   /** Solicitud propuesta a la que pertenece; nulo si no está claro. */
   part: number | null;
@@ -169,6 +171,7 @@ function Detail({ id, onDone }: { id: string; onDone: () => void }) {
               </Button>
               {f.type && <Badge>{DOCUMENT[f.type]}</Badge>}
               {f.case_id && <span className="text-xs text-muted">Ya está en {f.case_id}</span>}
+              {f.sorting && <SortedBy s={f.sorting} />}
             </div>
           ))}
           {m.hidden_files > 0 && (

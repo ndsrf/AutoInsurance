@@ -6,14 +6,14 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/broker-intake/spec.md](../openspec/specs/broker-intake/spec.md)  
 **Pantalla:** `/mails`, y Simulador Demo, visible en todas  
-**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `backend/aip/rules/matching.py`, `backend/aip/services/gateway/placement.py`, `backend/aip/services/gateway/mails.py`, `backend/tests/test_mails.py`, `backend/aip/rules/envelope.py`, `backend/tests/test_envelopes.py`, `frontend/app/mails/page.tsx`, `scripts/cli.py`, `scripts/load.py`
+**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/services/gateway/sorting.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `backend/aip/rules/matching.py`, `backend/aip/services/gateway/placement.py`, `backend/aip/services/gateway/mails.py`, `backend/tests/test_mails.py`, `backend/aip/rules/envelope.py`, `backend/tests/test_envelopes.py`, `frontend/app/mails/page.tsx`, `scripts/cli.py`, `scripts/load.py`
 
 ## `document-reading` · Lectura de documentos
 
 **Especificación:** [openspec/specs/document-reading/spec.md](../openspec/specs/document-reading/spec.md)  
 **Pantalla:** `/readings`  
 **Workflow:** todos los que reciben un documento  
-**Código:** `backend/aip/documents/reader.py`, `backend/aip/documents/ocr.py`, `backend/aip/documents/formats.py`, `backend/aip/documents/classify.py`, `backend/aip/documents/variants.py`, `backend/aip/llm/reading.py`, `backend/aip/llm/client.py`, `backend/aip/evals/reading.py`, `backend/aip/rules/reading.py`, `backend/aip/rules/envelope.py`, `backend/tests/test_envelopes.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/readings.py`, `backend/tests/test_reading.py`, `backend/tests/test_steps.py`, `scripts/cli.py`, `frontend/app/readings/page.tsx`
+**Código:** `backend/aip/documents/reader.py`, `backend/aip/documents/ocr.py`, `backend/aip/documents/formats.py`, `backend/aip/documents/classify.py`, `backend/aip/llm/classify.py`, `backend/aip/rules/sorting.py`, `backend/tests/test_classification.py`, `backend/aip/documents/variants.py`, `backend/aip/llm/reading.py`, `backend/aip/llm/client.py`, `backend/aip/evals/reading.py`, `backend/aip/rules/reading.py`, `backend/aip/rules/envelope.py`, `backend/tests/test_envelopes.py`, `backend/aip/workflows/base.py`, `backend/aip/services/gateway/readings.py`, `backend/tests/test_reading.py`, `backend/tests/test_steps.py`, `scripts/cli.py`, `frontend/app/readings/page.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/agent-governance/spec.md](../openspec/specs/agent-governance/spec.md)  
 **Pantalla:** `/governance`  
-**Código:** `backend/aip/registry.py`, `backend/aip/services/gateway/governance.py`, `backend/aip/evals/runner.py`, `backend/aip/evals/reading.py`, `backend/aip/evals/research.py`, `backend/aip/activities/llm.py`, `backend/aip/llm/research.py`, `backend/aip/lookups.py`, `backend/tests/test_steps.py`, `backend/tests/test_research.py`, `frontend/app/governance/page.tsx`
+**Código:** `backend/aip/registry.py`, `backend/aip/services/gateway/governance.py`, `backend/aip/evals/runner.py`, `backend/aip/evals/reading.py`, `backend/aip/evals/research.py`, `backend/aip/evals/classification.py`, `backend/aip/activities/llm.py`, `backend/aip/llm/research.py`, `backend/aip/lookups.py`, `backend/tests/test_steps.py`, `backend/tests/test_research.py`, `backend/tests/test_classification.py`, `frontend/app/governance/page.tsx`
 
 ## `privacy` · Privacidad
 

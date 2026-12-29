@@ -142,10 +142,35 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def sorted_by(document: dict[str, Any]) -> dict[str, Any]:
+    """Quién dijo qué es un documento y, si no se dio por bueno, por qué."""
+    if not (s := document.get("sorting")):
+        return {}
+    return {
+        "clasificado_por": {"CODE": "código", "AI": "IA", "RESERVE": "reserva"}[s["by"]],
+        "clasificacion": {
+            "motivo": s["why"],
+            "duda": s["doubt"],
+            "parecia": s["proposed_kind"] or s["proposed"],
+            "confianza": s["confidence"],
+            "version": (s["step"] or {}).get("version"),
+        },
+    }
+
+
 def documents(c: dict[str, Any]) -> list[dict[str, Any]]:
     """Todos los del expediente, en el orden al que apunta `documento` en cada campo."""
     first = (
-        [{"documento": 0, "fichero": c["document"]["filename"], "tipo": "SOLICITUD"}] if c["document"] else []
+        [
+            {
+                "documento": 0,
+                "fichero": c["document"]["filename"],
+                "tipo": "SOLICITUD",
+                **sorted_by(c["document"]),
+            }
+        ]
+        if c["document"]
+        else []
     )
     return first + [
         {
@@ -155,6 +180,7 @@ def documents(c: dict[str, Any]) -> list[dict[str, Any]]:
             "llego_como": "adjunto" if r.get("attachment") else "respuesta",
             "aporta": r.get("fields", []),
             **({"sin_leer": r["problem"]} if r.get("problem") else {}),
+            **sorted_by(r["document"]),
         }
         for n, r in enumerate(c["data"].get("replies", []), 1)
     ]
@@ -316,6 +342,7 @@ def cmd_ver_correo(args: argparse.Namespace) -> Any:
                 "solicitud_propuesta": f["part"],
                 "tramite": f["kind"],
                 "expediente": f["case_id"],
+                **sorted_by(f),
             }
             for f in m["files"]
         ],
@@ -736,9 +763,14 @@ def cmd_cosechar(args: argparse.Namespace) -> Any:
     }
 
 
+RIGHT_TYPES = [*KINDS, "MEDICAL", "REPORT", "INVOICE", "NO_DATA", "OTHER"]
+
+
 def cmd_guardar_caso(args: argparse.Namespace) -> Any:
     """Sin `--visto` solo enseña el texto anonimizado. Guardar exige la huella de lo revisado."""
     c = case(args.expediente)
+    if args.tipo:
+        return right_type(c, args)
     read = (c["data"].get("extraction") or {}).get("fields", {})
     known = {s["name"]: read.get(s["name"], {}).get("value") for s in c["field_specs"] if s["critical"]}
     values = {k: _typed(v) for k, v in known.items() if v is not None}
@@ -763,6 +795,26 @@ def cmd_guardar_caso(args: argparse.Namespace) -> Any:
         "la_version_activa_acierta": shown["today"]["ok"],
         "campos_mal_leidos_hoy": shown["today"]["wrong_fields"],
         "decision_de_hoy": shown["today"]["got"],
+        "visto": shown["seen"],
+    }
+
+
+def right_type(c: dict[str, Any], args: argparse.Namespace) -> Any:
+    """Qué es de verdad un documento, para evaluar la Clasificación."""
+    path = f"/qa/cases/{c['id']}/golden-type"
+    body = {"title": args.titulo, "label": args.tipo, "source": args.documento, "hide": args.ocultar}
+    if args.visto:
+        row = ok(api(OWNER[c["kind"]], "POST", path, json=body | {"seen": args.visto}))
+        return {"id": row["id"], "titulo": row["title"], "esperado": row["expected"]}
+    shown = ok(api(OWNER[c["kind"]], "POST", f"{path}/preview", json=body))
+    return {
+        "titulo": shown["case"]["title"],
+        "paginas": shown["case"]["pages"],
+        "esperado": shown["case"]["expected"],
+        "palabras_dudosas": shown["doubts"],
+        "avisos": shown["warnings"],
+        "la_version_activa_acierta": shown["today"]["ok"],
+        "tipo_de_hoy": shown["today"]["got"],
         "visto": shown["seen"],
     }
 
@@ -1009,11 +1061,10 @@ def parser() -> argparse.ArgumentParser:
     )
     s.add_argument("expediente")
     s.add_argument("--titulo", required=True, help="qué tiene de raro")
-    s.add_argument(
-        "--decision",
-        required=True,
-        choices=["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"],
-    )
+    what = s.add_mutually_exclusive_group(required=True)
+    what.add_argument("--decision", choices=["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"])
+    what.add_argument("--tipo", choices=RIGHT_TYPES, help="qué es de verdad uno de sus documentos")
+    s.add_argument("--documento", type=int, default=0, help="con --tipo: 0, la solicitud; n, el n-ésimo")
     s.add_argument(
         "--campo",
         nargs="+",

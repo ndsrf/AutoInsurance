@@ -79,6 +79,20 @@ export const DOCUMENT: Record<string, string> = {
   OTHER: "Sin reconocer",
 };
 
+/** Lo que puede contestar la Clasificación. Los trámites llevan su nombre. */
+export const RIGHT_TYPE: Record<string, string> = {
+  PROPERTY: "Solicitud de Property",
+  LIFE: "Solicitud de Life",
+  ENDORSEMENT: "Suplemento",
+  CLAIM: "Parte de siniestro",
+  PREMIUM: "Justificante de prima",
+  MEDICAL: DOCUMENT.MEDICAL,
+  REPORT: DOCUMENT.REPORT,
+  INVOICE: DOCUMENT.INVOICE,
+  NO_DATA: DOCUMENT.NO_DATA,
+  OTHER: DOCUMENT.OTHER,
+};
+
 export const FORMAT: Record<string, [string, Tone]> = {
   STANDARD: ["Conocido, sin IA", "ok"],
   CHANGED: ["Ha cambiado", "warn"],

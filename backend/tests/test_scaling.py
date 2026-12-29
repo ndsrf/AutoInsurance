@@ -52,6 +52,16 @@ class FakeSession:
         self.database.owner = None
 
 
+class Unseen(FakeSession):
+    """Ninguna clave se ha usado antes."""
+
+    def __init__(self) -> None:
+        super().__init__(Database())
+
+    async def get(self, *_: object) -> None:
+        return None
+
+
 @pytest.fixture
 def written(monkeypatch) -> list[str]:
     """Nombres escritos en el bucket WORM, con un historial de mentira en Temporal."""
@@ -111,6 +121,7 @@ async def test_many_submissions_leave_connections_free(monkeypatch):
     async def broker(_: str) -> None:
         return None
 
+    monkeypatch.setattr(ingest, "Session", Unseen)
     monkeypatch.setattr(ingest, "idempotent", idempotent)
     monkeypatch.setattr(ingest, "_broker", broker)
 

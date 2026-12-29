@@ -11,8 +11,9 @@
 | Enviar correos de verdad | La Petición al bróker se guarda en el registro de avisos y se ve en el simulador. |
 | Juntar el PDF y el texto del correo que lo trae | En una solicitud nueva con PDF se lee el PDF y el texto no se tiene en cuenta. En una respuesta del bróker cuentan los dos. |
 | Separar dos solicitudes que vienen en el mismo PDF | Se separan documentos, no páginas. |
+| Corregir el tipo de un documento en un Expediente abierto | Quien lo atiende lo ve y decide. Suscripción sénior puede guardar el tipo correcto, que sirve para examinar las versiones siguientes ([ADR 012](adr/012-clasificacion-con-ia.md)). |
 | Leer Word, Excel o un ZIP | Se admiten PDF, PNG y JPEG. Otro fichero rechaza el Envío entero, y el aviso lo nombra. |
-| Entender cualquier informe o cuestionario | El tipo se reconoce por palabras del documento. Lo que no se reconoce lo mira una persona. |
+| Entender cualquier informe o cuestionario | La Clasificación solo distingue los tipos de una lista cerrada. Lo que no reconoce, o reconoce con dudas, lo mira una persona. |
 | Llevar el texto del correo a los Expedientes que salen de un reparto | Podría hablar de otro cliente. Se lee en «Correos sin asignar» antes de confirmar. |
 | Leer las imágenes incrustadas en el texto de un correo | Solo se lee el texto. Las tablas de un correo HTML llegarían como texto seguido. |
 | Entender cualquier respuesta | Sin claves, el lector simulado entiende renglones como «Fumador: No» y los PDF de la demo. Lo demás lo completa una persona. |
@@ -31,7 +32,7 @@
 | Guardar los envíos cuyo tipo no se reconoce | Se rechazan con 422 y un aviso. Por la API de documentos se puede indicar el tipo. |
 | Llevar una Lectura real al Golden Dataset de lectura | Los casos se añaden a mano, con datos ficticios ([cómo](../backend/aip/evals/reading_dataset/README.md)). |
 | Aprender formatos solo | Un formato nuevo se añade a mano a `backend/aip/documents/formats.py`. Las revisiones no cambian la Lectura. |
-| Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). Los Golden Datasets prueban el recorrido, no la calidad de un modelo. Con una clave, el de lectura sí compara modelos, pero son 19 casos ficticios. |
+| Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). Los Golden Datasets prueban el recorrido, no la calidad de un modelo. Con una clave, el de lectura y el de Clasificación sí comparan modelos, pero son 19 y 39 casos ficticios. |
 | Aplicar la lista de herramientas a lo que el workflow consulta siempre | `tool_allowlist` limita lo que elige la Investigación, que es el único agente que elige. En los demás describe las consultas fijas de su workflow, y nadie la comprueba ([ADR 011](adr/011-investigacion-con-lista-cerrada.md)). |
 | Investigar en otros ramos | Solo Property, y solo si la tarifa no reconoce la actividad. |
 | Registro mercantil, catálogo CNAE e inspecciones reales | Unas pocas fichas ficticias en `backend/aip/reference.py`. Los códigos llevan peligros y clases inventados. |
@@ -42,4 +43,4 @@
 | Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
-| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Investigación tiene su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |
+| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Investigación y Clasificación tienen su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

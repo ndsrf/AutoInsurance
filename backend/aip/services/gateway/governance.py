@@ -16,6 +16,7 @@ from ...alerting import CHAIN_CHECK
 from ...contracts import AgentConfig, Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
 from ...evals import reading
+from ...evals.classification import run_classification
 from ...evals.research import run_research
 from ...evals.runner import cases_for, run_evals
 from ...llm.client import ProviderError
@@ -80,7 +81,9 @@ async def set_switch(
 
 
 def step_of(agent_id: str) -> str | None:
-    """Qué hace con la IA: localizar los datos de un documento, interpretarlos, investigar o nada."""
+    """Qué hace con la IA: clasificar un documento, localizar sus datos, interpretarlos, investigar o nada."""
+    if agent_id == registry.CLASSIFICATION:
+        return "classification"
     if agent_id == registry.INGESTION:
         return "ingestion"
     if agent_id == registry.RESEARCH:
@@ -230,6 +233,10 @@ async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]]) -> dict[str
     """Primero, si decide bien; después, si lee al menos tan bien como la versión activa."""
     if draft.agent_id == registry.RESEARCH:
         return await run_research(draft)
+    if draft.agent_id == registry.CLASSIFICATION:
+        current = await load_agent_config(draft.agent_id)
+        report = await run_classification(draft, current, saved)
+        return report | {"evaluated_with": {current.agent_id: current.version}}
     active = await _active_readers(draft.agent_id)
     candidate = _with_draft(active, draft) or {draft.agent_id: draft}
     report = await run_evals(
@@ -267,7 +274,11 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
 
 async def _stale_blocker(agent_id: str, report: dict[str, Any]) -> str | None:
     """La evaluación solo vale para las versiones con las que se hizo: el otro paso pudo cambiar."""
-    now, then = _versions(await _active_readers(agent_id)), report.get("evaluated_with") or {}
+    if agent_id == registry.CLASSIFICATION:
+        now = {agent_id: (await load_agent_config(agent_id)).version}
+    else:
+        now = _versions(await _active_readers(agent_id))
+    then = report.get("evaluated_with") or {}
     if changed := sorted(a for a, v in now.items() if then.get(a) != v):
         return f"Ha cambiado la versión activa de {', '.join(changed)} después de evaluar: evalúala de nuevo"
     return None
@@ -422,6 +433,8 @@ async def shred(ref: str, request: Request, s: Db, ident: Identity = Depends(adm
     for c in cases:
         c.title = "[Cliente borrado]"
         c.data = {"shredded": True}
+        if c.document:
+            c.document = {k: v for k, v in c.document.items() if k != "sorting"}
     customer.display_name = "[Cliente borrado]"
     customer.shredded_at, customer.shredded_by = datetime.now(UTC), ident.sub
     await _audit(s, ident, "CRYPTO_SHREDDING", {"customer": ref, "keys": result["destroyed"]})

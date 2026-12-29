@@ -1,6 +1,5 @@
 """Correos sin asignar: una persona dice a qué Expediente pertenece cada uno, abre otro o lo descarta."""
 
-import base64
 import json
 import logging
 from datetime import UTC, datetime
@@ -93,7 +92,7 @@ async def _content(mail: Mail) -> tuple[str, list[Attachment]]:
         record = json.loads(await load_sealed(mail.content_uri, mail.content_sha256))
     except KeyDestroyed as e:
         raise HTTPException(410, "Correo ilegible: la clave del cliente se destruyó") from e
-    return record["text"], [Attachment(**f | {"data": base64.b64decode(f["data"])}) for f in record["files"]]
+    return record["text"], [Attachment.restore(f) for f in record["files"]]
 
 
 def _placed(mail: Mail) -> dict[int, str]:
@@ -122,6 +121,7 @@ async def get_mail(mail_id: str, s: Db, ident: Identity = Depends(caseworker)) -
             "type": f.type,
             "kind": f.kind,
             "part": f.part,
+            "sorting": f.sorting.model_dump(mode="json") if f.sorting else None,
             "case_id": placed.get(n),
         }
         for n, f in enumerate(files)

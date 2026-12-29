@@ -446,6 +446,17 @@ await step("La Ingesta se evalúa por separado, formato a formato", async () => 
   await shot("20-ingesta-por-formato");
 });
 
+await step("La Clasificación reconoce un cuestionario en inglés y se evalúa tipo a tipo", async () => {
+  const panel = main.locator("section", { hasText: "classification-agent" }).last();
+  await panel.getByRole("button", { name: "Nuevo borrador" }).click();
+  await panel.getByLabel("Notas del cambio").fill("Prueba del recorrido");
+  await panel.getByRole("button", { name: "Crear borrador" }).click();
+  const draft = panel.locator("tr", { hasText: "Borrador" }).first();
+  await draft.getByRole("button", { name: "Evaluar" }).click();
+  await draft.getByText(/Documento médico: \d+ de \d+/).waitFor();
+  await shot("26-clasificacion-por-tipo");
+});
+
 await step("Producto: una tarifa nueva se evalúa y se promociona", async () => {
   await as("carlos.qa");
   await module("Producto");

@@ -21,10 +21,14 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Carga | `effort` en `backend/aip/rules/authority.py` | Suma de lo que pesan los Expedientes pendientes de una persona, según su dificultad y su plazo. |
 | Responsable de las reglas | `responsible` en `core.agent_versions` y `core.product_versions` | Persona que responde de una versión de reglas o de tarifa: quien la promocionó. Aparece en lo que esa versión decide sin intervención. |
 | Petición al bróker | `backend/aip/rules/requests.py` | Mensaje con todos los datos que faltan en un Expediente y su referencia. Sale sola si no hay otra duda; si la hay, la envía una persona. |
-| Respuesta del bróker | `broker_reply` en `backend/aip/workflows/base.py` | Texto o PDF que llega con la referencia de un Expediente y se une a él. Propone datos; los confirma una persona. |
+| Respuesta del bróker | `broker_reply` en `backend/aip/workflows/base.py` | Texto o PDF que se une a un Expediente por su referencia, por las pistas que trae o a mano. Propone datos; los confirma una persona. |
+| Correo sin asignar | `core.mails`, `backend/aip/services/gateway/mails.py` | Correo de un bróker que no se ha podido unir con seguridad a un Expediente. Una persona lo une, abre uno nuevo o lo descarta. |
+| Referencia del bróker | `broker_reference` en `core.cases` | La que usa el bróker para su operación. Es una pista entre sus Expedientes; no sustituye a la nuestra. |
 | Esperando al bróker | Estado `WAITING_BROKER` | Expediente con una Petición al bróker sin contestar. Está fuera de la Cola humana hasta que llega la respuesta o vence el plazo. |
 | 4 ojos | `backend/aip/rules/finance.py` | Dos firmas de aprobación de personas distintas. |
 | Kill Switch | `core.kill_switches` | Interruptor por agente que detiene sus acciones automáticas. |
+| Referencia externa | `id` en `pas.policies` | Número `POL-…` de la póliza, el que ven el cliente y el bróker. |
+| Referencia interna | `internal_ref` en `pas.policies` | Número `PAS-…` que el PAS da a la póliza al emitirla. Solo para la aseguradora. |
 | Póliza sin firmar | `pas.policies`, sin `signed_at` | Póliza emitida que todavía no ha pasado la firma externa. No admite siniestros ni Suplementos. |
 | Franquicia | `deductible` en el PAS | Parte del importe de un siniestro que no se paga. La fija la Versión de producto: 150 EUR en la `v1` de Property. |
 | Semáforo de fraude | `backend/aip/services/fraud.py` | Nivel GREEN, AMBER o RED que devuelve el motor de fraude simulado. |

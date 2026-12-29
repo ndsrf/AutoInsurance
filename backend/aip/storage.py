@@ -45,10 +45,14 @@ async def store_document(case_id: str, filename: str, data: bytes, pages: int) -
 
 async def store_trace(key_id: str, record: dict) -> tuple[str, str]:
     """Lo enviado al modelo y lo que contestó, cifrado con la clave del expediente."""
+    return await store_record(key_id, "llm", record)
+
+
+async def store_record(key_id: str, folder: str, record: dict) -> tuple[str, str]:
     data = json.dumps(record, ensure_ascii=False, sort_keys=True).encode()
     digest = hashlib.sha256(data).hexdigest()
     blob = seal(await _keys.get(key_id, create=True), key_id, data)
-    name = f"{key_id}/llm/{digest}.json.enc"
+    name = f"{key_id}/{folder}/{digest}.json.enc"
     await asyncio.to_thread(client().put_object, config.BUCKET_DOCUMENTS, name, io.BytesIO(blob), len(blob))
     return f"s3://{config.BUCKET_DOCUMENTS}/{name}", digest
 
@@ -73,6 +77,11 @@ async def load_sealed(uri: str, sha256: str) -> bytes:
     if hashlib.sha256(data).hexdigest() != sha256:
         raise IntegrityError(uri)
     return data
+
+
+async def delete_sealed(uri: str) -> None:
+    bucket, name = uri.removeprefix("s3://").split("/", 1)
+    await asyncio.to_thread(client().remove_object, bucket, name)
 
 
 async def archive(name: str, data: bytes) -> None:

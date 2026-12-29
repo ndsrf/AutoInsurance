@@ -5,8 +5,8 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 ## `broker-intake` · Entrada del bróker
 
 **Especificación:** [openspec/specs/broker-intake/spec.md](../openspec/specs/broker-intake/spec.md)  
-**Pantalla:** Simulador Demo, visible en todas  
-**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `scripts/cli.py`, `scripts/load.py`
+**Pantalla:** `/mails`, y Simulador Demo, visible en todas  
+**Código:** `backend/aip/services/gateway/ingest.py`, `backend/aip/watcher.py`, `backend/aip/services/gateway/simulator.py`, `backend/aip/documents/reader.py`, `frontend/components/simulator.tsx`, `frontend/components/broker-mail.tsx`, `backend/aip/rules/matching.py`, `backend/aip/services/gateway/placement.py`, `backend/aip/services/gateway/mails.py`, `backend/tests/test_mails.py`, `frontend/app/mails/page.tsx`, `scripts/cli.py`, `scripts/load.py`
 
 ## `document-reading` · Lectura de documentos
 
@@ -102,7 +102,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/policy-history/spec.md](../openspec/specs/policy-history/spec.md)  
 **Pantalla:** `/policies`, y al abrir un Expediente en las demás  
-**Código:** `backend/aip/history.py`, `backend/aip/services/gateway/history.py`, `frontend/app/policies/page.tsx`, `frontend/components/history.tsx`, `scripts/cli.py`
+**Código:** `backend/aip/history.py`, `backend/aip/services/gateway/history.py`, `backend/aip/services/pas.py`, `frontend/app/policies/page.tsx`, `frontend/components/history.tsx`, `scripts/cli.py`
 
 ## `qa-sampling` · QA Sampling
 

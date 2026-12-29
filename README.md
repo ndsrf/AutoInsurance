@@ -90,6 +90,10 @@ El panel **Simulador Demo**, a la derecha, hace de bróker, de firmante y de ban
     y pásaselo a otra persona. Los límites están en la pantalla **Equipo**.
     Después, con Laura Medina, lanza «Siniestro a tramitador» y ábrelo: supera sus 5.000 €, así que lo aprueba Hugo Rivas.
 
+16. **Un correo sin referencia.** Con Ana García, lanza «Life con un dato sin contestar» y copia su NIF. En «Correo de un bróker»,
+    elige ese mismo bróker, sin PDF, y escribe `Sobre el cliente con DNI …, ya os llamo`: no trae el dato, así que queda en
+    **Correos sin asignar**. Escribe otro con `Fumador: No` y se une solo.
+
 Desde cualquier expediente, «Ver el historial en Temporal» abre el proceso paso a paso.
 
 ## Así se ve
@@ -226,6 +230,8 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros corregir SOL-2026-8800 cubierta=Hormigón
 ./seguros decidir SOL-2026-8800 aprobar --prima 14000 --motivo "Recargo por actividad"
 ./seguros decidir SOL-2026-8800 pedir-informacion --datos cubierta
+./seguros correos                              # los que esperan a que alguien diga de qué expediente son
+./seguros asignar-correo MAIL-101 --a SOL-2026-8800   # o --nuevo LIFE, o --descartar "Motivo"
 ./seguros responder SOL-2026-8800 --texto "Material de cubierta: Hormigón"   # o --completa, o --pdf
 ./seguros pendiente
 ./seguros firmar POL-2026-8800
@@ -296,6 +302,22 @@ Con el lector simulado esto prueba el recorrido, no un modelo: para comparar mod
 El bróker no tiene usuario. Contesta por correo con la referencia, con una frase, un PDF con los datos o la solicitud entera, y todo
 se une al mismo expediente. También sirve por SFTP, con la referencia en el nombre del fichero, y por la API de documentos. Si
 llama por teléfono, una persona escribe el dato en «Datos que faltan».
+
+Si se olvida de la referencia, se busca entre los expedientes abiertos de ese bróker por el DNI o NIF y por su propia referencia:
+
+| El correo | Qué pasa |
+| --- | --- |
+| Coincide con uno solo, que esperaba justo ese dato | Se une, y el expediente anota por qué |
+| Coincide con varios, o con uno que no esperaba ese dato | Va a **Correos sin asignar**, con los posibles, y elige una persona |
+| No coincide con ninguno, pero es una solicitud | Abre un expediente nuevo |
+| No coincide y no se reconoce | Va a **Correos sin asignar** |
+
+![Un correo que solo trae el DNI, con el expediente al que puede pertenecer](docs/capturas/correos-sin-asignar.webp)
+
+La referencia del expediente (`SOL`, `SUP`, `CLM` o `PRI`) la crea la aplicación. Si el bróker manda la suya, se guarda también. Al
+emitir la póliza, el PAS le da dos: la externa (`POL-…`), que ven el cliente y el bróker, y una interna (`PAS-…`).
+
+![Una póliza con su referencia externa y la interna del PAS](docs/capturas/referencias-de-la-poliza.webp)
 
 - Lo que dice una respuesta lo confirma siempre una persona. Si contradice un dato fiable, tiene que elegir cuál vale.
 - El plazo es de 5 días. Se cambia en **Gobierno IA**, en los umbrales de cada agente. Si vence, el expediente vuelve a la cola.

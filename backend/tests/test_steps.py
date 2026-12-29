@@ -6,7 +6,7 @@ from unittest import mock
 import pytest
 from fastapi import HTTPException
 from temporalio.exceptions import ApplicationError
-from test_model_support import Database
+from test_model_support import Database, with_classifier
 
 from aip import config, registry
 from aip.activities import budget, core
@@ -316,6 +316,7 @@ def mailbox(monkeypatch):
 
     monkeypatch.setattr(ingest, "Session", found.session)
     monkeypatch.setattr(placement, "Session", found.session)
+    with_classifier(found, monkeypatch)
     monkeypatch.setattr(ingest, "_start", start)
     monkeypatch.setattr(ingest, "idempotent", once)
     return started

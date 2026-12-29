@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { CaseHeader, Confidence, display, DocumentViewer, readBy, useFocus, type Focus } from "@/components/case";
+import { CaseHeader, Confidence, display, DocumentViewer, readBy, SortedBy, useFocus, type Focus } from "@/components/case";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Table, Tabs } from "@/components/ui";
 import { FORMAT, KIND, num, pct, show, when } from "@/lib/format";
 import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
-import type { CaseDetail, Evidence, Kind, Reading, StepUse } from "@/lib/types";
+import type { CaseDetail, Evidence, Kind, Reading, Sorting, StepUse } from "@/lib/types";
 
 interface Row {
   id: string;
@@ -34,6 +34,7 @@ interface Group {
 
 interface Preview {
   kind: Kind;
+  sorting: Sorting | null;
   needs_person: string | null;
   extraction: { fields: Record<string, Evidence>; reading: Reading; summary: string; model: string; steps?: StepUse[] };
 }
@@ -359,6 +360,11 @@ function TryPdf() {
             {found.needs_person ?? "Se lee sin IA y sin que nadie lo confirme."} {found.extraction.summary}
             {readBy(found.extraction)}
           </p>
+          {found.sorting && (
+            <div className="px-4 pb-2">
+              <SortedBy s={found.sorting} />
+            </div>
+          )}
           <Table head={["Dato", "Valor", "Página", "Confianza"]}>
             {Object.entries(found.extraction.fields).map(([name, e]) => (
               <tr key={name}>

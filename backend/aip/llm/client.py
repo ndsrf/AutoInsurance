@@ -86,8 +86,12 @@ def _wanted(kind: str) -> str:
 
 def build_prompt(cfg: AgentConfig, kind: str, pages: list[str]) -> tuple[str, str]:
     system = f"{cfg.prompt_template}\n\nCampos a extraer:\n{_wanted(kind)}"
+    return system, build_document(pages)
+
+
+def build_document(pages: list[str]) -> str:
     body = "\n\n".join(f'<pagina numero="{i}">\n{p}\n</pagina>' for i, p in enumerate(pages, 1))
-    return system, f"<documento_externo>\n{body}\n</documento_externo>"
+    return f"<documento_externo>\n{body}\n</documento_externo>"
 
 
 def interpretation_prompt(cfg: AgentConfig, kind: str, found: list[mock.Passage]) -> tuple[str, str]:
@@ -188,7 +192,7 @@ def _parse(text: str, schema: dict[str, Any]) -> dict[str, Any]:
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise ProviderError("JSON no válido") from e
-    kinds = {"string": str, "array": list}
+    kinds = {"string": str, "array": list, "number": (int, float), "integer": int}
     if not isinstance(data, dict) or not all(
         isinstance(data.get(name), kinds[schema["properties"][name]["type"]]) for name in schema["required"]
     ):

@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import or_, select
 
 from ... import config
-from ...contracts import Channel, DocType, Kind
+from ...contracts import Channel, DocType, Kind, Sorting
 from ...db import AuditEvent, Case, Mail, Session
 from ...llm.schemas import SPECS
 from ...llm.traces import mentioned
@@ -26,6 +26,22 @@ class Attachment(NamedTuple):
     type: DocType | None = None
     kind: Kind | None = None  # el trámite al que parece pertenecer
     part: int | None = None  # número de solicitud propuesta, si el envío trae varias
+    sorting: Sorting | None = None
+
+    def record(self) -> dict[str, Any]:
+        sorting = self.sorting.model_dump(mode="json") if self.sorting else None
+        return self._asdict() | {"data": base64.b64encode(self.data).decode(), "sorting": sorting}
+
+    @classmethod
+    def restore(cls, record: dict[str, Any]) -> "Attachment":
+        sorting = record.get("sorting")
+        return cls(
+            **record
+            | {
+                "data": base64.b64decode(record["data"]),
+                "sorting": Sorting(**sorting) if sorting else None,
+            }
+        )
 
 
 NIF = re.compile(
@@ -119,7 +135,7 @@ async def keep(
         key = mail_key(mail.id)
         record = {
             "text": text,
-            "files": [f._asdict() | {"data": base64.b64encode(f.data).decode()} for f in files],
+            "files": [f.record() for f in files],
         }
         mail.content_uri, mail.content_sha256 = await store_record(key, "mail", record)
         if customers := nifs("\n".join(pages)):

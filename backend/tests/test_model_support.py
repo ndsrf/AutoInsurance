@@ -22,7 +22,10 @@ from sqlalchemy.pool import StaticPool
 from temporalio import workflow
 from temporalio.exceptions import ActivityError, ApplicationError
 
-from aip.db import SCHEMAS, Base
+from aip import registry
+from aip.activities import budget, core
+from aip.db import SCHEMAS, AgentVersion, Base, KillSwitch
+from aip.services.gateway import sorting
 
 
 @compiles(JSONB, "sqlite")
@@ -111,6 +114,28 @@ def http_to(apps: dict[str, Any]) -> Iterator[None]:
 
     with mock.patch.object(httpx, "AsyncClient", lambda **kw: original(transport=Router(), **kw)):
         yield
+
+
+def with_classifier(db: Database, monkeypatch: Any) -> None:
+    """La Clasificación en marcha, con sus llamadas anotadas en `db` y sus trazas en ninguna parte."""
+    base = next(a for a in registry.AGENTS if a["agent_id"] == registry.CLASSIFICATION)
+    given = {k: base[k] for k in ("prompt_version", "prompt_template", "tool_allowlist", "thresholds")}
+    provider, model = registry.MODEL
+    db.seed(
+        KillSwitch(agent_id=registry.CLASSIFICATION, label="Clasificación", engaged=False),
+        AgentVersion(
+            agent_id=registry.CLASSIFICATION, version="v1", number=1, status="active", created_by="seed",
+            provider=provider, model=model, **given,
+        ),
+    )  # fmt: skip
+
+    async def store_trace(key_id: str, record: dict[str, Any]) -> tuple[str, str]:
+        return f"{key_id}/traza", "0"
+
+    monkeypatch.setattr(core, "Session", db.session)
+    monkeypatch.setattr(budget, "Session", db.session)
+    monkeypatch.setattr(sorting, "Session", db.session)
+    monkeypatch.setattr(sorting, "store_trace", store_trace)
 
 
 Activity = Callable[[str, list[Any]], Awaitable[Any]]

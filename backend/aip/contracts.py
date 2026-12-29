@@ -74,7 +74,7 @@ class Authority(Person):
 
 
 class DocType(StrEnum):
-    """Qué es un documento de un envío. Lo dice el código a partir de su texto."""
+    """Qué es un documento de un envío."""
 
     APPLICATION = "APPLICATION"  # solicitud, parte, suplemento o justificante
     MEDICAL = "MEDICAL"
@@ -82,6 +82,45 @@ class DocType(StrEnum):
     INVOICE = "INVOICE"
     NO_DATA = "NO_DATA"  # condiciones generales, logotipos: se guarda y no se lee
     OTHER = "OTHER"
+
+
+class StepUse(BaseModel):
+    """Versión de IA que hizo una clasificación o un paso de la lectura."""
+
+    agent_id: str
+    version: str
+    provider: str
+    model: str
+    prompt_version: str
+
+
+class TypeProposal(BaseModel):
+    """Lo que dice la Clasificación. Sin `type`, no lo sabe."""
+
+    type: DocType | None = None
+    kind: Kind | None = None  # el trámite, si es una solicitud
+    confidence: float = 0.0
+    cited: bool = False  # la cita está en la página que dice
+    why: str = ""
+    step: StepUse
+
+
+class SortedBy(StrEnum):
+    CODE = "CODE"  # un Formato conocido, o nada que leer
+    AI = "AI"
+    RESERVE = "RESERVE"  # las palabras del documento, porque la IA no ha respondido
+
+
+class Sorting(BaseModel):
+    """Quién dijo qué es un documento. No lleva la cita: podría nombrar a alguien."""
+
+    by: SortedBy
+    why: str = ""
+    doubt: str | None = None  # por qué no se ha dado por bueno
+    proposed: DocType | None = None  # lo que parecía, aunque se dude
+    proposed_kind: Kind | None = None
+    confidence: float | None = None
+    step: StepUse | None = None
 
 
 class DocumentRef(BaseModel):
@@ -92,6 +131,7 @@ class DocumentRef(BaseModel):
     filename: str
     pages: int = 0
     type: DocType | None = None
+    sorting: Sorting | None = None
 
 
 class Enclosure(BaseModel):
@@ -152,16 +192,6 @@ class Reading(BaseModel):
     only_gaps: bool = False  # las diferencias son solo datos que no están
     ocr_pages: list[int] = []
     unread_pages: list[int] = []
-
-
-class StepUse(BaseModel):
-    """Versión de IA que hizo un paso de la lectura."""
-
-    agent_id: str
-    version: str
-    provider: str
-    model: str
-    prompt_version: str
 
 
 class Extraction(BaseModel):

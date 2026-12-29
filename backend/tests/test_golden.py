@@ -6,9 +6,11 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from conftest import ANA, CARLOS
+from test_model_support import Database
 
-from aip import staffing
+from aip import registry, staffing
 from aip.contracts import Authority, Identity
+from aip.db import GoldenCase
 from aip.documents.anonymize import anonymize, printed
 from aip.documents.reader import read_pages
 from aip.documents.variants import render
@@ -260,7 +262,7 @@ async def api(monkeypatch):
 
     s = FakeDb()
 
-    async def document(case):
+    async def document(case, source=0):
         return render("standard", "PROPERTY", s.data)
 
     async def internal(method, url, params):
@@ -311,6 +313,57 @@ async def test_only_what_the_person_reviewed_is_saved(api):
     assert event.event == "GOLDEN_CASE_SAVED" and event.details == {}
 
 
+def right_type(**over) -> dict:
+    return {"title": "Solicitud con otro formato", "label": "PROPERTY"} | over
+
+
+async def test_a_right_type_is_saved_only_after_a_person_reads_the_text(api):
+    path = "/qa/cases/SOL-1/golden-type"
+    shown = (await api.post(f"{path}/preview", json=right_type())).json()
+    assert shown["today"]["ok"] and api.db.added == []
+    assert (
+        await api.post(path, json=right_type(label="REPORT") | {"seen": shown["seen"]})
+    ).status_code == 409
+    r = await api.post(path, json=right_type() | {"seen": shown["seen"]})
+    assert r.status_code == 201, r.text
+    row, event = api.db.added
+    assert (row.agent, row.kind, row.expected) == (
+        registry.CLASSIFICATION,
+        "PROPERTY",
+        {"label": "PROPERTY"},
+    )
+    for secret in (api.db.data["tomador"], api.db.data["nif"], "SOL-1", "Lumière", "Málaga"):
+        assert secret not in str(row.pages)
+    assert event.event == "GOLDEN_CASE_SAVED" and event.details == {}
+
+
+async def test_a_wrong_answer_of_the_ai_is_shown_before_saving(api):
+    shown = (await api.post("/qa/cases/SOL-1/golden-type/preview", json=right_type(label="REPORT"))).json()
+    assert not shown["today"]["ok"] and shown["today"]["got"] == "PROPERTY"
+
+
+async def test_an_invented_type_is_not_saved(api):
+    r = await api.post("/qa/cases/SOL-1/golden-type/preview", json=right_type(label="UNKNOWN"))
+    assert r.status_code == 422 and "Tipo desconocido" in r.json()["detail"]
+
+
+async def test_right_types_are_only_for_the_classification():
+    db = Database()
+    common = {"title": "x", "pages": ["x"], "saved_by": "x"}
+    db.seed(
+        GoldenCase(agent=AGENTS["LIFE"], kind="LIFE", expected={"route": "x"}, fingerprint="1", **common),
+        GoldenCase(
+            agent=registry.CLASSIFICATION, kind="LIFE", expected={"label": "LIFE"}, fingerprint="2", **common
+        ),
+    )
+    async with db.session() as s:
+        ids = {
+            agent: [c["id"] for c in await golden.saved_cases(s, agent)]
+            for agent in (registry.INGESTION, AGENTS["LIFE"], registry.CLASSIFICATION)
+        }
+    assert ids == {registry.INGESTION: ["S1"], AGENTS["LIFE"]: ["S1"], registry.CLASSIFICATION: ["S2"]}
+
+
 async def test_a_wrong_expected_value_is_not_accepted(api):
     body = proposal(api.db)
     body["fields"]["cubierta"] = "Madera"
@@ -324,6 +377,8 @@ async def test_only_senior_underwriting_saves_and_withdraws(api):
         for path, body in (
             ("/qa/cases/SOL-1/golden/preview", proposal(api.db)),
             ("/qa/cases/SOL-1/golden", proposal(api.db) | {"seen": ""}),
+            ("/qa/cases/SOL-1/golden-type/preview", right_type()),
+            ("/qa/cases/SOL-1/golden-type", right_type() | {"seen": ""}),
             ("/qa/golden-cases/S7/withdraw", {"reason": "Molesta"}),
         ):
             assert (await api.post(path, json=body)).status_code == 403, (who.sub, path)

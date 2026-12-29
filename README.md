@@ -223,6 +223,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros cola
 ./seguros ver SOL-2026-8800
 ./seguros historial POL-2026-1001   # qué fue automático, qué hizo una persona y qué un tercero
+./seguros guardar-caso SOL-2026-8800 --titulo "Cuestionario en inglés" --tipo MEDICAL --documento 1   # qué era de verdad
 ./seguros versiones      # qué versiones de workflow quedan con Expedientes abiertos
 
 # Ver qué se entiende de un PDF y revisar las lecturas
@@ -278,6 +279,25 @@ Los formatos conocidos son los de los PDF de ejemplo. Sin claves, la IA es un le
 la demo; no se ha medido el acierto de un modelo real. El OCR lee texto impreso, hasta 12 páginas por documento.
 
 ![Un correo escrito en el simulador, abierto como expediente con la cita resaltada](docs/capturas/correo-sin-pdf.webp)
+
+### Qué es cada documento
+
+Antes de leer nada hay que saber qué ha llegado. Un formato conocido lo reconoce el código. Todo lo demás lo clasifica una IA aparte, que elige de una
+lista cerrada (cada tipo de solicitud, documento médico, informe, factura, sin datos u otro) y da su confianza, una cita y el motivo.
+
+| Qué pasa | Qué se hace |
+| --- | --- |
+| La IA está segura y su cita está en el documento | Se acepta el tipo |
+| Duda, no lo sabe o contradice un título de documento médico | Queda «Sin reconocer» y lo mira una persona |
+| No responde, o está en pausa | Se usan las palabras del documento, como reserva, y lo mira una persona |
+
+Al abrir un documento se ve quién lo clasificó, con qué versión y por qué. Si se equivocó, un sénior pulsa **Corregir el tipo de un documento** y lo
+guarda sin datos personales: las versiones siguientes tendrán que acertarlo.
+
+![Un borrador de la Clasificación evaluado tipo a tipo frente a la versión activa](docs/capturas/clasificacion-por-tipo.webp)
+
+Se examina con 39 documentos ficticios. Una versión que acierte menos que la activa en un solo tipo, o que falle un documento médico, no se puede promocionar.
+Con la IA simulada eso prueba el recorrido, no un modelo. Ver [ADR 013](docs/adr/013-clasificacion-con-ia.md).
 
 ### Varios documentos en un envío
 
@@ -513,7 +533,7 @@ Se versionan los valores, no la fórmula. Ver [ADR 006](docs/adr/006-registro-de
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 15 casos del Golden Dataset, los 19 de lectura y los 11 de Investigación. Una aprobación indebida o un dato inventado lo bloquean |
+| `make eval` | Los 15 casos del Golden Dataset, los 19 de lectura, los 11 de Investigación y los 39 de Clasificación. Una aprobación indebida o un dato inventado lo bloquean |
 | `make gates` | Rompe diez reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |

@@ -2,6 +2,9 @@
   "claims-agent": {
     "1": "51c746addcfaedd18a9bde859e6f2132c39ce138d1fae1069a0ee7180dbbe04c"
   },
+  "classification-agent": {
+    "1": "99492275a7e02faa3e60e03d384e3d30382eee43c7796661680567305f763c02"
+  },
   "endorsement-agent": {
     "1": "248aa2d09c120306a2d8c6ec47fa9bd560f6ef5815d1dc57412a85de4e43ea6b"
   },

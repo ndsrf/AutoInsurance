@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CaseHeader, DocumentViewer, Fields, Reasons, useFocus } from "@/components/case";
+import { GoldenCases, SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, RoleGate, Stat, Table } from "@/components/ui";
 import { CHANNEL, KIND, ROUTE, eur, num, pct, when } from "@/lib/format";
@@ -222,6 +223,7 @@ function Inspection() {
           </Table>
         )}
       </Panel>
+      <GoldenCases kind={kind} name={name} />
     </div>
   );
 }
@@ -314,7 +316,7 @@ function Detail({
           </Panel>
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="min-w-0 space-y-4">
-              <DocumentViewer c={c} focus={focus} onPage={(page) => setFocus({ page, quote: null })} />
+              <DocumentViewer c={c} focus={focus} onFocus={setFocus} />
             </div>
             <div className="min-w-0 space-y-4">
               <Reasons c={c} />
@@ -346,6 +348,7 @@ function Detail({
                 />
               )}
               <Fields c={c} focus={focus} onFocus={setFocus} reload={reload} />
+              <SaveGoldenCase c={c} />
               {!c.seeded && <CaseHistory id={c.id} policy={c.policy_id} />}
             </div>
           </div>

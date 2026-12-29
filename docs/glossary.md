@@ -14,6 +14,9 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Revisión de lectura | `core.reading_reviews` | Lo que una persona dice de una Lectura: correcta, o qué campos están mal. No aprueba el Expediente. |
 | Cita verificada | `backend/aip/llm/client.py` | Texto que aparece literalmente en la página indicada y, para cifras, fechas y NIF, contiene el valor propuesto. |
 | Cola humana | `Queue` en `backend/aip/contracts.py` | Expedientes en `PENDING_REVIEW` que esperan la decisión de una persona (suscripción, siniestros o finanzas). |
+| Petición al bróker | `backend/aip/rules/requests.py` | Mensaje con todos los datos que faltan en un Expediente y su referencia. Sale sola si no hay otra duda; si la hay, la envía una persona. |
+| Respuesta del bróker | `broker_reply` en `backend/aip/workflows/base.py` | Texto o PDF que llega con la referencia de un Expediente y se une a él. Propone datos; los confirma una persona. |
+| Esperando al bróker | Estado `WAITING_BROKER` | Expediente con una Petición al bróker sin contestar. Está fuera de la Cola humana hasta que llega la respuesta o vence el plazo. |
 | 4 ojos | `backend/aip/rules/finance.py` | Dos firmas de aprobación de personas distintas. |
 | Kill Switch | `core.kill_switches` | Interruptor por agente que detiene sus acciones automáticas. |
 | Póliza sin firmar | `pas.policies`, sin `signed_at` | Póliza emitida que todavía no ha pasado la firma externa. No admite siniestros ni Suplementos. |
@@ -22,7 +25,8 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | SIU | Estado `SIU` | Unidad de investigación de fraude a la que se deriva un siniestro. |
 | Tope diario | `core.daily_payouts` | Suma máxima de pagos automáticos por día natural de Madrid (50.000 EUR). |
 | Clave de idempotencia | Cabecera `Idempotency-Key` | Identificador que hace que repetir una petición no repita su efecto. |
-| Golden Dataset | `backend/aip/evals/golden_dataset.json` | Once casos con resultado esperado que una versión de agente debe superar. |
+| Golden Dataset | `backend/aip/evals/golden_dataset.json` | Quince casos con resultado esperado que una versión de agente debe superar, más los Casos guardados. |
+| Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto. Se suma al Golden Dataset. |
 | QA Sampling | `backend/aip/services/gateway/quality.py` | Revisión a posteriori de una muestra de decisiones automáticas. |
 | Override rate | `GET /qa/kpis` | Proporción de revisiones QA en desacuerdo en los últimos 30 días. Alerta por encima del 12 %. |
 | Claim Check | `backend/aip/storage.py` | El documento se guarda cifrado en MinIO y por Temporal viaja solo su referencia y su SHA-256. |

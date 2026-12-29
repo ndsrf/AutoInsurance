@@ -46,6 +46,9 @@ def case_view(case: Case, full: bool = False) -> dict[str, Any]:
         data = out.pop("data") or {}
         out["reasons"] = (data.get("decision") or {}).get("reasons", [])
         out["review"] = data.get("review")
+        out["waiting_until"] = (
+            data["request"]["due_at"] if case.status == "WAITING_BROKER" and data.get("request") else None
+        )
         out["fraud"] = data.get("fraud")
         out["payout"] = data.get("payout")
         out["reconciliation"] = data.get("reconciliation")
@@ -54,11 +57,18 @@ def case_view(case: Case, full: bool = False) -> dict[str, Any]:
     return out
 
 
-async def workflow_update(case: Case, name: str, arg: Any, result_type: type | None = None) -> Any:
-    """Envía un Update. Un rechazo del validador vuelve como 409 con su mensaje."""
+async def workflow_update(
+    case: Case, name: str, arg: Any, result_type: type | None = None, id: str | None = None
+) -> Any:
+    """Envía un Update. Un rechazo del validador vuelve como 409 con su mensaje.
+
+    Con `id`, Temporal lo ejecuta una sola vez aunque se repita la llamada.
+    """
     client = await connect(case.namespace)
     try:
-        return await client.get_workflow_handle(case.id).execute_update(name, arg, result_type=result_type)
+        return await client.get_workflow_handle(case.id).execute_update(
+            name, arg, result_type=result_type, id=id
+        )
     except WorkflowUpdateFailedError as e:
         cause = e.cause
         raise HTTPException(409, cause.message if isinstance(cause, ApplicationError) else str(cause)) from e

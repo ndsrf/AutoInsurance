@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { CaseHeader, DecisionForm, DocumentViewer, Fields, Reasons, Row, useFocus } from "@/components/case";
+import { MissingData } from "@/components/broker-request";
 import { CaseHistory } from "@/components/history";
 import {
   Badge,
@@ -358,6 +359,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
     ref.current?.scrollIntoView({ block: "start" });
   }, [loaded]);
   const name = (u: string) => users.find((x) => x.username === u)?.name ?? u;
+  const hasDocument = !!(c?.document || c?.data.replies?.length);
   const { policy, coverage, fraud, payout, transfer, reconciliation: rec } = c?.data ?? {};
 
   return (
@@ -376,14 +378,15 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
           <Panel>
             <CaseHeader c={c} />
           </Panel>
-          <div className={`grid gap-4 ${c.document ? "lg:grid-cols-2" : ""}`}>
-            {c.document && (
+          <div className={`grid gap-4 ${hasDocument ? "lg:grid-cols-2" : ""}`}>
+            {hasDocument && (
               <div className="min-w-0">
-                <DocumentViewer c={c} focus={focus} onPage={(page) => setFocus({ page, quote: null })} />
+                <DocumentViewer c={c} focus={focus} onFocus={setFocus} />
               </div>
             )}
             <div className="min-w-0 space-y-4">
               <Reasons c={c} />
+              <MissingData key={c.id} c={c} onFocus={setFocus} reload={reload} />
               <DecisionForm c={c} reload={reload} />
               <Fields c={c} focus={focus} onFocus={setFocus} reload={reload} />
               {c.kind === "CLAIM" && (policy || coverage || fraud) && (

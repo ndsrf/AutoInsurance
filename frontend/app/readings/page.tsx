@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CaseHeader, Confidence, display, DocumentViewer, useFocus } from "@/components/case";
+import { CaseHeader, Confidence, display, DocumentViewer, useFocus, type Focus } from "@/components/case";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Table, Tabs } from "@/components/ui";
 import { FORMAT, KIND, num, pct, show, when } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
@@ -172,7 +172,7 @@ function Detail({ row, onReviewed }: { row: Row; onReviewed: () => void }) {
         </div>
       </Panel>
       <div className="grid gap-4 2xl:grid-cols-2">
-        <DocumentViewer c={c} focus={focus} onPage={(page) => setFocus({ page, quote: null })} />
+        <DocumentViewer c={c} focus={focus} onFocus={setFocus} />
         <ReviewFields
           c={c}
           row={row}
@@ -197,8 +197,8 @@ function ReviewFields({
 }: {
   c: CaseDetail;
   row: Row;
-  focus: { page: number; quote: string | null };
-  onFocus: (f: { page: number; quote: string | null }) => void;
+  focus: Focus;
+  onFocus: (f: Focus) => void;
   onDone: () => void;
 }) {
   const { users, call } = useSession();
@@ -230,7 +230,7 @@ function ReviewFields({
                   type="button"
                   disabled={!e?.page}
                   aria-pressed={!!e?.page && e.page === focus.page && e.quote === focus.quote}
-                  onClick={() => onFocus({ page: e?.page ?? 1, quote: e?.quote ?? null })}
+                  onClick={() => onFocus({ page: e?.page ?? 1, quote: e?.quote ?? null, source: e?.source })}
                   className="min-w-0 text-left enabled:hover:underline"
                 >
                   <span className="block text-xs text-muted">

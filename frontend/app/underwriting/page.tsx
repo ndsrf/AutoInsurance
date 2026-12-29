@@ -10,9 +10,11 @@ import {
   Row,
   useFocus,
 } from "@/components/case";
+import { MissingData } from "@/components/broker-request";
+import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
 import { Empty, ErrorNote, PageTitle, Panel, RoleGate, StatusBadge, Tabs } from "@/components/ui";
-import { KIND, eur, eur0, show, timeLeft } from "@/lib/format";
+import { KIND, eur, eur0, show, timeLeft, when } from "@/lib/format";
 import { useApi } from "@/lib/session";
 import type { CaseDetail, CaseRow } from "@/lib/types";
 
@@ -33,12 +35,13 @@ export default function Page() {
 }
 
 function Workbench() {
-  const [view, setView] = useState<"queue" | "all">("queue");
+  const [view, setView] = useState<"queue" | "waiting" | "all">("queue");
   const [kind, setKind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const queue = useApi<CaseRow[]>("/cases?queue=UNDERWRITING");
+  const waiting = useApi<CaseRow[]>(`/cases?kind=${UW}&status=WAITING_BROKER`);
   const all = useApi<CaseRow[]>(view === "all" ? `/cases?kind=${UW}` : null);
-  const source = view === "queue" ? queue : all;
+  const source = { queue, waiting, all }[view];
   const rows = source.data?.filter((c) => !kind || c.kind === kind);
   const selected = picked ?? rows?.[0]?.id ?? null;
 
@@ -55,6 +58,7 @@ function Workbench() {
             }}
             options={[
               { id: "queue", label: "Mi cola", count: queue.data?.length },
+              { id: "waiting", label: "Esperando", count: waiting.data?.length },
               { id: "all", label: "Todos" },
             ]}
           />
@@ -78,7 +82,9 @@ function Workbench() {
             <Empty>
               {view === "queue"
                 ? "No hay nada pendiente. Lanza «Property con confianza baja» desde el simulador."
-                : "Todavía no hay expedientes."}
+                : view === "waiting"
+                  ? "Ningún expediente espera al bróker. Lanza «Life con un dato sin contestar» desde el simulador."
+                  : "Todavía no hay expedientes."}
             </Empty>
           )}
           <ul className="max-h-[75vh] divide-y divide-line overflow-y-auto">
@@ -108,8 +114,12 @@ function Workbench() {
                       </span>
                     </span>
                   ) : (
-                    <span className="mt-1 block">
-                      <StatusBadge status={c.status} />
+                    <span className="mt-1 block text-xs">
+                      {view === "waiting" ? (
+                        `Hasta el ${when(c.waiting_until)}`
+                      ) : (
+                        <StatusBadge status={c.status} />
+                      )}
                     </span>
                   )}
                 </button>
@@ -137,7 +147,7 @@ function Detail({ id }: { id: string }) {
         <Panel>
           <CaseHeader c={c} />
         </Panel>
-        <DocumentViewer c={c} focus={focus} onPage={(page) => setFocus({ page, quote: null })} />
+        <DocumentViewer c={c} focus={focus} onFocus={setFocus} />
       </div>
       <div className="min-w-0 space-y-4">
         <Reasons c={c} />
@@ -160,6 +170,7 @@ function Detail({ id }: { id: string }) {
             </div>
           </Panel>
         )}
+        <MissingData key={c.id} c={c} onFocus={setFocus} reload={reload} />
         <DecisionForm c={c} reload={reload} />
         <Fields c={c} focus={focus} onFocus={setFocus} reload={reload} />
         {en && Object.keys(en).length > 0 && (
@@ -199,7 +210,7 @@ function Detail({ id }: { id: string }) {
               </dl>
             )}
             <p className="px-4 py-3 text-sm text-warn">
-              Sin calcular: falta un dato que la tarifa necesita. Complétalo en «Corregir datos».
+              Sin calcular: falta un dato que la tarifa necesita. Complétalo o pídelo en «Datos que faltan».
             </p>
           </Panel>
         )}
@@ -219,6 +230,7 @@ function Detail({ id }: { id: string }) {
             </dl>
           </Panel>
         )}
+        <SaveGoldenCase c={c} />
         <CaseHistory id={c.id} policy={c.policy_id} />
       </div>
     </div>

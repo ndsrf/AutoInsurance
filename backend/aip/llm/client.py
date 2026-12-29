@@ -13,11 +13,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import config
-from ..contracts import AgentConfig, Evidence, Extraction
+from ..contracts import AgentConfig, Evidence, Extraction, Gap
 from ..documents.reader import contains_quote
-from . import mock
+from . import mock, traces
 from .redaction import Redactor, injection_flags
-from .schemas import OUTPUT_SCHEMA, SPECS, normalize
+from .schemas import EXPECTED, OUTPUT_SCHEMA, SPECS, is_blank, normalize
 
 MAX_OUTPUT_TOKENS = 8000
 
@@ -171,7 +171,7 @@ async def extract(
             continue
         latency = int((time.monotonic() - started) * 1000)
         result = Extraction(
-            fields=verify(kind, raw.payload["fields"], pages, redactor),
+            fields=traces.explain_gaps(kind, verify(kind, raw.payload["fields"], pages, redactor), pages),
             summary=redactor.restore(str(raw.payload.get("summary", ""))),
             injection_flags=injection_flags(pages),
             redacted=redactor.counts,
@@ -203,8 +203,8 @@ def verify(
     for spec in SPECS[kind]:
         f = by_name.get(spec.name) or {}
         raw = redactor.restore(str(f.get("value") or ""))
-        if not raw:
-            out[spec.name] = Evidence(note="No aparece en el documento")
+        if is_blank(raw):
+            out[spec.name] = Evidence(note="No aparece en el documento", gap=Gap.ABSENT)
             continue
         quote = redactor.restore(str(f.get("quote") or ""))
         page = f.get("page")
@@ -213,7 +213,7 @@ def verify(
         if not cited:
             note = "La cita no aparece en la página indicada"
         elif value is None:
-            note = f"El valor no es un {spec.type} válido"
+            note = f"Lo escrito no se entiende como {EXPECTED[spec.type]}"
         elif not _supported(value, quote, spec.type):
             note = "La cita no contiene ese valor"
         else:
@@ -226,6 +226,7 @@ def verify(
             quote=quote or None,
             verified=note is None,
             note=note,
+            gap=Gap.UNCLEAR if value is None else None,
         )
     return out
 
@@ -236,7 +237,7 @@ def from_structured(kind: str, data: dict[str, Any]) -> Extraction:
     for spec in SPECS[kind]:
         v = data.get(spec.name)
         if v is None:
-            fields[spec.name] = Evidence(note="No informado")
+            fields[spec.name] = Evidence(note="No informado", gap=Gap.ABSENT)
             continue
         value = v if not isinstance(v, str) else normalize(v, spec.type)
         ok = value is not None

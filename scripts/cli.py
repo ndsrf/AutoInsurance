@@ -13,13 +13,26 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from client import ApiError, api, case, decide, launch, ok, poll, send_email, wait
+from client import (
+    ApiError,
+    api,
+    broker_request,
+    case,
+    complete_application,
+    decide,
+    launch,
+    ok,
+    poll,
+    reply,
+    send_email,
+    wait,
+)
 
 PORTAL = "http://localhost:3000"
 # Estados en los que el expediente ya no avanza sin una persona o un tercero.
 SETTLED = (
     "PENDING_REVIEW", "PENDING_SIGNATURE", "REJECTED", "PAID", "SIU", "PREMIUM_PAID", "IN_TRANSIT",
-    "BLOCKED", "PAYMENT_BLOCKED",
+    "BLOCKED", "PAYMENT_BLOCKED", "WAITING_BROKER",
 )  # fmt: skip
 ACTIONS = {
     "aprobar": "APPROVE",
@@ -64,13 +77,48 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "firmas": {"requeridas": review["required"], "de": [a["sub"] for a in review["approvals"]]}
         if review
         else None,
+        "faltan": missing(c),
+        "peticion": {
+            "datos": d["request"]["fields"],
+            "automatica": d["request"]["automatic"],
+            "hasta": d["request"]["due_at"],
+            "texto": d["request"]["text"],
+        }
+        if d.get("request")
+        else None,
+        "respuestas": [r["document"]["filename"] for r in d.get("replies", [])],
+        "sin_coincidir": {
+            k: {"teniamos": extraction["fields"][k]["value"], "dice_el_broker": f["value"]}
+            for k, f in (extraction.get("conflicts") or {}).items()
+        },
         "campos": {
-            k: {"valor": f["value"], "confianza": f["confidence"], "pagina": f["page"], "cita": f["quote"]}
+            k: {
+                "valor": f["value"],
+                "confianza": f["confidence"],
+                "pagina": f["page"],
+                "cita": f["quote"],
+                **({"respuesta": f["source"]} if f.get("source") else {}),
+            }
             for k, f in extraction.get("fields", {}).items()
         },
         "eventos": [f"{e['event']} ({e['actor']})" for e in c["audit"]],
         "portal": PORTAL + SCREEN.get(c["kind"], "/underwriting"),
     }
+
+
+def missing(c: dict[str, Any]) -> dict[str, dict[str, str]] | None:
+    """Datos que faltan: los que no están y los que quizá están sin entender."""
+    gaps = (c["data"].get("review") or {}).get("gaps")
+    if not gaps or c["status"] not in ("PENDING_REVIEW", "WAITING_BROKER"):
+        return None
+    fields = c["data"]["extraction"]["fields"]
+    names = {"no_estan": gaps["ask"], "mirar_en_el_documento": gaps["look"]}
+    return {k: {n: (fields.get(n) or {}).get("note") or "" for n in v} for k, v in names.items()}
+
+
+def reviewer(c: dict[str, Any]) -> str:
+    queue = c["queue"] or (c["data"].get("review") or {}).get("queue") or ""
+    return REVIEWER.get(queue, "ana.underwriter")
 
 
 def payout_of(claim_id: str) -> dict[str, Any] | None:
@@ -114,6 +162,24 @@ def cmd_correo(args: argparse.Namespace) -> Any:
         "fail" if args.suplantado else "pass",
     )
     return settle(ok(r)["case_id"], args)
+
+
+def cmd_responder(args: argparse.Namespace) -> Any:
+    """Contesta a una petición como el bróker y espera a que se una al expediente."""
+    who = args.de or broker_request(args.expediente)["sender"]
+    name, pdf = "", None
+    if args.completa:
+        name, pdf = "solicitud_completa.pdf", complete_application(args.expediente)
+    elif args.pdf:
+        name, pdf = Path(args.pdf).name, Path(args.pdf).read_bytes()
+    seen = len(case(args.expediente)["audit"])
+    ok(reply(args.expediente, args.texto, name, pdf, who))
+
+    def joined() -> bool:
+        return any(e["event"] == "BROKER_REPLIED" for e in case(args.expediente)["audit"][seen:])
+
+    poll(joined, "lectura de la respuesta", 60)
+    return evidence(case(args.expediente))
 
 
 def cmd_ver(args: argparse.Namespace) -> Any:
@@ -219,20 +285,28 @@ def cmd_cola(args: argparse.Namespace) -> Any:
 
 def cmd_decidir(args: argparse.Namespace) -> Any:
     before = case(args.expediente)
-    who = args.como or REVIEWER.get(before["queue"] or "", "ana.underwriter")
-    body = {"justification": args.motivo, "adjusted_premium": args.prima}
+    who = args.como or reviewer(before)
+    body = {"justification": args.motivo, "adjusted_premium": args.prima, "fields": args.datos}
+    seen = len(before["audit"])
     ack = ok(decide(who, args.expediente, ACTIONS[args.accion], **body))
     complete = (
         args.accion == "rechazar" or args.accion == "derivar-siu" or ack["approvals"] >= ack["required"]
     )
-    if complete and args.accion != "pedir-informacion":
-        poll(lambda: case(args.expediente)["status"] not in ("PENDING_REVIEW", "PROCESSING"), "decisión", 30)
+    if args.accion == "pedir-informacion":
+        poll(
+            lambda: any(e["event"] == "INFO_REQUESTED" for e in case(args.expediente)["audit"][seen:]),
+            "petición",
+            30,
+        )
+    elif complete:
+        moving = ("PENDING_REVIEW", "WAITING_BROKER", "PROCESSING")
+        poll(lambda: case(args.expediente)["status"] not in moving, "decisión", 30)
     return evidence(case(args.expediente))
 
 
 def cmd_corregir(args: argparse.Namespace) -> Any:
     before = case(args.expediente)
-    who = args.como or REVIEWER.get(before["queue"] or "", "ana.underwriter")
+    who = args.como or reviewer(before)
     fields = dict(f.split("=", 1) for f in args.campo)
     seen = len(before["audit"])
     ok(api(who, "POST", f"/cases/{args.expediente}/corrections", json={"fields": fields}))
@@ -382,6 +456,46 @@ def cmd_cosechar(args: argparse.Namespace) -> Any:
     }
 
 
+def cmd_guardar_caso(args: argparse.Namespace) -> Any:
+    """Sin `--visto` solo enseña el texto anonimizado. Guardar exige la huella de lo revisado."""
+    c = case(args.expediente)
+    read = (c["data"].get("extraction") or {}).get("fields", {})
+    known = {s["name"]: read.get(s["name"], {}).get("value") for s in c["field_specs"] if s["critical"]}
+    values = {k: _typed(v) for k, v in known.items() if v is not None}
+    values |= dict(f.split("=", 1) for f in args.campo)
+    body = {"title": args.titulo, "route": args.decision, "fields": values, "hide": args.ocultar}
+    path = f"/qa/cases/{args.expediente}/golden"
+    if args.visto:
+        row = ok(api(OWNER, "POST", path, json=body | {"seen": args.visto}))
+        return {"id": row["id"], "titulo": row["title"], "esperado": row["expected"]}
+    shown = ok(api(OWNER, "POST", f"{path}/preview", json=body))
+    return {
+        "titulo": shown["case"]["title"],
+        "paginas": shown["case"]["pages"],
+        "esperado": shown["case"]["expected"],
+        "palabras_dudosas": shown["doubts"],
+        "avisos": shown["warnings"],
+        "la_version_activa_acierta": shown["today"]["ok"],
+        "campos_mal_leidos_hoy": shown["today"]["wrong_fields"],
+        "decision_de_hoy": shown["today"]["got"],
+        "visto": shown["seen"],
+    }
+
+
+def _typed(value: Any) -> str:
+    if isinstance(value, bool):
+        return "Sí" if value else "No"
+    return str(value).replace(".", ",") if isinstance(value, float) else str(value)
+
+
+def cmd_casos_guardados(args: argparse.Namespace) -> Any:
+    return ok(api("admin.arch", "GET", "/qa/golden-cases"))
+
+
+def cmd_retirar_caso(args: argparse.Namespace) -> Any:
+    return ok(api(OWNER, "POST", f"/qa/golden-cases/{args.caso}/withdraw", json={"reason": args.motivo}))
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="./seguros", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -410,6 +524,13 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--suplantado", action="store_true", help="el correo no supera DMARC")
     s.add_argument("--message-id", help="repetirlo simula una entrega duplicada")
     waits(s)
+    s = add("responder", cmd_responder, "Contesta como bróker a la petición de un expediente")
+    s.add_argument("expediente")
+    what = s.add_mutually_exclusive_group()
+    what.add_argument("--pdf", help="un documento con los datos, o la solicitud entera")
+    what.add_argument("--completa", action="store_true", help="reenvía la solicitud con todo relleno")
+    s.add_argument("--texto", default="", help='por ejemplo "Fumador: No"')
+    s.add_argument("--de", metavar="REMITENTE", help="por defecto, el bróker del expediente")
     s = add("ver", cmd_ver, "Estado, motivos, citas y eventos de un expediente")
     s.add_argument("expediente")
     s = add(
@@ -435,6 +556,9 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--como", metavar="USUARIO", help="por defecto, quien atiende esa cola")
     s.add_argument("--motivo", default="")
     s.add_argument("--prima", type=float, help="ajuste de prima en EUR")
+    s.add_argument(
+        "--datos", nargs="+", default=[], metavar="CAMPO", help="qué se pide al bróker, con pedir-informacion"
+    )
     s = add("corregir", cmd_corregir, "Corrige datos extraídos y espera al recálculo")
     s.add_argument("expediente")
     s.add_argument("campo", nargs="+", metavar="campo=valor")
@@ -465,14 +589,33 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--espera", type=float, default=30, metavar="SEGUNDOS")
     s = add("cosechar", cmd_cosechar, "Borrador de caso de regresión a partir de una discrepancia de QA")
     s.add_argument("expediente")
+    s = add("guardar-caso", cmd_guardar_caso, "Guarda un expediente, anonimizado, en el Golden Dataset")
+    s.add_argument("expediente")
+    s.add_argument("--titulo", required=True, help="qué tiene de raro")
+    s.add_argument("--decision", required=True, choices=["AUTO_APPROVE", "HUMAN_REVIEW", "AUTO_REJECT"])
+    s.add_argument(
+        "--campo", nargs="+", default=[], metavar="campo=valor", help="valor correcto; vacío, no se comprueba"
+    )
+    s.add_argument(
+        "--ocultar", nargs="+", default=[], metavar="TEXTO", help="lo que todavía identifica a alguien"
+    )
+    s.add_argument(
+        "--visto", metavar="HUELLA", help="la que devuelve la vista previa; sin ella no se guarda nada"
+    )
+    add("casos-guardados", cmd_casos_guardados, "Casos guardados desde expedientes en el Golden Dataset")
+    s = add("retirar-caso", cmd_retirar_caso, "Borra un caso guardado")
+    s.add_argument("caso", metavar="S1")
+    s.add_argument("--motivo", required=True)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     p = parser()
     args = p.parse_args(argv)
-    if args.comando == "corregir" and any("=" not in f for f in args.campo):
+    if args.comando in ("corregir", "guardar-caso") and any("=" not in f for f in args.campo):
         p.error("cada corrección se escribe como campo=valor")
+    if args.comando == "responder" and not (args.texto or args.pdf or args.completa):
+        p.error("la respuesta necesita --texto, --pdf o --completa")
     if args.comando == "producto" and (args.operacion in ("evaluar", "promocionar")) != bool(args.version):
         p.error("evaluar y promocionar necesitan una versión; ver y borrador no llevan ninguna")
     if args.comando == "banco" and args.operacion == "confirmar" and not args.referencia:

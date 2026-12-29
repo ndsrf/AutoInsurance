@@ -9,11 +9,23 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - Solo un Formato conocido, leído por código, sigue sin una persona. Lo leído con IA u OCR espera a que alguien lo confirme, también si la decisión fuera un rechazo.
 - En una página cubierta por una imagen se lee lo que se ve, con OCR, y no la capa de texto que traiga. El OCR es local y va antes de la redacción de datos personales. No se detecta texto oculto, por ejemplo blanco sobre blanco, en páginas sin escanear.
 - La salida del modelo se valida: esquema JSON, conversión de tipos y Cita verificada. Lo que no se verifica queda con confianza 0.
+- Una respuesta del bróker solo se une a un Expediente abierto de ese mismo bróker; con la referencia de otro se contesta como si no existiera. Pasa los mismos controles que un envío nuevo, no sustituye un dato fiable sin que alguien elija y nunca termina en una decisión automática.
 - La decisión la toma el Motor de reglas. El Agente de extracción no tiene claves del PAS ni del banco.
 
 ## Redacción de datos personales
 
 `backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. Nombres, direcciones, edad y antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`.
+
+## Casos guardados en el Golden Dataset
+
+- `backend/aip/documents/anonymize.py` sustituye nombres, NIF, direcciones, contactos, cuentas y referencias por datos
+  ficticios, también en el título y en los datos esperados. De las fechas queda el año. El PDF y las citas no se guardan.
+- Un nombre al principio de una frase o escrito en minúsculas se le puede escapar. Por eso suscripción sénior lee el texto, y
+  el servidor solo guarda el que enseñó.
+- Se conservan los datos que usan las reglas: edad, profesión, IMC, antecedentes, capital, actividad y año del edificio. Juntos
+  podrían señalar a alguien muy singular. Trátalos como datos de salud: los ven suscripción y Gobierno IA.
+- El caso no apunta al Expediente ni al cliente, así que el Crypto-shredding no lo borra: hay que retirarlo a mano. La
+  auditoría del Expediente dice que se guardó un caso, y quien compare fechas y personas podría relacionarlos.
 
 ## Secretos y claves
 

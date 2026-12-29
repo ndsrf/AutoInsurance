@@ -16,6 +16,7 @@ from ...registry import AGENT_BY_KIND
 from ...security.identity import require
 from ..common import Db
 from ..product_evaluation import compare, promotion_blocker
+from .golden import new_cases_blocker, saved_cases
 
 router = APIRouter(prefix="/product", tags=["Producto"])
 viewer = require(Role.UNDERWRITER, Role.SENIOR_UNDERWRITER, Role.GOVERNANCE)
@@ -90,7 +91,9 @@ async def evaluate(lob: Lob, version: str, s: Db, ident: Identity = Depends(owne
         raise HTTPException(409, f"La versión está en estado {row.status}")
     baseline = ProductConfig(lob=lob, version=active.version, terms=active.terms)
     agent = await load_agent_config(AGENT_BY_KIND[lob])
-    row.evaluation = await compare(baseline, ProductTerms(**row.terms), agent)
+    row.evaluation = await compare(
+        baseline, ProductTerms(**row.terms), agent, await saved_cases(s, AGENT_BY_KIND[lob])
+    )
     _audit(s, ident, "PRODUCT_EVALUATED", row, passed=row.evaluation["passed"])
     await s.commit()
     return dump(row)
@@ -100,6 +103,8 @@ async def evaluate(lob: Lob, version: str, s: Db, ident: Identity = Depends(owne
 async def promote(lob: Lob, version: str, s: Db, ident: Identity = Depends(owner)) -> dict[str, Any]:
     row, active = _pick(await _versions(s, lob), version)
     if blocker := promotion_blocker(row.status, row.evaluation, active.version):
+        raise HTTPException(409, blocker)
+    if blocker := await new_cases_blocker(s, AGENT_BY_KIND[lob], row.evaluation):
         raise HTTPException(409, blocker)
     active.status = "retired"
     row.status, row.approved_by, row.approved_at = "active", ident.sub, datetime.now(UTC)

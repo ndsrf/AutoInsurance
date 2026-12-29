@@ -12,7 +12,24 @@ import time
 from typing import Any
 
 import httpx
-from client import AUTH, CODEC, GATEWAY, PAS, api, case, decide, http, launch, ok, poll, tokens, wait
+from client import (
+    AUTH,
+    CODEC,
+    GATEWAY,
+    PAS,
+    api,
+    broker_request,
+    case,
+    complete_application,
+    decide,
+    http,
+    launch,
+    ok,
+    poll,
+    reply,
+    tokens,
+    wait,
+)
 
 SERVICES = {
     "Gateway": f"{GATEWAY}/health",
@@ -367,8 +384,63 @@ def governance() -> None:
     check("Un agente sin casos en el Golden Dataset no se puede promocionar", not report["passed"], report)
 
 
+def golden_cases() -> None:
+    section("10. Casos guardados en el Golden Dataset")
+    agent = next(
+        a for a in ok(api("admin.arch", "GET", "/governance/agents")) if a["agent_id"] == "property-uw-agent"
+    )
+    active = next(v for v in agent["versions"] if v["status"] == "active")
+    body = {k: active[k] for k in ("thresholds", "prompt_template")} | {"notes": "Igual que la activa"}
+    versions = "/governance/agents/property-uw-agent"
+    draft = ok(api("admin.arch", "POST", f"{versions}/drafts", json=body))["version"]
+
+    def evaluate() -> dict[str, Any]:
+        return ok(api("admin.arch", "POST", f"{versions}/versions/{draft}/evaluate"))["evaluation"]
+
+    check("Un borrador igual que la versión activa supera la evaluación", evaluate()["passed"])
+    c = wait(launch("property_auto"), "PENDING_SIGNATURE")
+    read = {k: f["value"] for k, f in c["data"]["extraction"]["fields"].items()}
+    critical = [s["name"] for s in c["field_specs"] if s["critical"]]
+    case_ = {
+        "title": f"{read['tomador']} pedía una inspección previa",
+        "route": "HUMAN_REVIEW",
+        "fields": {k: str(read[k]) for k in critical},
+    }
+    path = f"/qa/cases/{c['id']}/golden"
+    r = api("ana.underwriter", "POST", f"{path}/preview", json=case_)
+    check("Solo suscripción sénior guarda casos", r.status_code == 403, r.text)
+    shown = ok(api("carlos.qa", "POST", f"{path}/preview", json=case_))
+    check("La vista previa avisa de que la versión activa lo falla", not shown["today"]["ok"], shown["today"])
+    r = api("carlos.qa", "POST", path, json=case_ | {"seen": "otra"})
+    check("No se guarda un texto que nadie ha revisado", r.status_code == 409, r.text)
+    saved = ok(api("carlos.qa", "POST", path, json=case_ | {"seen": shown["seen"]}))
+    try:
+        listed = ok(api("admin.arch", "GET", "/qa/golden-cases"))
+        text = str(next(g for g in listed if g["id"] == saved["id"]))
+        personal = [read["tomador"], read["nif"], read["direccion"], c["id"], "600 123 456"]
+        check("El caso guardado no identifica al cliente", not [p for p in personal if p in text], text)
+        r = api("admin.arch", "POST", f"{versions}/versions/{draft}/promote")
+        check(
+            "Una evaluación anterior al caso ya no vale",
+            r.status_code == 409 and saved["id"] in r.text,
+            r.text,
+        )
+        report = evaluate()
+        check(
+            "El caso guardado bloquea la versión que lo falla",
+            saved["id"] in report["unsafe_approvals"],
+            report,
+        )
+        r = api("admin.arch", "POST", f"/qa/golden-cases/{saved['id']}/withdraw", json={"reason": "Estorba"})
+        check("Gobierno IA no puede quitar el caso que le bloquea", r.status_code == 403, r.text)
+    finally:
+        body = {"reason": "Creado por make demo"}
+        ok(api("carlos.qa", "POST", f"/qa/golden-cases/{saved['id']}/withdraw", json=body))
+    check("Al retirarlo, el borrador vuelve a superar la evaluación", evaluate()["passed"])
+
+
 def product() -> None:
-    section("10. Registro de producto")
+    section("11. Registro de producto")
     path = "/product/PROPERTY"
 
     def active() -> dict[str, Any]:
@@ -413,6 +485,49 @@ def product() -> None:
         publish(draft(before["terms"], "Vuelta a los valores anteriores, creado por make demo")["version"])
 
 
+def missing_data() -> None:
+    section("11. Datos que faltan")
+    c = wait(launch("life_unanswered"), "WAITING_BROKER")
+    asked = c["data"]["request"]
+    check("Falta un dato: se pide solo y sin pasar por la cola", asked["automatic"] and not c["queue"], asked)
+    check("...con la referencia y sin prima", c["id"] in asked["text"] and c["premium"] is None, asked)
+    r = decide("ana.underwriter", c["id"])
+    check("...y no se puede aprobar mientras tanto", r.status_code == 409, r.text)
+    mine = broker_request(c["id"])["sender"]
+    other = next(
+        s["address"]
+        for s in ok(api("admin.arch", "GET", "/sim/mailbox"))["senders"]
+        if s["address"] != mine
+        and s["address"].startswith("produccion@")
+        and s["name"] in ("Norte Brokers", "Atlas Correduría")
+    )
+    r = reply(c["id"], "Fumador: No", sender=other)
+    check("La referencia de otro bróker no sirve", r.status_code == 404, r.text)
+    before = len(ok(api("admin.arch", "GET", "/cases?limit=500")))
+    ok(reply(c["id"], "Fumador: No"))
+    c = wait(c["id"], "PENDING_REVIEW")
+    smoker = c["data"]["extraction"]["fields"]["fumador"]
+    check("Respuesta en el texto del correo: dato con su cita", smoker["value"] is False, smoker)
+    check("...en el mismo expediente", len(ok(api("admin.arch", "GET", "/cases?limit=500"))) == before)
+    check("...con prima, a la espera de que alguien confirme", bool(c["premium"]), reasons(c))
+    ok(decide("ana.underwriter", c["id"]))
+    wait(c["id"], "PENDING_SIGNATURE")
+
+    c = wait(launch("life_unanswered"), "WAITING_BROKER")
+    ok(reply(c["id"], filename="solicitud_completa.pdf", pdf=complete_application(c["id"])))
+    c = wait(c["id"], "PENDING_REVIEW")
+    check("Respuesta con la solicitud completa: se une al mismo", len(c["data"]["replies"]) == 1, reasons(c))
+    page = api("ana.underwriter", "GET", f"/cases/{c['id']}/pages/1.png?source=1")
+    check("...y se puede ver junto a la primera", page.is_success, page.status_code)
+    check("...sin nada que elegir ni que falte", c["data"]["review"]["blocker"] is None, c["data"]["review"])
+    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de respuesta del bróker"))
+
+    c = wait(launch("life_hidden_answer"), "PENDING_REVIEW")
+    look = c["data"]["review"]["gaps"]["look"]
+    check("El dato está con otras palabras: no se pide, lo mira una persona", look == ["fumador"], reasons(c))
+    ok(decide("ana.underwriter", c["id"], "REJECT", justification="Prueba de dato sin entender"))
+
+
 def main() -> int:
     started = time.monotonic()
     try:
@@ -425,7 +540,9 @@ def main() -> int:
         kill_switches()
         security()
         governance()
+        golden_cases()
         product()
+        missing_data()
     except (RuntimeError, TimeoutError, httpx.HTTPError) as e:
         failures.append(str(e))
         print(f"\n\033[31mDemo interrumpida:\033[0m {e}")

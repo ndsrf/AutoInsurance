@@ -68,27 +68,35 @@ async def get_case(case_id: str, s: Db, ident: Identity = Depends(staff)) -> dic
     return out
 
 
-async def _document(case: Case) -> bytes:
-    if not case.document:
-        raise HTTPException(404, "Este expediente no tiene documento")
+async def document_of(case: Case, source: int = 0) -> bytes:
+    """`source`: 0 es el documento que abrió el Expediente; n, el n-ésimo de las respuestas del bróker."""
+    replies = [r["document"] for r in (case.data or {}).get("replies", [])]
+    ref = [case.document, *replies][source] if 0 <= source <= len(replies) else None
+    if not ref:
+        raise HTTPException(404, "Este expediente no tiene ese documento")
     try:
-        return await load_document(DocumentRef(**case.document))
+        return await load_document(DocumentRef(**ref))
     except KeyDestroyed as e:
         raise HTTPException(410, "Documento ilegible: la clave del cliente se destruyó") from e
 
 
 @router.get("/cases/{case_id}/document.pdf")
-async def document(case_id: str, s: Db, ident: Identity = Depends(staff)) -> Response:
-    data = await _document(check_visible(await s.get(Case, case_id), ident))
+async def document(case_id: str, s: Db, source: int = 0, ident: Identity = Depends(staff)) -> Response:
+    data = await document_of(check_visible(await s.get(Case, case_id), ident), source)
     return Response(data, media_type="application/pdf")
 
 
 @router.get("/cases/{case_id}/pages/{number}.png")
 async def page(
-    case_id: str, number: int, s: Db, quote: str | None = None, ident: Identity = Depends(staff)
+    case_id: str,
+    number: int,
+    s: Db,
+    quote: str | None = None,
+    source: int = 0,
+    ident: Identity = Depends(staff),
 ) -> Response:
     """Página renderizada con la cita del agente resaltada."""
-    data = await _document(check_visible(await s.get(Case, case_id), ident))
+    data = await document_of(check_visible(await s.get(Case, case_id), ident), source)
     try:
         png = await asyncio.to_thread(render_page, data, number, quote)
     except InvalidDocument as e:

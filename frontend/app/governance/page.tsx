@@ -83,6 +83,7 @@ const THRESHOLD: Record<string, string> = {
   four_eyes_sum: "Suma desde la que firman dos personas (EUR)",
   qa_sampling_rate: "Proporción de muestreo QA (0 a 1)",
   sla_seconds: "Plazo de SLA (segundos)",
+  broker_wait_seconds: "Espera al bróker (segundos)",
   token_budget: "Presupuesto de tokens",
   max_age: "Edad máxima (años)",
   max_increase: "Incremento máximo (proporción)",

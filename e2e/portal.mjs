@@ -133,6 +133,64 @@ await step("QA: una discrepancia pasa a candidata del Golden Dataset", async () 
   await main.locator("tr", { hasText: `Pedía inspección previa (${id})` }).waitFor();
 });
 
+await step("Golden Dataset: Carlos guarda un caso raro sin datos personales y luego lo retira", async () => {
+  await as("carlos.qa");
+  await module("Underwriter Workbench");
+  const id = await launch("Property con confianza baja");
+  await item(id).click();
+  await button("Guardar en el Golden Dataset").click();
+  const form = main.getByRole("form", { name: "Guardar en el Golden Dataset" });
+  await form.getByLabel("Qué tiene de raro").fill("Cubierta renovada solo en parte");
+  await form.getByLabel("Decisión que debería salir").selectOption("HUMAN_REVIEW");
+  await form.getByRole("button", { name: "Ver cómo queda" }).click();
+  await main.getByText("La versión activa ya acierta este caso").waitFor();
+  const pages = await main.locator("mark").first().locator("xpath=ancestor::div[2]").innerText();
+  if (/Frío|B29660062|Lumière/.test(pages)) throw new Error("El texto anonimizado lleva datos personales");
+  await shot("16-guardar-caso");
+  await main.getByLabel("He leído el texto").check();
+  await button("Guardar caso").click();
+  const saved = (await toast("guardado en el Golden Dataset").innerText()).match(/S\d+/)[0];
+  await module("Inspección aleatoria");
+  await button(`Ver ${saved}`).click();
+  await shot("17-casos-guardados");
+  await main.getByLabel("Motivo para retirarlo").fill("Prueba del recorrido");
+  await button("Retirar y borrar").click();
+  await gone(button(`Ver ${saved}`));
+});
+
+await step("Falta un dato: se pide solo, el bróker contesta y Ana confirma", async () => {
+  await as("ana.underwriter");
+  await module("Underwriter Workbench");
+  const id = await launch("Life con un dato sin contestar");
+  await main.getByText(/^Esperando/).first().click();
+  await item(id).click();
+  await main.getByText(/Petición automática/).waitFor();
+  await shot("13-peticion-al-broker");
+  await simulator.getByLabel("Contesta a").selectOption(id);
+  await simulator.getByLabel("Texto del correo").fill("Fumador: No");
+  await simulator.getByRole("button", { name: "Enviar correo" }).click();
+  await caseId("Correo aceptado");
+  await main.getByText(/^Mi cola/).first().click();
+  await item(id).click();
+  await main.getByText(/Respuesta del bróker: confirma/).first().waitFor();
+  await shot("14-respuesta-del-broker");
+  await button("Aprobar").click();
+  await gone(item(id));
+});
+
+await step("El dato está con otras palabras: Ana lo ve en el documento", async () => {
+  const id = await launch("Life con un dato escrito en otro sitio");
+  await item(id).click();
+  await main.getByRole("heading", { name: "Datos que faltan" }).waitFor();
+  await button("Ver en el documento").click();
+  await shot("15-dato-en-otro-sitio");
+  await main.getByLabel("Fumador", { exact: true }).selectOption("no");
+  await button("Guardar y recalcular").click();
+  await gone(main.getByRole("heading", { name: "Datos que faltan" }));
+  await button("Aprobar").click();
+  await gone(item(id));
+});
+
 await step("Siniestro de bajo importe pagado sin intervención", async () => {
   await as("laura.claims");
   await module("Claims y Finanzas");
@@ -210,6 +268,7 @@ await step("Kill Switch: Property pasa a cola humana al instante", async () => {
   await shot("07-kill-switch");
   const id = await launch("Property auto-aprobable");
   await as("ana.underwriter");
+  await as("carlos.qa");
   await module("Underwriter Workbench");
   await item(id).getByText(/Kill Switch/).waitFor();
   await as("admin.arch");

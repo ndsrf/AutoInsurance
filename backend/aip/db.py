@@ -220,6 +220,23 @@ class GoldenCandidate(Base):
     at: Mapped[datetime] = created()
 
 
+class GoldenCase(Base):
+    """Caso guardado desde un Expediente, anonimizado. No apunta al Expediente ni al cliente."""
+
+    __tablename__ = "golden_cases"
+    __table_args__ = {"schema": "core"}
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    agent: Mapped[str] = mapped_column(index=True)
+    kind: Mapped[str]
+    title: Mapped[str]
+    pages: Mapped[list[str]]
+    fingerprint: Mapped[str] = mapped_column(unique=True)  # el mismo texto no se guarda dos veces
+    enrichment: Mapped[dict[str, Any] | None]  # comprobaciones de la dirección y el NIF verdaderos
+    expected: Mapped[dict[str, Any]]
+    saved_by: Mapped[str]
+    saved_on: Mapped[date] = mapped_column(server_default=func.current_date())
+
+
 class Notification(Base):
     """Buzón de salida hacia los brókeres."""
 

@@ -23,6 +23,7 @@ VERSIONS = (
         "Tarifas, coberturas y Franquicia del Registro de producto; pide los datos que faltan",
     ),
     Version(4, "workflow-v4", "Una persona confirma lo leído de un PDF que no lleva un formato conocido"),
+    Version(5, "workflow-v5", "Pide al bróker los datos que faltan, le espera y une su respuesta"),
 )
 CURRENT = VERSIONS[-1].number
 

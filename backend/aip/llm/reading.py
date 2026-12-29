@@ -25,6 +25,7 @@ def classify_format(kind: str, pages: list[Page]) -> tuple[Reading, Extraction |
         format=fmt,
         name=found.format.name if found.format else None,
         differences=found.differences if fmt == ReadFormat.CHANGED else [],
+        only_gaps=found.only_gaps and fmt == ReadFormat.CHANGED,
         ocr_pages=ocr_pages,
         unread_pages=[i for i, p in enumerate(pages, 1) if p.unread],
     )

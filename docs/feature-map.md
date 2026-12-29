@@ -26,7 +26,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/underwriting/spec.md](../openspec/specs/underwriting/spec.md)  
 **Pantalla:** `/underwriting`  
 **Workflow:** `PropertyUnderwritingWorkflow`, `LifeUnderwritingWorkflow`  
-**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `frontend/app/underwriting/page.tsx`
+**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `backend/aip/rules/requests.py`, `backend/aip/llm/traces.py`, `backend/tests/test_requests.py`, `frontend/app/underwriting/page.tsx`, `frontend/components/broker-request.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
@@ -37,6 +37,8 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `property_injection` | Property con prompt injection | `PENDING_REVIEW` |
 | `life_auto` | Life auto-aprobable | `PENDING_SIGNATURE` |
 | `life_review` | Life con antecedentes médicos | `PENDING_REVIEW` |
+| `life_unanswered` | Life con un dato sin contestar | `WAITING_BROKER` |
+| `life_hidden_answer` | Life con un dato escrito en otro sitio | `PENDING_REVIEW` |
 
 ## `product-registry` · Registro de producto
 
@@ -101,8 +103,8 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 ## `qa-sampling` · QA Sampling
 
 **Especificación:** [openspec/specs/qa-sampling/spec.md](../openspec/specs/qa-sampling/spec.md)  
-**Pantalla:** `/qa`  
-**Código:** `backend/aip/services/gateway/quality.py`, `backend/aip/workflows/underwriting.py`, `frontend/app/qa/page.tsx`
+**Pantalla:** `/qa`, y el botón «Guardar en el Golden Dataset» en `/underwriting`  
+**Código:** `backend/aip/services/gateway/quality.py`, `backend/aip/services/gateway/golden.py`, `backend/aip/workflows/underwriting.py`, `backend/tests/test_golden.py`, `scripts/cli.py`, `frontend/app/qa/page.tsx`, `frontend/components/golden.tsx`
 
 ## `agent-governance` · Gobierno de agentes
 
@@ -114,7 +116,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 **Especificación:** [openspec/specs/privacy/spec.md](../openspec/specs/privacy/spec.md)  
 **Pantalla:** `/governance`  
-**Código:** `backend/aip/llm/redaction.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`
+**Código:** `backend/aip/llm/redaction.py`, `backend/aip/documents/anonymize.py`, `backend/aip/security/codec.py`, `backend/aip/security/crypto.py`, `backend/aip/services/codec_server.py`, `backend/aip/storage.py`, `backend/aip/archiver.py`
 
 ## `workflow-versions` · Versiones de workflow
 

@@ -7,6 +7,11 @@
 | OpenTelemetry y Grafana | Hay logs de cada contenedor, el registro de auditoría, la tabla de llamadas al modelo y Temporal UI. |
 | Temporal Worker Versioning | Una sola imagen de worker lleva todas las Versiones de workflow admitidas ([ADR 005](adr/005-versiones-de-workflow.md)). No se mantienen contenedores antiguos, no se migra un Expediente abierto a otra versión y no se puede volver a una imagen anterior con Expedientes de una versión nueva abiertos. |
 | Servidor de correo real | El canal de correo es un endpoint que recibe los resultados SPF, DKIM y DMARC como campos del formulario. El simulador y el CLI envían por ese mismo endpoint, así que pasan los mismos controles. |
+| Portal o usuario para el bróker | El bróker contesta por correo, SFTP o la API de documentos. Lo que dice por teléfono lo escribe una persona en el Expediente. |
+| Enviar correos de verdad | La Petición al bróker se guarda en el registro de avisos y se ve en el simulador. |
+| Entender cualquier respuesta | Sin claves, el lector simulado entiende renglones como «Fumador: No» y los PDF de la demo. Lo demás lo completa una persona. |
+| Insistir al bróker | Se le pide una vez de forma automática. Si no contesta en plazo, decide una persona. |
+| Pedir siempre lo justo | Los indicios de que un dato está en el documento se buscan con una lista de palabras por campo (`backend/aip/llm/traces.py`). Una expresión que no esté en la lista puede acabar en una petición innecesaria. |
 | Banco, ERP, PAS o proveedor de firma reales | Son mocks en `backend/aip/services/`. La firma y la confirmación de transferencias se simulan desde el portal. |
 | Motor de fraude y APIs de evaluación reales | Reglas fijas sobre datos ficticios (`backend/aip/reference.py`). |
 | Histórico real | El bootstrap siembra 60 Expedientes ficticios (`HIS-2026-*`) y revisiones QA para que los indicadores no empiecen a cero. Sus cifras no significan nada y no tienen historial en Temporal. |
@@ -21,4 +26,6 @@
 | Modo Shadow en todos los agentes | Solo Property y Life calculan la decisión en paralelo. |
 | Tarifas con fecha de entrada en vigor o en modo Shadow | Una Versión de producto se aplica a los Expedientes que empiezan tras promocionarla. Se versionan los valores, no la fórmula ([ADR 006](adr/006-registro-de-producto.md)). |
 | 4 ojos para cambiar una tarifa | Basta una persona de suscripción sénior, y queda en el registro de auditoría. |
+| Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
+| Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
 | Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life y siniestros. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

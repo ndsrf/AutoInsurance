@@ -1,24 +1,31 @@
 """Qué se le pide al bróker, cuándo puede salir solo y cómo se une lo que contesta."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from ..contracts import Evidence, Extraction, Gap
-from ..llm.schemas import EXPECTED, SPECS
+from ..llm.schemas import SPECS, FieldSpec, expected
 from .reading import confirmation_reason
 from .underwriting import FOLLOWS_FROM, unverified
 
 WAIT_SECONDS = 5 * 86400  # si la versión del agente no fija `broker_wait_seconds`
 
 
-def critical(kind: str) -> list[str]:
-    return [s.name for s in SPECS.get(kind, []) if s.critical]
+Specs = Sequence[FieldSpec] | None  # los campos de la Compañía, desde la v10. None: los de siempre
 
 
-def labels(kind: str, names: Iterable[str]) -> list[str]:
+def of(kind: str, specs: Specs) -> Sequence[FieldSpec]:
+    return SPECS.get(kind, []) if specs is None else specs
+
+
+def critical(kind: str, specs: Specs = None) -> list[str]:
+    return [s.name for s in of(kind, specs) if s.critical]
+
+
+def labels(kind: str, names: Iterable[str], specs: Specs = None) -> list[str]:
     wanted = set(names)
-    return [s.label for s in SPECS.get(kind, []) if s.name in wanted]
+    return [s.label for s in of(kind, specs) if s.name in wanted]
 
 
 def gaps(ex: Extraction, needed: Iterable[str]) -> dict[str, list[str]]:
@@ -32,27 +39,28 @@ def gaps(ex: Extraction, needed: Iterable[str]) -> dict[str, list[str]]:
     return {"ask": ask, "look": look}
 
 
-def automatic_request(kind: str, ex: Extraction, reasons: list[str]) -> list[str]:
+def automatic_request(kind: str, ex: Extraction, reasons: list[str], specs: Specs = None) -> list[str]:
     """Los datos que se pueden pedir sin que nadie lo mire: vacío si queda cualquier otra duda."""
-    found = gaps(ex, critical(kind))
+    found = gaps(ex, critical(kind, specs))
     ask = found["ask"]
     if not ask or found["look"]:
         return []
-    explained = {unverified(s, ex.fields.get(s.name, Evidence())) for s in SPECS[kind] if s.name in ask}
+    explained = {unverified(s, ex.fields.get(s.name, Evidence())) for s in of(kind, specs) if s.name in ask}
     explained |= {FOLLOWS_FROM[name] for name in ask if name in FOLLOWS_FROM}
     if ex.reading and ex.reading.only_gaps:
         explained.add(confirmation_reason(ex.reading) or "")
     return ask if set(reasons) <= explained else []
 
 
-def request_text(case_id: str, kind: str, fields: list[str], message: str = "") -> str:
+def request_text(case_id: str, kind: str, fields: list[str], message: str = "", specs: Specs = None) -> str:
     parts = [message.strip()] if message.strip() else []
     if fields:
-        asked = [s for s in SPECS[kind] if s.name in fields]
+        asked = [s for s in of(kind, specs) if s.name in fields]
         parts.append(
-            "Para seguir necesitamos:\n" + "\n".join(f"- {s.label} ({EXPECTED[s.type]})" for s in asked)
+            "Para seguir necesitamos:\n"
+            + "\n".join(f"- {s.question or s.label} ({expected(s)})" for s in asked)
         )
-        if len(fields) > len(critical(kind)) / 2:
+        if len(fields) > len(critical(kind, specs)) / 2:
             parts.append("Falta la mayoría de los datos: lo más sencillo es enviar la solicitud completa.")
     parts.append(
         f"Responda a este correo conservando la referencia {case_id} en el asunto. "
@@ -68,14 +76,14 @@ def _same(a: Any, b: Any) -> bool:
 
 
 def merge_reply(
-    kind: str, current: Extraction, reply: Extraction, source: int, minimum: float
+    kind: str, current: Extraction, reply: Extraction, source: int, minimum: float, specs: Specs = None
 ) -> tuple[Extraction, list[str]]:
     """Une una respuesta. Devuelve la extracción nueva y los datos que ha aportado o aclarado.
 
     Rellena lo vacío y aclara lo dudoso. Lo que contradice un dato fiable queda en `conflicts`.
     """
     fields, conflicts, given = dict(current.fields), dict(current.conflicts), []
-    for spec in SPECS[kind]:
+    for spec in of(kind, specs):
         old = fields.get(spec.name, Evidence())
         new = reply.fields.get(spec.name, Evidence()).model_copy(update={"source": source})
         sure = new.verified and new.confidence >= minimum
@@ -101,17 +109,17 @@ def merge_reply(
     return merged, given
 
 
-def conflict_reasons(kind: str, ex: Extraction, enclosed: int = 0) -> list[str]:
+def conflict_reasons(kind: str, ex: Extraction, enclosed: int = 0, specs: Specs = None) -> list[str]:
     """`enclosed`: cuántos documentos acompañaban a la solicitud. Los demás son respuestas."""
     return [
         f"{spec.label}: los documentos del envío no coinciden"
         if ex.conflicts[spec.name].source <= enclosed
         else f"{spec.label}: la respuesta del bróker no coincide con lo que ya teníamos"
-        for spec in SPECS.get(kind, [])
+        for spec in of(kind, specs)
         if spec.name in ex.conflicts
     ]
 
 
-def conflict_blocker(kind: str, ex: Extraction) -> str | None:
-    found = labels(kind, ex.conflicts)
+def conflict_blocker(kind: str, ex: Extraction, specs: Specs = None) -> str | None:
+    found = labels(kind, ex.conflicts, specs)
     return f"Elige antes qué valor vale: {', '.join(found)}" if found else None

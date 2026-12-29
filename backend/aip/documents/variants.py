@@ -2,7 +2,7 @@
 
 import io
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from PIL import Image
@@ -16,7 +16,7 @@ from reportlab.platypus import Image as Picture
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 
 from ..llm.mock import ALIASES
-from ..llm.schemas import SPECS
+from ..llm.schemas import SPECS, FieldSpec
 from ..money import euros
 from ..samples import EXTRA_FILES, SAMPLE_FILES, SCENARIOS
 from .generator import ACCENT, BODY, EXTRAS, GENERATORS, H1, fecha, letter, logo, mail_pdf
@@ -156,8 +156,10 @@ LAYOUTS: dict[str, Callable[[str, dict[str, Any]], bytes]] = {
 }
 
 
-def render(layout: str, kind: str, d: dict[str, Any]) -> bytes:
-    return LAYOUTS[layout](kind, d)
+def render(layout: str, kind: str, d: dict[str, Any], own: Sequence[FieldSpec] = ()) -> bytes:
+    """`own`: los campos de la Compañía, que solo lleva el formato estándar."""
+    printed = [(f.label, _printed(d[f.name], f.type)) for f in own if d.get(f.name) is not None]
+    return LAYOUTS[layout](kind, d | {"own": printed})
 
 
 def extras(names: tuple[str, ...], d: dict[str, Any]) -> list[tuple[str, bytes]]:

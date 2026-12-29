@@ -1,0 +1,9 @@
+casos:
+  - id: pago-1000
+    titulo: Pago justo en el umbral
+    datos: {importe: 1000, semaforo_fraude: verde, aprobado_sin_persona: sí}
+    esperado: {decision: aprobar}
+  - id: pago-1001
+    titulo: Un euro por encima
+    datos: {importe: 1001, semaforo_fraude: verde, aprobado_sin_persona: no}
+    esperado: {decision: revisar}

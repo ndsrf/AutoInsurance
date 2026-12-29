@@ -1,0 +1,17 @@
+casos:
+  - id: persona-sana
+    titulo: Persona sana de 36 años
+    datos: {edad: 36, profesion: Administrativa, fumador: no, imc: 23, antecedentes: Ninguno, capital: 150000, mortalidad: 0.859}
+    esperado: {decision: aprobar, prima: 182.25}
+  - id: edad-71
+    titulo: Un año por encima del máximo
+    datos: {edad: 71, profesion: Administrativa, fumador: no, imc: 23, antecedentes: Ninguno, capital: 150000, mortalidad: 15}
+    esperado: {decision: rechazar, prima: 3037.5}
+  - id: asma
+    titulo: Declara asma
+    datos: {edad: 36, profesion: Administrativa, fumador: no, imc: 23, antecedentes: Asma, capital: 150000, mortalidad: 0.859}
+    esperado: {decision: revisar, prima: 255.15}
+  - id: imc-30
+    titulo: Índice de masa corporal de 30
+    datos: {edad: 36, profesion: Administrativa, fumador: no, imc: 30, antecedentes: Ninguno, capital: 150000, mortalidad: 0.859}
+    esperado: {decision: revisar, prima: 227.81}

@@ -1,0 +1,11 @@
+- id: aumento-grande
+  si:
+    - aumento_suma > 0.25
+  entonces: revisar
+  motivo: "Aumento de suma asegurada superior al {limite}"
+
+- id: nueva-ubicacion
+  si:
+    - zona_nueva en [alto, sin_cobertura, desconocido]
+  entonces: revisar
+  motivo: La nueva ubicación requiere revisión

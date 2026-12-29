@@ -1,0 +1,15 @@
+casos:
+  - id: persona-sana
+    titulo: Persona sana de 36 años
+    datos: {edad: 36, profesion: Administrativa, fumador: no, imc: 23, antecedentes: Ninguno, capital: 150000, mortalidad: 0.859}
+    esperado: {decision: aprobar, prima: 193.27}
+  - id: edad-66
+    titulo: Un año por encima del máximo
+    datos: {edad: 66, profesion: Administrativa, fumador: no, imc: 23, antecedentes: Ninguno, capital: 150000, mortalidad: 10}
+    esperado: {decision: rechazar, prima: 2250}
+  - id: fumador-50
+    titulo: Fumador de 50 años
+    datos: {edad: 50, profesion: Administrativa, fumador: sí, imc: 23, antecedentes: Ninguno, capital: 150000, mortalidad: 5.1}
+    esperado: {decision: revisar, prima: 1147.5}
+# Documentos del Golden Dataset en los que esta Compañía decide otra cosa.
+documentos: {G06: revisar}

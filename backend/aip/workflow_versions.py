@@ -40,6 +40,11 @@ VERSIONS = (
         "Una actividad que la tarifa no reconoce se investiga con Consultas; sin clasificar, decide una persona",
     ),
     Version(9, "workflow-v9", "Lee todos los documentos del envío y junta sus datos"),
+    Version(
+        10,
+        "workflow-v10",
+        "Decide con el paquete de reglas de la Compañía, fijado al empezar; pide solo los campos que usa",
+    ),
 )
 CURRENT = VERSIONS[-1].number
 

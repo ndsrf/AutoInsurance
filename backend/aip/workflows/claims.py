@@ -21,6 +21,8 @@ with workflow.unsafe.imports_passed_through():
     )
     from ..money import euros
     from ..rules import claims as rules
+    from ..rules import company
+    from ..rules.finance import RULES_ENGINE
     from ..security.identity import current_identity
 
 
@@ -29,6 +31,7 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
     review_queue = Queue.CLAIMS
     review_roles = (Role.CLAIMS,)
     allows_siu = True
+    rules_roles = (Role.GOVERNANCE,)
 
     def __init__(self) -> None:
         super().__init__()
@@ -77,7 +80,10 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
                 )
         else:
             assert self.policy
-            self.cover = rules.coverage(claim, self.policy)
+            package = self.rules.package if self.rules else None
+            self.cover = rules.coverage(
+                claim, self.policy, company.coverage_types(package) if package else None
+            )
             self.fraud = await run(
                 internal.score_fraud,
                 {
@@ -90,8 +96,15 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
                 },
                 queue=config.TQ_FRAUD,
             )
-            self.decision = rules.decide_claim(self.ex, self.cover, self.fraud, self.t)
+            if package:
+                self.decision = company.decide_claim(
+                    self.ex, self.policy, self.cover, self.fraud, package, self.t["min_confidence"]
+                )
+            else:
+                self.decision = rules.decide_claim(self.ex, self.cover, self.fraud, self.t)
             data |= {"coverage": self.cover, "fraud": self.fraud}
+        if self.rules:
+            data["rules"] = {"version": self.rules.version}
         await self.project(
             "CLAIM_ASSESSED",
             title=self.policy["holder_name"] if self.policy else "Póliza sin localizar",
@@ -113,7 +126,7 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
             self.to_human("Kill Switch activado: revisión manual obligatoria")
 
         automatic = self.decision.route != Route.HUMAN_REVIEW
-        approver = "motor-de-reglas"
+        approver = RULES_ENGINE
         if not automatic:
             outcome = await self.await_human()
             approver = current_identity.get().sub

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import case_input
+from conftest import COMPANY_B, case_input
 from record_histories import FixedKeys
 from temporalio import workflow
 from temporalio.api.enums.v1 import IndexedValueType
@@ -80,14 +80,14 @@ def pinned(harness) -> list[int | None]:
 
 @live
 async def test_new_case_gets_the_current_version(harness):
-    assert workflow_versions.CURRENT == 9
+    assert workflow_versions.CURRENT == 10
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
     case = await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
     await result(case)
     order = await start_payout(harness, payout(480))
     await result(order)
-    assert [await version_of(case), await version_of(order)] == [9, 9]
-    assert pinned(harness) == [9, 9]
+    assert [await version_of(case), await version_of(order)] == [10, 10]
+    assert pinned(harness) == [10, 10]
 
 
 @live
@@ -106,10 +106,14 @@ async def test_version_survives_continue_as_new(harness):
             await asyncio.sleep(0.01)
         if len(pinned(harness)) > 1:
             break
+        harness.world.rules.setdefault(
+            "v2", COMPANY_B
+        )  # activar otras reglas no cambia las del cobro abierto
     await status(latest, "IN_TRANSIT")
     assert (await latest.describe()).run_id != case.first_execution_run_id
-    assert await version_of(latest) == 9
-    assert pinned(harness) == [9, 9]
+    assert await version_of(latest) == 10
+    assert pinned(harness) == [10, 10]
+    assert [p.rules_version for p in harness.world.patches if p.rules_version] == ["v1", "v1"]
     await latest.terminate()
 
 
@@ -142,7 +146,8 @@ def test_open_cases_by_version():
         (6, 0, False),
         (7, 0, False),
         (8, 0, False),
-        (9, 0, True),
+        (9, 0, False),
+        (10, 0, True),
     ]
 
 

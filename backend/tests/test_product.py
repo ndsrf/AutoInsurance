@@ -15,6 +15,7 @@ from aip.contracts import Authority, Identity, ProductConfig
 from aip.evals.runner import agent_config
 from aip.products import COVERAGES, INITIAL, problems
 from aip.reference import SITES
+from aip.rulebook import Step
 from aip.rules.claims import COVERAGE_BY_TYPE
 from aip.security.identity import authenticated
 from aip.services.gateway.app import app
@@ -165,18 +166,18 @@ def last(h, key: str):
 
 
 @live
-async def test_policy_is_issued_with_the_active_product(harness):
-    harness.world.activate(changed(deductible=300, coverages=["Incendio", "Agua"]))
+async def test_policy_is_issued_with_the_active_rules(harness):
+    harness.world.use_rules("property", franquicia=300, coberturas=["Incendio", "Agua"])
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
     await result(await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id))
     sent = harness.world.pas["policy"]
-    assert (sent["product_version"], sent["deductible"]) == ("v2", 300)
+    assert (sent["rules_version"], sent["deductible"]) == ("v2", 300)
     assert sent["terms"]["coberturas"] == ["Incendio", "Agua"]
-    assert last(harness, "product") == {"lob": "PROPERTY", "version": "v2"}
+    assert last(harness, "rules") == {"version": "v2"}
 
 
 @live
-async def test_an_open_case_keeps_its_product_version(harness):
+async def test_an_open_case_keeps_its_rules_version(harness):
     async def start():
         inp = case_input("PROPERTY", "SOL", scenario("property_low_confidence"))
         return await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
@@ -184,15 +185,18 @@ async def test_an_open_case_keeps_its_product_version(harness):
     case = await start()
     await reviewing(harness, case)
     before = last(harness, "rating")["premium"]
-    harness.world.activate(changed(factors={"no_protection": 5, "hoses": 5}, deductible=900))
+    dearer = harness.world.rules["v1"].model_copy(deep=True)
+    dearer.property.condiciones.franquicia = 900
+    dearer.property.prima.pasos.append(Step(nombre="Recargo", fijo=5))
+    harness.world.publish(dearer)
     await correct_and_approve(harness, case, {"superficie": "6500"})
     await result(case)
     sent = harness.world.pas["policy"]
-    assert (sent["product_version"], sent["deductible"], sent["premium"]) == ("v1", 150, before)
+    assert (sent["rules_version"], sent["deductible"], sent["premium"]) == ("v1", 150, before)
     harness.world.patches.clear()
     following = await start()
     await reviewing(harness, following)
-    assert last(harness, "product")["version"] == "v2"
+    assert last(harness, "rules")["version"] == "v2"
     assert last(harness, "rating")["premium"] > before
     await following.terminate()
 

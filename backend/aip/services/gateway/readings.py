@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
@@ -14,18 +15,26 @@ from temporalio.exceptions import ApplicationError
 from ...activities.budget import reservation
 from ...activities.core import load_agent_config
 from ...contracts import Identity, Kind, Role
-from ...db import AuditEvent, Case, LlmCall, ReadingReview, dump
+from ...db import AuditEvent, Case, ReadingReview, dump
 from ...documents.classify import classify
 from ...documents.reader import InvalidDocument, inspect, read_pages
-from ...llm.client import Attempt, ProviderError
+from ...llm.client import ProviderError
 from ...llm.reading import interpret
-from ...llm.schemas import SPECS
+from ...llm.schemas import SPECS, FieldSpec
 from ...registry import AGENT_BY_KIND
 from ...rules.reading import confirmation_reason
 from ...security.access import CASEWORK
 from ...security.identity import require
 from ..common import Db
-from .deps import check_visible, require_case_authority, visible_kinds, workflow_update
+from .deps import (
+    check_visible,
+    counter,
+    fields_now,
+    fields_of,
+    require_case_authority,
+    visible_kinds,
+    workflow_update,
+)
 
 router = APIRouter(prefix="/readings", tags=["Lecturas"])
 caseworker = require(*CASEWORK)
@@ -36,11 +45,11 @@ MANUAL = "Corregido a mano"
 OPEN = ("PENDING_REVIEW", "WAITING_BROKER")  # admiten correcciones
 
 
-def _view(case: Case, review: ReadingReview | None) -> dict[str, Any]:
+def _view(case: Case, review: ReadingReview | None, specs: Sequence[FieldSpec]) -> dict[str, Any]:
     ex = case.data["extraction"]
     doubts = [
         spec.name
-        for spec in SPECS[case.kind]
+        for spec in specs
         if spec.critical and (ex["fields"].get(spec.name) or {}).get("confidence", 0) < 0.9
     ]
     return {
@@ -82,7 +91,7 @@ async def _recent(s: Db, ident: Identity) -> list[tuple[Case, ReadingReview | No
 @router.get("")
 async def readings(s: Db, limit: int = 200, ident: Identity = Depends(caseworker)) -> list[dict[str, Any]]:
     """Primero lo pendiente de revisar que no llevaba un formato conocido."""
-    rows = [_view(c, r) for c, r in await _recent(s, ident)]
+    rows = [_view(c, r, await fields_of(s, c)) for c, r in await _recent(s, ident)]
     rows.sort(key=lambda v: (v["review"] is not None, v["reading"]["format"] == "STANDARD"))
     return rows[: min(limit, 500)]
 
@@ -105,7 +114,7 @@ async def summary(s: Db, ident: Identity = Depends(caseworker)) -> list[dict[str
             g["wrong"].update(review.wrong)
     out = []
     for (broker, kind, fmt), g in sorted(groups.items()):
-        labels = {spec.name: spec.label for spec in SPECS[kind]}
+        labels = {spec.name: spec.label for spec in await fields_now(s, kind)}
         out.append(
             {
                 "broker_id": broker,
@@ -136,7 +145,7 @@ async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(ca
         raise HTTPException(404, "Este expediente no tiene una lectura de PDF que revisar")
     if await s.get(ReadingReview, case_id):
         raise HTTPException(409, "Esta lectura ya está revisada")
-    names = {spec.name for spec in SPECS[case.kind]}
+    names = {spec.name for spec in await fields_of(s, case)}
     if unknown := set(body.wrong) - names:
         raise HTTPException(422, f"Campos desconocidos: {', '.join(sorted(unknown))}")
     values = {k: v.strip() for k, v in body.wrong.items() if v.strip()}
@@ -178,27 +187,10 @@ async def preview(
     cfg = await load_agent_config(AGENT_BY_KIND[kind])
     digest = hashlib.sha256(data).hexdigest()
 
-    async def count(a: Attempt) -> None:
-        # Sin Expediente, pero el consumo cuenta igual.
-        s.add(
-            LlmCall(
-                workflow_id=f"preview:{ident.sub}",
-                agent_id=a.agent_id,
-                config_version=a.config_version,
-                prompt_version=a.prompt_version,
-                provider=a.provider,
-                model=a.model,
-                document_sha256=digest,
-                tokens_in=a.tokens_in,
-                tokens_out=a.tokens_out,
-                latency_ms=a.latency_ms,
-                error=a.error,
-            )
-        )
-        await s.commit()
-
+    count = counter(s, f"preview:{ident.sub}", digest)
+    specs = await fields_now(s, kind)
     try:
-        ex, _ = await interpret(cfg, kind, pages, reservation(cfg, None), count)
+        ex, _ = await interpret(cfg, kind, pages, reservation(cfg, None), count, specs=specs)
     except ProviderError as e:
         raise HTTPException(503, str(e)) from e
     except ApplicationError as e:

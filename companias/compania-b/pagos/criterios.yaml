@@ -1,0 +1,6 @@
+- id: nadie-lo-ha-visto
+  si:
+    - aprobado_sin_persona = sí
+    - importe > 300
+  entonces: revisar
+  motivo: "Más de {limite} aprobados sin que nadie viera el siniestro"

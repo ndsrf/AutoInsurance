@@ -1,0 +1,327 @@
+"""Motor que aplica el paquete de reglas de una Compañía a los datos de un Expediente (ADR 013).
+
+No conoce ninguna Compañía. Recibe datos ya comprobados y dice qué criterios saltan y qué precio sale. Los
+controles que ningún paquete puede quitar están en `company.py`, por encima de esto.
+"""
+
+import math
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from ..contracts import Rating
+from ..money import euros
+from ..rulebook import BASES, PLACEHOLDER, Condition, Example, Fact, Package, Price, Rule, Step
+
+COMPARE = {
+    "<": lambda a, b: a < b,
+    "<=": lambda a, b: a <= b,
+    ">": lambda a, b: a > b,
+    ">=": lambda a, b: a >= b,
+    "=": lambda a, b: a == b,
+    "!=": lambda a, b: a != b,
+}
+
+
+@dataclass
+class Data:
+    """Lo que se sabe de un Expediente. `unknown` dice por qué falta un dato que debería constar."""
+
+    values: dict[str, Any]
+    unknown: dict[str, str] = field(default_factory=dict)
+    alternatives: dict[str, str] = field(default_factory=dict)  # si un texto no se reconoce, prueba con este
+    # Campos propios: los que no se aplican a este riesgo, y los que faltan y se cobran como dice la Compañía.
+    not_applicable: set[str] = field(default_factory=set)
+    surcharged: set[str] = field(default_factory=set)
+
+
+@dataclass
+class Fired:
+    rule: Rule
+    reason: str
+
+
+@dataclass
+class Verdict:
+    """Todo lo que ha saltado, sin decidir todavía."""
+
+    rating: Rating | None = None
+    fired: list[Fired] = field(default_factory=list)
+    limits: list[str] = field(default_factory=list)  # límites automáticos superados
+    unknown: list[str] = field(default_factory=list)  # datos que las reglas usan y no constan
+
+    def of(self, then: str) -> list[Fired]:
+        return [f for f in self.fired if f.rule.entonces == then]
+
+    def reviews(self) -> list[str]:
+        return list(dict.fromkeys([*self.unknown, *self.limits, *(f.reason for f in self.of("revisar"))]))
+
+    def outcome(self) -> str:
+        """La más estricta gana."""
+        for then in ("rechazar", "siu"):
+            if self.of(then):
+                return then
+        return "revisar" if self.reviews() else "aprobar"
+
+
+def _show(fact: Fact, value: Any) -> str:
+    if fact.type == "dinero":
+        return euros(float(value), 0)
+    if fact.type == "proporcion":
+        return f"{value:.0%}"
+    if isinstance(value, bool):
+        return "sí" if value else "no"
+    return f"{value:g}" if isinstance(value, int | float) else str(value)
+
+
+def _word(c: Condition, value: Any) -> str | None:
+    text = str(value).lower()
+    return next((w for w in c.valor if w.lower() in text), None) if isinstance(c.valor, list) else None
+
+
+def holds(c: Condition, value: Any) -> bool:
+    if c.op == "contiene":
+        return _word(c, value) is not None
+    if c.op == "en":
+        return isinstance(c.valor, list) and value in c.valor
+    return COMPARE[c.op](value, c.valor)
+
+
+def _reason(rule: Rule, facts: dict[str, Fact], data: Data, met: list[Condition]) -> str:
+    def fill(name: str) -> str:
+        if name == "limite":
+            numeric = [c for c in [*met, *rule.conditions()] if type(c.valor) is float]
+            return _show(facts[numeric[0].dato], numeric[0].valor)
+        if name == "coincide":
+            return next((w for c in met if c.op == "contiene" and (w := _word(c, data.values[c.dato]))), "")
+        value = data.values.get(name)
+        return "sin dato" if value is None else _show(facts[name], value)
+
+    return PLACEHOLDER.sub(lambda m: fill(m[1]), rule.motivo)
+
+
+def fire(rule: Rule, facts: dict[str, Fact], data: Data) -> tuple[Fired | None, list[str]]:
+    """El criterio, si salta. Si un dato que falta podría hacerlo saltar, por qué falta."""
+
+    def check(c: Condition) -> bool | None:
+        if c.dato in data.not_applicable:
+            return False
+        value = data.values.get(c.dato)
+        return None if value is None else holds(c, value)
+
+    every = [(c, check(c)) for c in rule.si]
+    some = [(c, check(c)) for c in rule.si_alguna]
+    if any(r is False for _, r in every) or (some and all(r is False for _, r in some)):
+        return None, []
+    sure = all(r for _, r in every) and (not some or any(r for _, r in some))
+    if sure:
+        met = [c for c, r in [*every, *some] if r]
+        return Fired(rule, _reason(rule, facts, data, met)), []
+    return None, [data.unknown[c.dato] for c, r in [*every, *some] if r is None and c.dato in data.unknown]
+
+
+# --- Precio ----------------------------------------------------------------------------------
+def _value(step: Step, fact: Fact, data: Data) -> float | None:
+    """El valor de un paso, o None si el dato no consta o no se reconoce."""
+    value = data.values.get(fact.name)
+    if value is None:
+        return None
+    if step.tramos is not None:
+        return next((b.vale for b in step.tramos if value < b.menor_que), step.resto)
+    if step.por_cada_uno is not None:
+        return 1 + step.por_cada_uno * value
+    if step.valores is None:
+        return float(value)  # la tasa es el propio dato
+    if fact.type == "texto":
+        for text in (value, data.alternatives.get(fact.name)):
+            if text and (found := next((v.vale for v in step.valores if v.es in str(text).lower()), None)):
+                return found
+        return step.resto
+    named = ("sí" if value else "no") if isinstance(value, bool) else value
+    return next((v.vale for v in step.valores if v.es == named), step.resto)
+
+
+def price(rules: Price, facts: dict[str, Fact], data: Data) -> tuple[Rating, list[str]]:
+    """La prima y los datos que se han supuesto para calcularla. Si hay alguno, decide una persona."""
+    steps, assumed, load, classified = [], [], [], True
+    for s in rules.pasos:
+        if s.fijo is not None:
+            steps.append({"label": s.nombre, "factor": round(s.fijo, s.decimales or 4)})
+            continue
+        fact = facts[s.dato or ""]
+        if fact.name in data.not_applicable:
+            continue
+        found = _value(s, fact, data)
+        if found is None:
+            # `problems` exige este valor para todo dato que puede faltar.
+            assert s.si_no_consta is not None, s.nombre
+            found = s.si_no_consta
+            if fact.name not in data.surcharged:
+                classified = classified and fact.type != "texto"
+                assumed.append(data.unknown.get(fact.name) or f"{fact.label} sin clasificar en la tarifa")
+        if s.tasa_por_mil:
+            label = f"{s.nombre} ({round(found, 6):g} por mil)"
+            steps.append({"label": label, "factor": round(found / 1000, s.decimales or 6)})
+        else:
+            steps.append({"label": s.nombre, "factor": round(found, s.decimales or 4)})
+            load.append(steps[-1]["factor"])
+    premium = float(data.values.get(rules.base) or 0) * math.prod(s["factor"] for s in steps)
+    risk = math.prod(load)
+    profile = (
+        "alto" if risk >= rules.perfil.alto_desde else "medio" if risk >= rules.perfil.medio_desde else "bajo"
+    )
+    rating = Rating(
+        premium=round(max(premium, rules.prima_minima), 2),
+        classified=classified,
+        risk_profile=profile,
+        breakdown=steps,
+    )
+    return rating, assumed
+
+
+# --- Todo junto ---------------------------------------------------------------------------------
+LIMITED = {
+    "property": ("suma_asegurada", "Suma asegurada por encima del límite automático ({})"),
+    "life": ("capital", "Capital por encima del límite automático ({})"),
+    "suplementos": ("suma_nueva", "Nueva suma asegurada por encima del límite automático ({})"),
+    "siniestros": ("importe_a_pagar", "Importe por encima del límite automático ({})"),
+    "pagos": ("importe", "Importe superior al umbral automático ({})"),
+}
+
+
+def _over(section: str, package: Package, data: Data) -> list[str]:
+    terms = package.section(section).condiciones
+    if section == "primas":
+        off = data.values["importe_recibido"] - data.values["importe_esperado"]
+        if data.values["diferencia"] <= terms.tolerancia:
+            return []
+        return [f"Descuadre de {euros(off, signed=True)} respecto a la prima del PAS"]
+    name, text = LIMITED[section]
+    value = data.values.get(name)
+    if value is not None and float(value) > terms.automatico_hasta:
+        return [text.format(euros(terms.automatico_hasta, 0))]
+    return []
+
+
+def judge(section: str, package: Package, data: Data, complete: bool = True) -> Verdict:
+    """Aplica una sección del paquete. Sin todos los datos (`complete`) no hay precio."""
+    out, rules, facts = Verdict(), package.section(section), package.facts(section)
+    if section in BASES:
+        if complete:
+            out.rating, out.unknown = price(rules.prima, facts, data)
+            data = replace(data, values={**data.values, "prima": out.rating.premium})
+        else:
+            # Lo que falta fuera del documento se dice igual: la prima lo va a necesitar.
+            used = [s.dato for s in rules.prima.pasos if s.dato]
+            out.unknown = [data.unknown[d] for d in used if d in data.unknown]
+    out.limits = _over(section, package, data)
+    for rule in rules.criterios:
+        fired, missing = fire(rule, facts, data)
+        out.unknown += missing
+        if fired:
+            out.fired.append(fired)
+    out.unknown = list(dict.fromkeys(out.unknown))
+    return out
+
+
+def priced_fields(section: str, package: Package) -> set[str]:
+    """Campos del documento sin los que no hay prima."""
+    names = {BASES[section], *(s.dato for s in package.section(section).prima.pasos if s.dato)}
+    facts = package.facts(section)
+    return {source for n in names for source in facts[n].sources}
+
+
+def used_fields(section: str, package: Package) -> set[str]:
+    """Campos del documento de los que dependen las reglas de esta Compañía. Nadie los apunta aparte."""
+    facts = package.facts(section)
+    names = {c.dato for r in package.section(section).criterios for c in r.conditions()}
+    names |= {c.dato for f in package.own_fields(section) for c in f.solo_si}
+    used = {source for n in names for source in facts[n].sources}
+    return used | (priced_fields(section, package) if section in BASES else set())
+
+
+def own_data(
+    section: str, package: Package, values: dict[str, Any], doubtful: set[str] | None = None
+) -> Data:
+    """Los campos propios de la Compañía: su valor, por qué falta o por qué no hace falta.
+
+    `doubtful`: los que quizá estén en el documento sin haberse entendido. Esos no se cobran como si faltaran."""
+    out, facts = Data({}), package.facts(section)
+    for f in package.own_fields(section):
+        met = [
+            None if values.get(c.dato) is None else holds(c, _simple(facts[c.dato], values))
+            for c in f.solo_si
+        ]
+        if not all(met):
+            out.not_applicable.add(f.id)  # si no se sabe, falta un dato que sí se pide
+        elif (value := values.get(f.id)) is not None:
+            out.values[f.id] = value
+        elif f.si_falta == "recargo" and f.id not in (doubtful or ()):
+            out.surcharged.add(f.id)
+        elif f.si_falta != "pedir":  # lo que se pide ya consta como duda del documento
+            out.unknown[f.id] = f"No consta: {f.etiqueta}"
+    return out
+
+
+def _simple(fact: Fact, values: dict[str, Any]) -> Any:
+    raw = values[fact.name]
+    return protection(str(raw)) if fact.name == "proteccion" and raw not in fact.options else raw
+
+
+def protection(text: str) -> str:
+    low = text.lower()
+    if "rociadores" in low and "sin rociadores" not in low:
+        return "rociadores"
+    return "bie" if "bie" in low else "ninguna"
+
+
+def prices_by(section: str, package: Package, fact: str) -> Step | None:
+    return next((s for s in package.section(section).prima.pasos if s.dato == fact), None)
+
+
+# --- Casos de la Compañía -----------------------------------------------------------------------------
+def try_example(section: str, package: Package, case: Example) -> dict[str, Any]:
+    """Un caso del paquete, con sus datos escritos a mano: aquí no hay documento ni IA."""
+    values = dict(case.datos)
+    if section == "primas":
+        values["diferencia"] = round(abs(values["importe_recibido"] - values["importe_esperado"]), 2)
+    if section == "life" and "antecedentes" in values:
+        values.setdefault("con_antecedentes", declares_history(values["antecedentes"]))
+    if {"anio_construccion", "anio_catastro"} <= set(values):
+        values["diferencia_catastro"] = abs(values["anio_construccion"] - values["anio_catastro"])
+    facts = package.facts(section)
+    own = own_data(section, package, values)
+    # Lo que no se escribe en el caso no consta. Catastro es la excepción: tampoco en un Expediente es una duda.
+    silent = ("prima", "anio_catastro", "diferencia_catastro")
+    absent = {n: f"No consta: {f.label}" for n, f in facts.items() if n not in values and n not in silent}
+    for n in own.not_applicable | own.surcharged:
+        values.pop(n, None)
+        absent.pop(n, None)
+    steps = package.section(section).prima.pasos if section in BASES else []
+    wanted = [f.id for f in package.own_fields(section) if f.si_falta == "pedir"]
+    missing = [
+        facts[s.dato].label
+        for s in steps
+        if s.dato in absent and (s.si_no_consta is None or s.dato in wanted)
+    ]
+    data = Data(values, absent if section in BASES else {}, {}, own.not_applicable, own.surcharged)
+    verdict = judge(section, package, data, complete=not missing)
+    verdict.unknown += [m for m in (f"No consta: {x}" for x in missing) if m not in verdict.unknown]
+    premium = verdict.rating.premium if verdict.rating else None
+    ok = verdict.outcome() == case.esperado.decision
+    if case.esperado.prima is not None:
+        ok = ok and premium is not None and abs(premium - case.esperado.prima) < 0.005
+    return {
+        "id": case.id,
+        "section": section,
+        "title": case.titulo,
+        "expected": case.esperado.decision,
+        "got": verdict.outcome(),
+        "premium_expected": case.esperado.prima,
+        "premium": premium,
+        "reasons": [f.reason for f in verdict.of("rechazar") + verdict.of("siu")] + verdict.reviews(),
+        "ok": ok,
+    }
+
+
+def declares_history(text: Any) -> bool:
+    return str(text or "").strip().lower() not in ("", "ninguno", "ninguna")

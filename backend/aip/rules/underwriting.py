@@ -1,6 +1,7 @@
 """Rating y decisión de suscripción. Funciones puras: aquí decide el código, no el modelo."""
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
 from ..contracts import Decision, Evidence, Extraction, ProductTerms, Rating, Route
@@ -137,9 +138,12 @@ def unverified(spec: FieldSpec, f: Evidence) -> str:
     return f"{spec.label}: {f.note or 'sin verificar'}"
 
 
-def critical_doubts(kind: str, ex: Extraction, minimum: float) -> list[str]:
+def critical_doubts(
+    kind: str, ex: Extraction, minimum: float, specs: Sequence[FieldSpec] | None = None
+) -> list[str]:
+    """`specs`: los campos de la Compañía, desde la v10. Sin ellos, los de siempre."""
     doubts = []
-    for spec in SPECS[kind]:
+    for spec in SPECS[kind] if specs is None else specs:
         f = ex.fields.get(spec.name, Evidence())
         if not spec.critical or f.confidence >= minimum:
             continue

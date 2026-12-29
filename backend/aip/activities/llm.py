@@ -6,10 +6,12 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from ..contracts import AgentConfig, DocumentRef, Extraction, Kind, LookupChoice, LookupStep
-from ..db import LlmCall, Session
+from ..db import LlmCall, RuleVersion, Session
 from ..llm import research
 from ..llm.client import Attempt, Tracer
 from ..llm.reading import read_document
+from ..rulebook_store import package_of
+from ..rules.form import fields
 from ..security.crypto import KeyDestroyed, key_id_for
 from ..storage import IntegrityError, load_document, store_trace
 from .budget import check_kill_switch, reservation
@@ -45,10 +47,18 @@ def _tracer(workflow_id: str, document_sha256: str | None) -> Tracer:
 
 
 @activity.defn
-async def extract_document(kind: Kind, doc: DocumentRef, cfg: AgentConfig) -> Extraction:
+async def extract_document(
+    kind: Kind, doc: DocumentRef, cfg: AgentConfig, rules_version: str | None = None
+) -> Extraction:
+    """`rules_version`: la que dice qué campos lleva la solicitud. Sin ella, los de siempre."""
     await check_kill_switch(cfg.agent_id)
     workflow_id = activity.info().workflow_id
     reserve = reservation(cfg, workflow_id)
+
+    specs = None
+    if rules_version:
+        async with Session() as s:
+            specs = fields(kind, package_of(await s.get_one(RuleVersion, rules_version)))
 
     try:
         data = await load_document(doc)
@@ -57,7 +67,7 @@ async def extract_document(kind: Kind, doc: DocumentRef, cfg: AgentConfig) -> Ex
             f"Documento no legible: {e}", type="DocumentIntegrity", non_retryable=True
         ) from e
 
-    result, _ = await read_document(cfg, kind, data, reserve, _tracer(workflow_id, doc.sha256))
+    result, _ = await read_document(cfg, kind, data, reserve, _tracer(workflow_id, doc.sha256), specs)
     return result
 
 

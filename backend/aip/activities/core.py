@@ -9,9 +9,27 @@ from sqlalchemy.dialects.postgresql import insert
 from temporalio import activity
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 
-from .. import config, staffing
-from ..contracts import AgentConfig, AssignRequest, Authority, CasePatch, PayoutInput, ProductConfig
-from ..db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, Notification, ProductVersion, Session
+from .. import config, rulebook_store, staffing
+from ..contracts import (
+    AgentConfig,
+    AssignRequest,
+    Authority,
+    CasePatch,
+    PayoutInput,
+    ProductConfig,
+    RulesConfig,
+)
+from ..db import (
+    AgentVersion,
+    AuditEvent,
+    Case,
+    Customer,
+    KillSwitch,
+    Notification,
+    ProductVersion,
+    RuleVersion,
+    Session,
+)
 from ..registry import INGESTION, READERS
 from ..security.crypto import customer_ref, key_id_for
 from ..security.identity import current_identity
@@ -70,6 +88,19 @@ async def load_product(lob: str, version: str | None = None) -> ProductConfig:
         row = (await s.scalars(select(ProductVersion).where(ProductVersion.lob == lob, wanted))).one()
         responsible = await staffing.person(s, row.responsible)
     return ProductConfig(lob=lob, version=row.version, terms=row.terms, responsible=responsible)
+
+
+@activity.defn
+async def load_rules(version: str | None = None) -> RulesConfig:
+    """Las reglas de esa versión o, sin ella, las que rigen ahora. El workflow las conserva."""
+    async with Session() as s:
+        row = await s.get_one(RuleVersion, version) if version else await rulebook_store.active(s)
+        owners = {section: await staffing.person(s, sub) for section, sub in row.responsibles.items()}
+    return RulesConfig(
+        version=row.version,
+        package=rulebook_store.package_of(row),
+        responsibles={section: p for section, p in owners.items() if p},
+    )
 
 
 async def kill_switch_engaged(agent_id: str) -> bool:
@@ -144,7 +175,15 @@ async def project_case(patch: CasePatch) -> None:
         case = await s.get(Case, patch.case_id, with_for_update=True)
         if case is None:
             raise RuntimeError(f"Expediente {patch.case_id} inexistente")
-        for name in ("status", "route", "policy_id", "config_version", "workflow_version", "title"):
+        for name in (
+            "status",
+            "route",
+            "policy_id",
+            "config_version",
+            "workflow_version",
+            "rules_version",
+            "title",
+        ):
             if (v := getattr(patch, name)) is not None:
                 setattr(case, name, v)
         for name in ("amount", "premium"):
@@ -226,6 +265,7 @@ async def start_payout(order: PayoutInput) -> str:
 ACTIVITIES = [
     load_agent_config,
     load_product,
+    load_rules,
     is_kill_switch_engaged,
     bind_customer,
     load_authority,

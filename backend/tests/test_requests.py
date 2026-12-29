@@ -111,7 +111,7 @@ async def test_an_unread_page_may_hold_the_answer():
 async def test_the_golden_dataset_blocks_a_needless_request(monkeypatch):
     assert (await runner.run_evals())["needless_requests"] == []
     # Sin la segunda mirada, lo que el modelo no encuentra parece que no está.
-    monkeypatch.setattr(traces, "explain_gaps", lambda kind, fields, pages: fields)
+    monkeypatch.setattr(traces, "explain_gaps", lambda kind, fields, *_: fields)
     report = await runner.run_evals()
     assert {"G14", "G15"} <= set(report["needless_requests"]) and not report["passed"]
 

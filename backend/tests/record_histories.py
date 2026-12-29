@@ -15,13 +15,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from conftest import ANA, CARLOS, DAVID, LAURA, MARTA, Harness, World, case_input, running
+from conftest import ANA, CARLOS, COMPANY_B, DAVID, LAURA, MARTA, Harness, World, case_input, running
 from temporalio.testing import WorkflowEnvironment
 from test_workflows import APPROVE, payout, premium, result, reviewing, scenario, start_payout, status
 
 from aip.contracts import (
     Action,
     BrokerReply,
+    ChangeRules,
     DocType,
     DocumentRef,
     ReadFormat,
@@ -85,6 +86,29 @@ async def property_reassigned_open(h):
     await reviewing(h, handle)
     await h.update(handle, MARTA, "reassign", ReassignRequest(reason="Ana está de visita"))
     await h.update(handle, CARLOS, "submit_decision", APPROVE)
+    return handle
+
+
+async def property_rules_changed_open(h):
+    """Se activan otras reglas con una firma puesta y un sénior le pasa el Expediente: se recalcula sin firmas."""
+    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
+    await reviewing(h, handle)
+    await h.update(handle, ANA, "submit_decision", APPROVE)
+    h.world.use_rules("property", franquicia=500)
+    h.world.limits[MARTA.sub] = {"PROPERTY": 1}
+    await h.update(handle, MARTA, "change_rules", ChangeRules(reason="El cliente pide la franquicia nueva"))
+    await event(h, "RULES_CHANGED")
+    return handle
+
+
+async def restaurant_waiting_open(h):
+    """Otra Compañía, con campos propios: pide solo el que le falta."""
+    h.world.rules = {"v1": COMPANY_B}
+    data = scenario("property_auto") | {"actividad": "Restaurante", "suma_asegurada": 300_000}
+    handle = await h.start(
+        "PropertyUnderwritingWorkflow", case_input("PROPERTY", "SOL", data), "SOL-restaurante"
+    )
+    await status(handle, "WAITING_BROKER")
     return handle
 
 
@@ -278,6 +302,8 @@ SITUATIONS = [
     property_corrected,
     property_other_format_open,
     claim_with_enclosures_open,
+    property_rules_changed_open,
+    restaurant_waiting_open,
     property_researched,
     property_researched_again_open,
     life_waiting_broker_open,

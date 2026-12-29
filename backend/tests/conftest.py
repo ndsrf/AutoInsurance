@@ -7,6 +7,7 @@ import uuid
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest_asyncio
@@ -31,11 +32,14 @@ from aip.contracts import (
     PayoutInput,
     Person,
     ProductConfig,
+    RulesConfig,
 )
 from aip.llm import research
 from aip.llm.client import from_structured
 from aip.lookups import LOOKUPS
 from aip.reference import BENEFICIARIES, SEED_POLICIES
+from aip.rulebook import SECTIONS, Package
+from aip.rulebook_files import check, read_folder
 from aip.rules import authority
 from aip.rules.finance import valid_iban
 from aip.security.crypto import LocalKeys
@@ -47,6 +51,8 @@ from aip.worker import RUNNER, WORKFLOWS
 # Sin base de ejemplos: los tests corren sobre el repositorio en solo lectura.
 settings.register_profile("aip", database=None, deadline=None)
 settings.load_profile("aip")
+
+COMPANY_A, COMPANY_B = (read_folder(Path(config.COMPANIES_DIR) / f"compania-{x}") for x in "ab")
 
 ANA = Identity(sub="ana.underwriter", name="Ana", roles=["underwriter"])
 CARLOS = Identity(sub="carlos.qa", name="Carlos", roles=["underwriter", "senior_underwriter"])
@@ -87,6 +93,8 @@ class World:
         self.thresholds: dict[str, dict[str, float]] = {}
         self.products = {(p.lob, p.version): p for p in products.INITIAL.values()}
         self.active = dict.fromkeys(products.INITIAL, products.INITIAL_VERSION)
+        # Las reglas de la Compañía A en vigor; `use_rules` publica otra versión.
+        self.rules = {"v1": COMPANY_A}
         self.policies: dict[str, dict[str, Any]] = {}
         self.fraud = {"score": 0.04, "level": "GREEN", "alerts": []}
         self.cap_available = True
@@ -123,6 +131,17 @@ class World:
         self.products[product.lob, product.version] = product
         self.active[product.lob] = product.version
 
+    def use_rules(self, section: str, **terms: Any) -> str:
+        """Publica una versión con otras condiciones en una sección. Rige para los Expedientes nuevos."""
+        raw = list(self.rules.values())[-1].model_dump(mode="json")
+        raw[section]["condiciones"] |= terms
+        return self.publish(check(raw))
+
+    def publish(self, package: Package) -> str:
+        version = f"v{len(self.rules) + 1}"
+        self.rules[version] = package
+        return version
+
     def activities(self) -> list[Any]:
         w = self
 
@@ -153,6 +172,15 @@ class World:
         @activity.defn
         async def load_product(lob: str, version: str | None = None) -> ProductConfig:
             return w.products[lob, version or w.active[lob]]
+
+        @activity.defn
+        async def load_rules(version: str | None = None) -> RulesConfig:
+            version = version or list(w.rules)[-1]
+            return RulesConfig(
+                version=version,
+                package=w.rules[version],
+                responsibles=dict.fromkeys(SECTIONS, Person(sub=MARTA.sub, name=MARTA.name)),
+            )
 
         @activity.defn
         async def is_kill_switch_engaged(agent_id: str) -> bool:
@@ -187,7 +215,9 @@ class World:
             return f"payout-{order.claim_id}"
 
         @activity.defn
-        async def extract_document(kind: Any, doc: DocumentRef, cfg: AgentConfig) -> Extraction:
+        async def extract_document(
+            kind: Any, doc: DocumentRef, cfg: AgentConfig, rules_version: str | None = None
+        ) -> Extraction:
             w.opened.append(doc.filename)
             read = w.read.get(doc.filename) if isinstance(w.read, dict) else w.read
             if read:

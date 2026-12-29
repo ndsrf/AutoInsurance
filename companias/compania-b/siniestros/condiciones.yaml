@@ -1,0 +1,2 @@
+automatico_hasta: 800
+cobertura_por_tipo: {incendio: Incendio, agua: Agua, robo: Robo, hurto: Robo, fallecimiento: Fallecimiento}

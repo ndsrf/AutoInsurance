@@ -5,6 +5,7 @@ encuentra, deja la frase para que una persona la lea antes de pedírselo al bró
 """
 
 import re
+from collections.abc import Sequence
 
 from ..contracts import Evidence, Gap
 from ..documents.formats import FOOTER, FORMATS, HEADING
@@ -57,11 +58,14 @@ def _clean(kind: str, page: str) -> list[str]:
     return [x for x in lines if x and x not in titles and not HEADING.fullmatch(x)]
 
 
-def _look(kind: str, spec: FieldSpec, pages: list[str]) -> Evidence:
+def _look(kind: str, spec: FieldSpec, pages: list[str], specs: Sequence[FieldSpec]) -> Evidence:
     blank: Evidence | None = None
     label = re.compile(rf"(?:{_names(spec)})\s*(?:[:.]\s*(?P<v>.*)|\s(?P<w>.*))?", re.IGNORECASE)
-    anyone = re.compile(rf"(?:{'|'.join(_names(s) for s in SPECS[kind])})\s*(?:[:.]|$)", re.IGNORECASE)
-    words = re.compile(WORDS[spec.name], re.IGNORECASE) if spec.name in WORDS else None
+    anyone = re.compile(rf"(?:{'|'.join(_names(s) for s in specs)})\s*(?:[:.]|$)", re.IGNORECASE)
+    own = spec.name not in {s.name for s in SPECS[kind]}
+    # De un campo propio de la Compañía solo se sabe cómo se llama.
+    hint = re.escape(spec.label) if own else WORDS.get(spec.name)
+    words = re.compile(hint, re.IGNORECASE) if hint else None
     for number, page in enumerate(pages, 1):
         lines = _clean(kind, page)
         for i, line in enumerate(lines):
@@ -85,18 +89,24 @@ def _look(kind: str, spec: FieldSpec, pages: list[str]) -> Evidence:
     return blank or Evidence(note="No aparece en el documento", gap=Gap.ABSENT)
 
 
-def explain_gaps(kind: str, fields: dict[str, Evidence], pages: list[str]) -> dict[str, Evidence]:
+def explain_gaps(
+    kind: str, fields: dict[str, Evidence], pages: list[str], specs: Sequence[FieldSpec] | None = None
+) -> dict[str, Evidence]:
+    specs = SPECS[kind] if specs is None else specs
     out = dict(fields)
-    for spec in SPECS[kind]:
+    for spec in specs:
         if out[spec.name].gap == Gap.ABSENT:
-            out[spec.name] = _look(kind, spec, pages)
+            out[spec.name] = _look(kind, spec, pages, specs)
     return out
 
 
-def mentioned(kind: str, names: list[str], pages: list[str]) -> list[str]:
+def mentioned(
+    kind: str, names: list[str], pages: list[str], specs: Sequence[FieldSpec] | None = None
+) -> list[str]:
     """Datos de los que habla el texto. No dice cuánto valen."""
     # En un correo caben varios datos en la misma frase: cada nombre empieza un renglón.
-    every = "|".join(_names(s) for s in SPECS[kind])
+    specs = SPECS[kind] if specs is None else specs
+    every = "|".join(_names(s) for s in specs)
     pages = [re.sub(rf"(?i)(?<!\w)(?=(?:{every})\s*:)", "\n", page) for page in pages]
-    specs = [s for s in SPECS[kind] if s.name in names]
-    return [s.name for s in specs if _look(kind, s, pages).gap == Gap.UNCLEAR]
+    wanted = [s for s in specs if s.name in names]
+    return [s.name for s in wanted if _look(kind, s, pages, specs).gap == Gap.UNCLEAR]

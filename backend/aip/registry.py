@@ -30,6 +30,8 @@ INGESTION = "ingestion-agent"
 # Elige Consultas cuando la tarifa no reconoce una actividad. Es el único que elige: las listas de los
 # demás describen lo que su workflow consulta siempre.
 RESEARCH = "research-agent"
+# Propone reglas a partir de un manual. Lo que escribe es un borrador que prueba y aprueba una persona.
+RULES_WRITER = "rules-agent"
 
 AGENTS = [
     # Sin umbrales: no decide. Sus llamadas cuentan en el presupuesto del agente del ramo.
@@ -40,6 +42,7 @@ AGENTS = [
         list(LOOKUPS),
         {"max_lookups": 8, "max_seconds": 300, "token_budget": 20_000},
     ),
+    _agent(RULES_WRITER, "Redacción de reglas", [], {"token_budget": 120_000}),
     _agent(
         "property-uw-agent",
         "Property",
@@ -118,6 +121,17 @@ AGENTS = [
         },
     ),
 ]
+
+# Umbrales que desde la versión 10 de los workflows fija el paquete de reglas de la Compañía (ADR 013). Siguen
+# guardados porque los Expedientes anteriores todavía deciden con ellos.
+GOVERNED_BY_RULES = {
+    "property-uw-agent": {"max_sum_auto", "max_premium_auto", "max_losses", "four_eyes_sum"},
+    "life-uw-agent": {"max_sum_auto", "max_age", "four_eyes_sum"},
+    "endorsement-agent": {"max_sum_auto", "max_increase"},
+    "claims-agent": {"max_auto_amount"},
+    "finance-payout-agent": {"max_auto_payout", "daily_cap"},
+    "premium-recon-agent": {"tolerance"},
+}
 
 AGENT_BY_KIND = {
     "PROPERTY": "property-uw-agent",

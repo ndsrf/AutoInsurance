@@ -1,0 +1,18 @@
+- id: edad-maxima
+  si:
+    - edad > 65
+  entonces: rechazar
+  motivo: "Edad por encima del máximo ({limite})"
+
+- id: antecedentes
+  si:
+    - con_antecedentes = sí
+  entonces: revisar
+  motivo: Declara antecedentes médicos
+
+- id: fumador-mayor
+  si:
+    - fumador = sí
+    - edad >= 50
+  entonces: revisar
+  motivo: "Fumador de {edad} años"

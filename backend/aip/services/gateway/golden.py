@@ -23,12 +23,22 @@ from ...evals.runner import run_case
 from ...llm.classify import MAX_PAGE_TEXT, MAX_PAGES, labels
 from ...llm.client import ProviderError
 from ...llm.schemas import FieldSpec, read_value
+from ...lookups import LINE_LOOKUPS
 from ...registry import AGENT_BY_KIND, CLASSIFICATION, INGESTION
+from ...rulebook import LOOKUP_FACTS, section_of
 from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
 from .cases import document_of
-from .deps import check_visible, fields_of, http, require_authority, require_case_authority, rules_now
+from .deps import (
+    accepts,
+    check_visible,
+    fields_of,
+    http,
+    require_authority,
+    require_case_authority,
+    rules_now,
+)
 
 router = APIRouter(prefix="/qa", tags=["Golden Dataset"])
 viewer = require(*SCREENS["/qa"])
@@ -37,7 +47,7 @@ KINDS = ("PROPERTY", "LIFE")
 
 
 def _runnable(row: GoldenCase) -> dict[str, Any]:
-    """El caso como lo espera la evaluación. En Life las comprobaciones salen de los propios datos."""
+    """El caso como lo espera la evaluación. En uno antiguo de Life las Consultas salen de los propios datos."""
     case = {
         "id": f"S{row.id}",
         "agent": row.agent,
@@ -103,22 +113,17 @@ def _correct(fields: Sequence[FieldSpec], given: dict[str, str]) -> dict[str, An
     return out
 
 
-async def _enrichment(kind: str, risk: dict[str, Any]) -> dict[str, Any] | None:
-    """Lo que dicen las comprobaciones internas de la dirección y el NIF verdaderos, sin ellos."""
-    if kind != "PROPERTY":
-        return None
-    out: dict[str, Any] = {}
-    # Lista cerrada: la geolocalización, por ejemplo, devuelve también la dirección.
-    wanted = {
-        "geo": ("address", "direccion", ("found", "flood", "fire", "covered")),
-        "building": ("address", "direccion", ("found", "year")),
-        "losses": ("nif", "nif", ("count",)),
-    }
-    for name, (param, field, keep) in wanted.items():
-        params = {param: str(risk.get(field) or "")}
-        found = await http("GET", f"{config.EVALUATION_URL}/{name}", params=params)
-        out[name] = {k: found[k] for k in keep if k in found}
-    return out
+async def _enrichment(s: AsyncSession, kind: str, risk: dict[str, Any]) -> dict[str, Any]:
+    """Lo que dicen las Consultas del Ramo sobre los datos verdaderos, sin ellos."""
+    package, out = await rules_now(s), {}
+    for use in package.section(section_of(kind)).consultas:
+        if (value := use.argument(risk)) is None:
+            continue
+        lookup, keep = LINE_LOOKUPS[use.consulta], {"found", *LOOKUP_FACTS[use.consulta]}
+        found = await http("GET", f"{config.EVALUATION_URL}/{lookup.path}", params=lookup.params(value))
+        # Lista cerrada: la geolocalización, por ejemplo, devuelve también la dirección.
+        out[use.consulta] = {k: v for k, v in found.items() if k in keep}
+    return {"lookups": out}
 
 
 def _researched(case: Case) -> dict[str, Any]:
@@ -134,6 +139,8 @@ async def _owned(case_id: str, s: Db, ident: Identity) -> Case:
     case = check_visible(await s.get(Case, case_id), ident)
     if case.kind not in KINDS:
         raise HTTPException(422, "Solo se guardan casos de Property y Life")
+    if not await accepts(s, case.kind):
+        raise HTTPException(409, "La Compañía ya no tiene ese ramo: no hay reglas con las que probar el caso")
     await require_case_authority(s, ident, case)
     return case
 
@@ -179,8 +186,7 @@ async def _build(case_id: str, body: Proposal, s: Db, ident: Identity) -> dict[s
         "pages": anon.pages,
         "expected": {"route": body.route, "fields": expected},
     }
-    if enrichment := await _enrichment(case.kind, read | correct):
-        built["enrichment"] = enrichment | _researched(case)
+    built["enrichment"] = await _enrichment(s, case.kind, read | correct) | _researched(case)
     warnings = []
     if unread := [str(i) for i, p in enumerate(read_as, 1) if p.unread]:
         warnings.append(f"Páginas sin leer, que el caso no lleva: {', '.join(unread)}")

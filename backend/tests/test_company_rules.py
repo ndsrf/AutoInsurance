@@ -46,11 +46,11 @@ async def until(h, event):
 
 @live
 async def test_the_same_application_gets_another_answer_in_another_company(harness):
-    case = await start(harness, "PROPERTY", "PropertyUnderwritingWorkflow", "property_auto")
+    case = await start(harness, "PROPERTY", "LineUnderwritingWorkflow", "property_auto")
     assert (await result(case)).status == "PENDING_SIGNATURE"
     in_a = harness.world.pas["policy"]
     harness.world.rules = {"v1": COMPANY_B}
-    case = await start(harness, "PROPERTY", "PropertyUnderwritingWorkflow", "property_auto")
+    case = await start(harness, "PROPERTY", "LineUnderwritingWorkflow", "property_auto")
     await reviewing(harness, case)
     assert harness.world.reasons() == ["Suma asegurada por encima del límite automático (500.000 EUR)"]
     assert last(harness, "rating")["premium"] != in_a["premium"]
@@ -61,7 +61,7 @@ async def test_the_same_application_gets_another_answer_in_another_company(harne
 async def test_the_broker_is_asked_for_the_fields_of_the_company(harness):
     harness.world.rules = {"v1": COMPANY_B}
     data = {"actividad": "Restaurante", "suma_asegurada": 300_000}
-    case = await start(harness, "PROPERTY", "PropertyUnderwritingWorkflow", "property_auto", **data)
+    case = await start(harness, "PROPERTY", "LineUnderwritingWorkflow", "property_auto", **data)
     await status(case, "WAITING_BROKER")
     await until(harness, "INFO_REQUESTED_AUTOMATICALLY")
     asked = last(harness, "request")
@@ -78,7 +78,7 @@ async def test_the_broker_is_asked_for_the_fields_of_the_company(harness):
 
 @live
 async def test_a_senior_moves_an_open_case_to_the_rules_in_force(harness):
-    case = await start(harness, "PROPERTY", "PropertyUnderwritingWorkflow", "property_high_sum")
+    case = await start(harness, "PROPERTY", "LineUnderwritingWorkflow", "property_high_sum")
     await reviewing(harness, case)
     before = last(harness, "rating")["premium"]
     assert "no tiene autorización" in await refused(harness, case, MARTA, WHY)
@@ -86,7 +86,7 @@ async def test_a_senior_moves_an_open_case_to_the_rules_in_force(harness):
     assert "Ya usa las reglas en vigor" in await refused(harness, case, MARTA, WHY)
     await harness.update(case, ANA, "submit_decision", APPROVE)
     dearer = harness.world.rules["v1"].model_copy(deep=True)
-    dearer.property.prima.pasos.append(Step(nombre="Recargo", fijo=2))
+    dearer.section("property").prima.pasos.append(Step(nombre="Recargo", fijo=2))
     harness.world.publish(dearer)
     # Publicar no mueve a nadie.
     assert last(harness, "rating")["premium"] == before

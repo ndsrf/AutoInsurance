@@ -7,6 +7,7 @@ import { Button, Tabs } from "../ui";
 import { CasesEditor, matches } from "./cases";
 import { CriteriaEditor } from "./criteria";
 import { INPUT, Labelled, Problems } from "./inputs";
+import { DerivedEditor } from "./derived";
 import { AddLine, LineEditor } from "./line";
 import {
   basesOf,
@@ -86,12 +87,12 @@ export function Editor({
   const updateLine = (change: (l: RuleLine) => void) => edit((c) => change(lineOf(c, key)!));
 
   const addLine = (added: RuleLine) => {
-    edit((c) => void (c.ramos = [...(c.ramos ?? []), added]));
+    edit((c) => void (c.ramos = [...c.ramos, added]));
     setKey(added.id);
   };
   const removeLine = () => {
-    setKey("property");
-    edit((c) => void (c.ramos = c.ramos?.filter((x) => x.id !== line?.id)));
+    setKey(sections.find((s) => lineOf(content, s.key)?.id !== line?.id)!.key);
+    edit((c) => void (c.ramos = c.ramos.filter((x) => x.id !== line?.id)));
   };
 
   /** El navegador enfoca el primer campo mal relleno; lo demás lo dice la API. */
@@ -177,15 +178,20 @@ export function Editor({
         }}
         options={sections.map((s) => ({ id: s.key, label: s.label }))}
       />
-      <AddLine key={content.ramos?.length ?? 0} taken={(content.ramos ?? []).map((x) => x.id)} onAdd={addLine} />
+      <AddLine key={content.ramos.length} taken={content.ramos.map((x) => x.id)} onAdd={addLine} />
       <div key={key} className="space-y-4">
         {line && !isLineClaims(key) && (
           <LineEditor line={line} lookups={catalogue.new_line.lookups} update={updateLine} onRemove={removeLine} />
         )}
         <CriteriaEditor rules={section.criterios} facts={facts} info={info} update={(change) => update((s) => change(s.criterios))} />
-        {section.prima && <PriceEditor price={section.prima} facts={facts} bases={line && basesOf(line)} update={(change) => update((s) => change(s.prima!))} />}
-        {info.base && <FieldsEditor section={section} info={info} update={update} />}
-        <TermsEditor section={key} terms={section.condiciones} covers={line?.condiciones.coberturas as string[] | undefined} update={(change) => update((s) => change(s.condiciones))} />
+        {section.prima && <PriceEditor price={section.prima} facts={facts} bases={line ? basesOf(line) : []} update={(change) => update((s) => change(s.prima!))} />}
+        {line && !isLineClaims(key) && (
+          <>
+            <FieldsEditor line={line} info={info} update={updateLine} />
+            <DerivedEditor line={line} facts={facts} update={updateLine} />
+          </>
+        )}
+        <TermsEditor section={key} line={line} terms={section.condiciones} covers={line?.condiciones.coberturas as string[] | undefined} update={(change) => update((s) => change(s.condiciones))} />
         <CasesEditor
           section={section}
           info={info}

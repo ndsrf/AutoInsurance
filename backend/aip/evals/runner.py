@@ -9,7 +9,7 @@ import asyncio
 import json
 import random
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -22,7 +22,7 @@ from ..documents.variants import render
 from ..lines import is_line
 from ..llm.client import extract
 from ..reference import SEED_POLICIES
-from ..rulebook import Package, line_of, section_of
+from ..rulebook import Package, kind_of, line_of, section_of
 from ..rulebook_files import HEADER, read_folder
 from ..rules import claims, company, requests, underwriting
 from ..rules.engine import try_example, untried
@@ -41,7 +41,13 @@ ROUTES = {
 }
 
 # La misma lógica que contestan los servicios simulados, sin red.
-LOOK = {"dominio": evaluation.exposure, "siniestralidad": evaluation.losses, "ubicacion": evaluation.geo}
+LOOK: dict[str, Callable[..., dict[str, Any]]] = {
+    "dominio": evaluation.exposure,
+    "siniestralidad": evaluation.losses,
+    "ubicacion": evaluation.geo,
+    "catastro": evaluation.building,
+    "mortalidad": evaluation.mortality,
+}
 
 Overrides = dict[str, tuple[dict[str, float], str]]
 
@@ -86,7 +92,7 @@ def _policy(pid: str) -> dict[str, Any] | None:
 
 
 def pages_of(case: dict[str, Any], package: Package | None = None) -> list[str]:
-    """`package` hace falta en un Ramo configurable: sus casillas salen de la definición."""
+    """`package`: de sus ramos salen las casillas que no son las del formulario estándar."""
     if "pages" in case:
         return case["pages"]
     own = is_line(case["kind"])
@@ -99,13 +105,13 @@ def company_package(name: str) -> Package:
     return read_folder(Path(config.COMPANIES_DIR) / name)
 
 
-def case_package(case: dict[str, Any], package: Package | None) -> Package | None:
+def case_package(case: dict[str, Any], package: Package | None) -> Package:
     """Con qué ramos se examina un documento: los de la instalación o, en CI, los de la Compañía del caso."""
-    return package or (company_package(case["company"]) if "company" in case else None)
+    return package or company_package(case.get("company", config.COMPANY))
 
 
 def offered(kind: str, package: Package | None) -> bool:
-    """Una instalación no se examina de un Ramo configurable que no tiene."""
+    """Una instalación no se examina de un Ramo que no tiene."""
     return not (package and is_line(kind)) or section_of(kind) in package.sections()
 
 
@@ -113,22 +119,30 @@ def companies() -> list[str]:
     return sorted(f.parent.name for f in Path(config.COMPANIES_DIR).glob(f"*/{HEADER}"))
 
 
-def section_for(case: dict[str, Any]) -> str:
-    """La sección que lo decide. Un siniestro, la del ramo de su póliza."""
-    if case["kind"] == "CLAIM" and (policy := _policy(case["expected"]["fields"].get("poliza", ""))):
-        return company.claims_section(policy["lob"])
+def _line(case: dict[str, Any]) -> str | None:
+    """El ramo del caso. En un siniestro, el de su póliza, si se sabe cuál es."""
+    if case["kind"] == "CLAIM":
+        policy = _policy(case["expected"]["fields"].get("poliza", ""))
+        return section_of(policy["lob"]) if policy else None
+    return line_of(section_of(case["kind"]))
+
+
+def section_for(case: dict[str, Any], package: Package) -> str:
+    """La sección que lo decide."""
+    if case["kind"] == "CLAIM":
+        return company.claims_section(package, _line(case))
     return section_of(case["kind"])
 
 
 def decides(case: dict[str, Any], package: Package) -> bool:
-    """Los casos de un Ramo configurable solo los examina la Compañía que lo tiene."""
-    section = section_for(case)
-    return line_of(section) is None or section in package.sections()
+    """Los casos de un Ramo solo los examina la Compañía que lo tiene."""
+    line = _line(case)
+    return line is None or package.line(line) is not None
 
 
 def expected_route(case: dict[str, Any], package: Package) -> str:
     """Lo que dice el dataset, salvo que la Compañía haya escrito que ella decide otra cosa en ese documento."""
-    own = package.section(section_for(case)).pruebas.documentos.get(case["id"])
+    own = package.section(section_for(case, package)).pruebas.documentos.get(case["id"])
     return ROUTES[own] if own else case["expected"]["route"]
 
 
@@ -145,25 +159,14 @@ def assess(
         fraud = {"level": case["fraud"], "alerts": ["Factura duplicada"] if case["fraud"] == "RED" else []}
         cover = claims.coverage(values, policy, company.coverage_types(package, policy["lob"]))
         return None, company.decide_claim(ex, policy, cover, fraud, package, minimum, case.get("sent", []))
-    if case["kind"] == "LIFE":
-        known = values.get("edad") is not None and values.get("fumador") is not None
-        enrichment = (
-            {"actuarial": evaluation.mortality(int(values["edad"]), values["fumador"])} if known else {}
-        )
-    elif is_line(case["kind"]):
-        uses = package.section(section_of(case["kind"])).consultas
-        enrichment = {
-            "lookups": {u.consulta: LOOK[u.consulta](str(values[u.con])) for u in uses if u.con in values}
-        }
-    elif "enrichment" in case:
-        enrichment = case["enrichment"]
-    else:
-        address = str(values.get("direccion") or "")
-        enrichment = {
-            "geo": evaluation.geo(address),
-            "building": evaluation.building(address),
-            "losses": evaluation.losses(str(values.get("nif") or "")),
-        }
+    uses = package.section(section_of(case["kind"])).consultas
+    known = {u.consulta: x for u in uses if (x := u.argument(values)) is not None}
+    looked = {
+        name: LOOK[name](*x) if isinstance(x, list | tuple) else LOOK[name](x) for name, x in known.items()
+    }
+    # Un caso guardado trae lo que contestaron sobre la dirección y el NIF verdaderos, que no se conservan.
+    saved = case.get("enrichment")
+    enrichment = {**(saved or {}), "lookups": looked | (company.answers(saved) if saved else {})}
     return company.underwrite(case["kind"], ex, enrichment, package, minimum)
 
 
@@ -217,12 +220,15 @@ def _accuracy(results: list[dict[str, Any]], sizes: list[int]) -> tuple[float, f
 
 
 def groups(source: Sequence[dict[str, Any]]) -> list[list[int]]:
-    """Los casos del código que tienen que bastar por sí solos: los de los ramos fijos y los de cada Ramo configurable.
+    """Los casos del código que tienen que bastar por sí solos: los de los ramos con agente propio y los de cada
+    uno de los demás.
 
     Ampliar el dataset, o guardar casos fáciles, no puede diluir un fallo de los demás."""
     found: dict[str | None, list[int]] = {}
     for i, case in enumerate(source):
-        found.setdefault(line_of(section_for(case)), []).append(i)
+        line = _line(case)
+        alone = line if line and registry.agent_for(kind_of(line)) == registry.LINE_AGENT else None
+        found.setdefault(alone, []).append(i)
     return list(found.values())
 
 

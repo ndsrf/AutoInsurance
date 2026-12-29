@@ -1,4 +1,4 @@
-"""Paquete de reglas de una Compañía: qué puede contener y cuándo es válido (ADR 014).
+"""Paquete de reglas de una Compañía: qué puede contener y cuándo es válido (ADR 014, 015 y 016).
 
 El paquete son datos. Aquí está su forma, no su contenido: ningún criterio, tarifa o límite de una
 Compañía se escribe en este repositorio fuera de `companias/`. Los nombres de los campos son los de los
@@ -19,14 +19,14 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    model_serializer,
     model_validator,
 )
 
-from . import lines
-from .llm.schemas import specs_of
+from . import lines, rulebook_v1
+from .llm.schemas import FieldSpec, line_specs
+from .lookups import LINE_LOOKUPS
 
-FORMAT = 1
+FORMAT = 2
 Then = Literal["rechazar", "revisar", "siu"]
 Outcome = Literal["aprobar", "revisar", "rechazar", "siu"]
 
@@ -47,37 +47,8 @@ class Fact:
 
 LEVELS = ("bajo", "medio", "alto")
 _FACTS: dict[str, tuple[Fact, ...]] = {
-    "property": (
-        Fact("actividad", "Actividad", "texto", ("actividad",)),
-        Fact("cubierta", "Material de cubierta", "texto", ("cubierta",)),
-        Fact("proteccion", "Protección contra incendios", "opcion", ("proteccion",),
-             ("rociadores", "bie", "ninguna")),
-        Fact("anio_construccion", "Año de construcción", "numero", ("anio_construccion",)),
-        Fact("superficie", "Superficie construida", "numero", ("superficie",)),
-        Fact("suma_asegurada", "Suma asegurada", "dinero", ("suma_asegurada",)),
-        Fact("siniestros_previos", "Siniestros en los últimos 3 años", "numero", ("nif",)),
-        Fact("zona_inundacion", "Riesgo de inundación", "opcion", ("direccion",), LEVELS, may_miss=True),
-        Fact("zona_incendio", "Riesgo de incendio en la zona", "opcion", ("direccion",), LEVELS, may_miss=True),
-        Fact("zona_cubierta", "Zona con cobertura", "si_no", ("direccion",), may_miss=True),
-        Fact("km_bomberos", "Distancia al parque de bomberos (km)", "numero", ("direccion",), may_miss=True),
-        Fact("anio_catastro", "Año según Catastro", "numero", ("direccion",), may_miss=True),
-        Fact("diferencia_catastro", "Años de diferencia con Catastro", "numero",
-             ("direccion", "anio_construccion"), may_miss=True),
-        Fact("prima", "Prima anual", "dinero"),
-    ),
-    "life": (
-        Fact("edad", "Edad", "numero", ("edad",)),
-        Fact("profesion", "Profesión", "texto", ("profesion",)),
-        Fact("fumador", "Fumador", "si_no", ("fumador",)),
-        Fact("imc", "Índice de masa corporal", "numero", ("imc",)),
-        Fact("antecedentes", "Antecedentes médicos", "texto", ("antecedentes",)),
-        Fact("con_antecedentes", "Declara antecedentes médicos", "si_no", ("antecedentes",)),
-        Fact("capital", "Capital asegurado", "dinero", ("capital",)),
-        Fact("mortalidad", "Mortalidad (qx por mil)", "numero", ("edad", "fumador"), may_miss=True),
-        Fact("prima", "Prima anual", "dinero"),
-    ),
     "suplementos": (
-        Fact("ramo", "Ramo de la póliza", "opcion", (), ("property", "life")),
+        Fact("ramo", "Ramo de la póliza", "opcion"),
         Fact("suma_nueva", "Nueva suma asegurada", "dinero", ("suma_asegurada",), may_miss=True),
         Fact("aumento_suma", "Aumento de la suma asegurada", "proporcion", ("suma_asegurada",), may_miss=True),
         Fact("cobertura_nueva", "Cobertura que se añade", "texto", ("cobertura",), may_miss=True),
@@ -106,12 +77,7 @@ _FACTS: dict[str, tuple[Fact, ...]] = {
     ),
 }  # fmt: skip
 FACTS = {section: {f.name: f for f in facts} for section, facts in _FACTS.items()}
-# Los de cualquier Ramo configurable. Los demás son campos propios o salen de sus Consultas.
-LINE_FACTS = (
-    Fact("suma_asegurada", "Suma asegurada", "dinero", ("suma_asegurada",)),
-    Fact("prima", "Prima anual", "dinero"),
-)
-# Lo que aporta cada Consulta que puede pedir un Ramo: clave de la respuesta -> dato.
+# Lo que aporta cada Consulta de un Ramo: clave de la respuesta -> dato.
 LOOKUP_FACTS: dict[str, dict[str, Fact]] = {
     "dominio": {
         "exposed_services": Fact("servicios_expuestos", "Servicios expuestos en internet", "numero", may_miss=True),
@@ -125,32 +91,34 @@ LOOKUP_FACTS: dict[str, dict[str, Fact]] = {
         "flood": Fact("zona_inundacion", "Riesgo de inundación", "opcion", options=LEVELS, may_miss=True),
         "fire": Fact("zona_incendio", "Riesgo de incendio en la zona", "opcion", options=LEVELS, may_miss=True),
         "covered": Fact("zona_cubierta", "Zona con cobertura", "si_no", may_miss=True),
+        "fire_station_km": Fact("km_bomberos", "Distancia al parque de bomberos (km)", "numero", may_miss=True),
+    },
+    "catastro": {
+        "year": Fact("anio_catastro", "Año según Catastro", "numero", may_miss=True),
+    },
+    "mortalidad": {
+        "qx_per_mille": Fact("mortalidad", "Mortalidad (qx por mil)", "numero", may_miss=True),
     },
 }  # fmt: skip
 
+# Las que tiene cualquier Compañía. Las demás son las de sus Ramos.
 SECTIONS = {
-    "property": "Property",
-    "life": "Life",
     "suplementos": "Suplementos",
     "siniestros": "Siniestros",
     "pagos": "Pagos",
     "primas": "Primas",
 }
 SECTION_OF = {
-    "PROPERTY": "property",
-    "LIFE": "life",
     "ENDORSEMENT": "suplementos",
     "CLAIM": "siniestros",
     "PAYOUT": "pagos",
     "PREMIUM": "primas",
 }
 KIND_OF = {section: kind for kind, section in SECTION_OF.items()}
-BASES = {"property": "suma_asegurada", "life": "capital"}
-# Solo suscripción rechaza por una regla de la Compañía, y en Life es una propuesta. El dinero que ya se debe
-# no lo niega una regla: lo mira una persona.
+# Solo suscripción rechaza por una regla de la Compañía. El dinero que ya se debe no lo niega una regla: lo mira
+# una persona.
+COVER_ACTIONS: tuple[Then, ...] = ("rechazar", "revisar")
 ACTIONS: dict[str, tuple[Then, ...]] = {
-    "property": ("rechazar", "revisar"),
-    "life": ("rechazar", "revisar"),
     "suplementos": ("revisar",),
     "siniestros": ("revisar", "siu"),
     "pagos": ("revisar",),
@@ -158,9 +126,9 @@ ACTIONS: dict[str, tuple[Then, ...]] = {
 }
 
 
-# --- Secciones de los Ramos configurables: `ciber` y `siniestros_ciber` ----------------------------------
+# --- Secciones de los Ramos: `ciber` y, si tiene reglas de siniestros propias, `siniestros_ciber` ---------
 def line_of(section: str) -> str | None:
-    """El Ramo configurable al que pertenece una sección, o None si es de las fijas."""
+    """El Ramo al que pertenece una sección, o None si es de las fijas."""
     return None if section in SECTIONS else section.removeprefix(lines.CLAIMS)
 
 
@@ -169,8 +137,8 @@ def is_claims(section: str) -> bool:
 
 
 def is_cover(section: str) -> bool:
-    """Si tiene tarifa: Property, Life y la suscripción de cada Ramo configurable."""
-    return section in BASES or (line_of(section) is not None and not is_claims(section))
+    """Si tiene tarifa: la suscripción de cada Ramo."""
+    return line_of(section) is not None and not is_claims(section)
 
 
 def section_of(kind: str) -> str:
@@ -184,7 +152,7 @@ def kind_of(section: str) -> str:
 
 
 def actions_of(section: str) -> tuple[Then, ...]:
-    return ACTIONS.get(section) or ACTIONS["siniestros" if is_claims(section) else "property"]
+    return ACTIONS.get(section) or (ACTIONS["siniestros"] if is_claims(section) else COVER_ACTIONS)
 
 
 # --- Condiciones -------------------------------------------------------------------------
@@ -200,6 +168,7 @@ OPERATORS_FOR = {
 _CONDITION = re.compile(r"\s*(\w+)\s*(<=|>=|!=|=|<|>|\bcontiene\b|\ben\b)\s*(.+?)\s*", re.DOTALL)
 _WORD = re.compile(r"[^\[\]{},\"'#:\n]+")
 Value = bool | float | str | list[str]
+Word = Annotated[str, AfterValidator(lambda v: v.strip().lower()), Field(min_length=1, max_length=60)]
 
 
 def _scalar(text: str) -> bool | float | str:
@@ -266,23 +235,91 @@ class Rule(Strict):
         return [*self.si, *self.si_alguna]
 
 
-# --- Campos que pide esta Compañía y el producto no conoce ------------------------------------------------
+# --- Campos de un Ramo ---------------------------------------------------------------------------------------
+class Group(Strict):
+    """Lo que dice un texto, reducido a una opción: `Rociadores automáticos` es `rociadores`."""
+
+    es: Annotated[str, AfterValidator(lambda v: v.strip().lower())]
+    si_dice: list[Word] = Field(min_length=1)
+    salvo: list[Word] = []
+
+    def fits(self, text: str) -> bool:
+        return any(w in text for w in self.si_dice) and not any(w in text for w in self.salvo)
+
+
+class Grouping(Strict):
+    grupos: list[Group] = Field(min_length=1)  # gana el primero que encaja
+    resto: Annotated[str, AfterValidator(lambda v: v.strip().lower())]
+
+    def options(self) -> list[str]:
+        return [*(g.es for g in self.grupos), self.resto]
+
+
 class OwnField(Strict):
-    """Un dato propio. Se busca en los documentos por su etiqueta y se pide al bróker si hace falta."""
+    """Un dato de la solicitud. Se busca en los documentos por su etiqueta y se pide al bróker si hace falta."""
 
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=40)
     etiqueta: str = Field(min_length=3, max_length=48, pattern=r"^[^\W\d_][^:{}\n]*$")
-    tipo: Literal["texto", "numero", "dinero", "si_no", "opcion"]
+    tipo: Literal["texto", "numero", "entero", "dinero", "si_no", "opcion"]
     valores: list[Annotated[str, AfterValidator(lambda v: v.strip().lower())]] = []
     pregunta: str = Field(default="", max_length=200)
     # Todas tienen que cumplirse. Si no, el dato no se aplica a ese riesgo: ni se pide ni cuenta.
     solo_si: list[Condition] = []
-    si_falta: Literal["pedir", "revisar", "recargo"] = "pedir"
+    # `si_se_usa`: se pide solo mientras lo use alguna regla.
+    si_falta: Literal["pedir", "si_se_usa", "revisar", "recargo"] = "pedir"
+    # Solo en un texto: las reglas ven a qué grupo pertenece, no lo que pone.
+    agrupa: Grouping | None = None
+
+    @property
+    def asked(self) -> bool:
+        """Las reglas pueden contar con que consta: si lo usan, se le pide al bróker."""
+        return self.si_falta in ("pedir", "si_se_usa") and not self.solo_si
 
     def fact(self) -> Fact:
-        return Fact(
-            self.id, self.etiqueta, self.tipo, (self.id,), tuple(self.valores), self.si_falta != "pedir"
-        )
+        type_: Any = "opcion" if self.agrupa else "numero" if self.tipo == "entero" else self.tipo
+        options = self.agrupa.options() if self.agrupa else self.valores
+        missing = self.si_falta not in ("pedir", "si_se_usa")
+        return Fact(self.id, self.etiqueta, type_, (self.id,), tuple(options), missing)
+
+    def value(self, raw: Any) -> Any:
+        """El dato como lo usan las reglas."""
+        if self.agrupa is None or raw is None or raw in self.agrupa.options():
+            return raw
+        text = str(raw).lower()
+        return next((g.es for g in self.agrupa.grupos if g.fits(text)), self.agrupa.resto)
+
+
+class Derived(Strict):
+    """Un dato que se calcula con otros. Lleva `diferencia` o `declara`."""
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=40)
+    etiqueta: str = Field(min_length=3, max_length=48, pattern=r"^[^\W\d_][^:{}\n]*$")
+    diferencia: tuple[str, str] | None = None  # entre dos números, sin signo
+    declara: str | None = None  # si ese texto dice algo que no esté en `salvo`
+    salvo: list[Word] = []
+
+    @property
+    def operands(self) -> tuple[str, ...]:
+        return self.diferencia or ((self.declara,) if self.declara else ())
+
+    def value(self, values: dict[str, Any]) -> Any:
+        """None si falta alguno de los datos de los que sale."""
+        if any(values.get(n) is None for n in self.operands):
+            return None
+        if self.diferencia:
+            a, b = (values[n] for n in self.diferencia)
+            return abs(a - b)
+        return str(values[self.declara or ""]).strip().lower() not in ("", *self.salvo)
+
+
+class SumField(Strict):
+    """El importe asegurado: lo que limita quién decide y cuántas firmas hacen falta."""
+
+    # Lista cerrada: el siniestro, el Suplemento y la póliza ya emitida la buscan con uno de estos nombres.
+    campo: Literal["suma_asegurada", "capital"] = "suma_asegurada"
+    etiqueta: str = Field(
+        default="Suma asegurada", min_length=3, max_length=48, pattern=r"^[^\W\d_][^:{}\n]*$"
+    )
 
 
 # --- Precio -------------------------------------------------------------------------------
@@ -395,12 +432,6 @@ class Section(Strict):
     pruebas: Examples = Examples()
 
 
-class CoverSection(Section):
-    campos: list[OwnField] = Field(default=[], max_length=60)
-    condiciones: CoverTerms
-    prima: Price
-
-
 class ChangeSection(Section):
     condiciones: ChangeTerms
 
@@ -417,7 +448,7 @@ class PremiumSection(Section):
     condiciones: PremiumTerms
 
 
-# --- Ramos configurables: un producto entero escrito con datos (ADR 015) --------------------------------
+# --- Ramos: un producto entero escrito con datos (ADR 015 y 016) ----------------------------------------
 class Sublimit(Strict):
     cobertura: str
     hasta: float
@@ -449,7 +480,25 @@ class LineClaims(Section):
 
 class LineLookup(Strict):
     consulta: str
-    con: str  # campo de la solicitud con el que se pregunta
+    con: str | list[str]  # campo de la solicitud con el que se pregunta, o los que hagan falta
+
+    @property
+    def fields(self) -> tuple[str, ...]:
+        return (self.con,) if isinstance(self.con, str) else tuple(self.con)
+
+    def argument(self, values: dict[str, Any]) -> Any:
+        """Lo que se envía a la fuente, o None si falta algún dato."""
+        given = [values.get(n) for n in self.fields]
+        if any(v is None for v in given):
+            return None
+        return str(given[0]) if isinstance(self.con, str) else given
+
+
+class Investigation(Strict):
+    """Si la tarifa no reconoce la actividad, un agente la investiga con Consultas (ADR 011)."""
+
+    actividad: str
+    direccion: str | None = None  # para consultar la última inspección
 
 
 Phrase = Annotated[
@@ -457,8 +506,11 @@ Phrase = Annotated[
 ]
 
 
-class Line(CoverSection):
+class Line(Section):
     """Un Ramo que esta Compañía define. Lo tramitan los mismos workflows para todos."""
+
+    campos: list[OwnField] = Field(default=[], max_length=60)
+    prima: Price
 
     id: str = Field(pattern=r"^[a-z][a-z0-9]{2,19}$")
     nombre: str = Field(min_length=3, max_length=40, pattern=r"^[^\W\d_][^:{}\n]*$")
@@ -469,17 +521,34 @@ class Line(CoverSection):
     palabras: list[Phrase] = Field(default=[], max_length=20)
     consultas: Annotated[list[LineLookup], BeforeValidator(_named("consulta", "con"))] = []
     condiciones: LineTerms
-    siniestros: LineClaims
+    suma: SumField = SumField()
+    calculados: list[Derived] = Field(default=[], max_length=20)
+    investigacion: Investigation | None = None
+    # `propuesta`: lo que rechace un criterio lo firma una persona.
+    rechazo: Literal["automatico", "propuesta"] = "automatico"
+    # Sin ellas, sus siniestros siguen las comunes de la Compañía.
+    siniestros: LineClaims | None = None
+
+    @property
+    def on_people(self) -> bool:
+        return self.id in lines.ON_PEOPLE or any(u.consulta == "mortalidad" for u in self.consultas)
+
+    @property
+    def proposes_rejection(self) -> bool:
+        """En un seguro de personas, siempre: es un control del producto."""
+        return self.rechazo == "propuesta" or self.on_people
+
+    def specs(self) -> list[FieldSpec]:
+        """Los campos que llevan todas las solicitudes, con el nombre que este Ramo da a su importe."""
+        return line_specs(self.suma.campo, self.suma.etiqueta)
 
 
 class Package(Strict):
     """Todas las reglas de una Compañía."""
 
-    formato: Literal[1] = FORMAT
+    formato: Literal[2] = FORMAT
     compania: str = Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=60)
     nombre: str = Field(min_length=1, max_length=80)
-    property: CoverSection
-    life: CoverSection
     suplementos: ChangeSection
     siniestros: ClaimSection
     pagos: PayoutSection
@@ -490,35 +559,36 @@ class Package(Strict):
         default=[], max_length=20
     )
 
-    @model_serializer(mode="wrap")
-    def _without_lines(self, handler: Any) -> dict[str, Any]:
-        """Sin Ramos configurables, el contenido y su huella son los de siempre."""
-        out = handler(self)
-        if not out.get("ramos"):
-            out.pop("ramos", None)
-        return out
+    @model_validator(mode="before")
+    @classmethod
+    def _of_any_format(cls, raw: Any) -> Any:
+        """Una versión guardada no se edita: la que tenía Property y Life aparte se lee como la de ahora."""
+        return rulebook_v1.upgrade(raw)
 
     def line(self, name: str | None) -> Line | None:
         return next((x for x in self.ramos if x.id == name), None)
 
     def sections(self) -> dict[str, str]:
-        """Secciones y cómo se llaman: las fijas y dos por cada Ramo configurable."""
-        out = dict(SECTIONS)
+        """Secciones y cómo se llaman: las de cada Ramo y las fijas."""
+        out = {}
         for x in self.ramos:
-            out |= {x.id: x.nombre, f"{lines.CLAIMS}{x.id}": f"Siniestros de {x.nombre}"}
-        return out
+            out[x.id] = x.nombre
+            if x.siniestros:
+                out[f"{lines.CLAIMS}{x.id}"] = f"Siniestros de {x.nombre}"
+        return out | SECTIONS
 
     def section(self, name: str) -> Any:
         if name in SECTIONS:
             return getattr(self, name)
         found = self.line(line_of(name))
-        if found is None:
+        out = found.siniestros if found and is_claims(name) else found
+        if out is None:
             raise KeyError(name)
-        return found.siniestros if is_claims(name) else found
+        return out
 
     def base(self, name: str) -> str | None:
-        """El importe que multiplica la tarifa. En un Ramo configurable lo elige la Compañía."""
-        return BASES.get(name) or (self.section(name).prima.base if is_cover(name) else None)
+        """El importe que multiplica la tarifa."""
+        return self.section(name).prima.base if is_cover(name) else None
 
     def own_fields(self, name: str) -> list[OwnField]:
         return getattr(self.section(name), "campos", [])
@@ -532,20 +602,46 @@ class Package(Strict):
             return FACTS[name]
         if is_claims(name):
             return FACTS["siniestros"]
-        facts = {f.name: f for f in LINE_FACTS}
-        for use in self.section(name).consultas:
+        line = self.section(name)
+        facts = {f.name: f for f in line_facts(line.suma)}
+        for use in line.consultas:
             for f in LOOKUP_FACTS.get(use.consulta, {}).values():
-                facts[f.name] = replace(f, sources=(use.con,))
+                facts[f.name] = replace(f, sources=use.fields)
         return facts
 
     def facts(self, name: str) -> dict[str, Fact]:
-        """Datos que pueden usar las reglas de una sección: los del producto y los propios."""
-        return self.known_facts(name) | {f.id: f.fact() for f in self.own_fields(name)}
+        """Datos que pueden usar las reglas de una sección: los del producto, sus campos y los calculados."""
+        facts = self.known_facts(name) | {f.id: f.fact() for f in self.own_fields(name)}
+        for d in getattr(self.section(name), "calculados", []):
+            of = [facts[n] for n in d.operands if n in facts]
+            sources = tuple(dict.fromkeys(s for f in of for s in f.sources))
+            type_: Any = "numero" if d.diferencia else "si_no"
+            facts[d.id] = Fact(d.id, d.etiqueta, type_, sources, may_miss=any(f.may_miss for f in of))
+        return facts
+
+    def silent(self, name: str) -> set[str]:
+        """Datos que pueden faltar sin que sea una duda: su Consulta no dice por qué, como la de Catastro."""
+        out = {
+            f.name
+            for use in getattr(self.section(name), "consultas", [])
+            if not LINE_LOOKUPS[use.consulta].unknown
+            for f in LOOKUP_FACTS[use.consulta].values()
+            if f.may_miss
+        }
+        return out | {d.id for d in getattr(self.section(name), "calculados", []) if out & set(d.operands)}
 
     def digest(self) -> str:
         """Huella del contenido. Dos versiones con la misma dicen lo mismo."""
         body = json.dumps(self.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(body.encode()).hexdigest()
+
+
+def line_facts(total: SumField) -> tuple[Fact, ...]:
+    """Los de cualquier Ramo. Los demás son sus campos, salen de sus Consultas o se calculan."""
+    return (
+        Fact(total.campo, total.etiqueta, "dinero", (total.campo,)),
+        Fact("prima", "Prima anual", "dinero"),
+    )
 
 
 # --- Comprobaciones que dependen del catálogo de datos --------------------------------------------------
@@ -591,11 +687,8 @@ def _condition(c: Condition, facts: dict[str, Fact], check: _Check) -> None:
 
 
 def _own_fields(section: str, label: str, package: Package, out: list[str]) -> None:
-    fields, known, specs = (
-        package.own_fields(section),
-        package.known_facts(section),
-        specs_of(kind_of(section)),
-    )
+    line = package.section(section)
+    fields, known, specs = line.campos, package.known_facts(section), line.specs()
     names = {*known, *(s.name for s in specs)}
     labels = {s.label.lower() for s in specs}
     # Una condición mira datos del documento, no otro campo que a su vez dependa de algo.
@@ -611,13 +704,38 @@ def _own_fields(section: str, label: str, package: Package, out: list[str]) -> N
         labels.add(f.etiqueta.lower())
         if (f.tipo == "opcion") != bool(f.valores) or len(set(f.valores)) < len(f.valores):
             check.fail("un campo de tipo «opcion» lleva sus valores, sin repetir, y los demás no llevan")
-        if not all(_WORD.fullmatch(v) for v in f.valores):
+        if f.agrupa and (f.tipo != "texto" or len(set(f.agrupa.options())) < len(f.agrupa.options())):
+            check.fail("«agrupa» solo vale en un texto, con grupos distintos entre sí y del resto")
+        if not all(_WORD.fullmatch(v) for v in [*f.valores, *(f.agrupa.options() if f.agrupa else [])]):
             check.fail("los valores no pueden estar vacíos ni llevar comas o corchetes")
         for c in f.solo_si:
             if c.dato == f.id:
                 check.fail("no puede depender de sí mismo")
             else:
                 _condition(c, simple, check)
+        out += check.found
+    _derived(label, line, package.facts(section), names, labels, out)
+
+
+def _derived(
+    label: str, line: "Line", facts: dict[str, Fact], names: set[str], labels: set[str], out: list[str]
+) -> None:
+    computed = {d.id for d in line.calculados}
+    texts = {f.id for f in line.campos if f.tipo == "texto" and not f.agrupa}
+    for d in line.calculados:
+        check = _Check(f"{label}, dato calculado «{d.id}»")
+        if d.id in names or d.etiqueta.lower() in labels:
+            check.fail("ya hay un dato con ese nombre")
+        names.add(d.id)
+        labels.add(d.etiqueta.lower())
+        if (d.diferencia is None) == (d.declara is None):
+            check.fail("indica una sola de estas: diferencia o declara")
+        elif d.declara and d.declara not in texts:
+            check.fail(f"«declara» necesita un campo de texto, no «{d.declara}»")
+        elif d.diferencia and any(
+            n in computed or n not in facts or facts[n].type != "numero" for n in d.diferencia
+        ):
+            check.fail("«diferencia» necesita dos datos numéricos que no se calculen")
         out += check.found
 
 
@@ -706,21 +824,14 @@ def _step(base: str, s: Step, facts: dict[str, Fact], own: OwnField | None, chec
 
 
 def _bases(package: Package, section: str) -> list[str]:
-    """Importes de la solicitud sobre los que se puede calcular la prima de un Ramo configurable."""
-    own = [
-        f.id
-        for f in package.own_fields(section)
-        if f.tipo == "dinero" and f.si_falta == "pedir" and not f.solo_si
-    ]
-    return ["suma_asegurada", *own]
+    """Importes de la solicitud sobre los que se puede calcular la prima de un Ramo."""
+    line = package.section(section)
+    return [line.suma.campo, *(f.id for f in line.campos if f.tipo == "dinero" and f.asked)]
 
 
 def _price(section: str, label: str, p: Price, package: Package, out: list[str]) -> None:
     check = _Check(f"{label}, prima")
-    if section in BASES:
-        if p.base != BASES[section]:
-            check.fail(f"la base tiene que ser «{BASES[section]}»")
-    elif p.base not in _bases(package, section):
+    if p.base not in _bases(package, section):
         check.fail(
             f"la base tiene que ser un importe que siempre conste: {', '.join(_bases(package, section))}"
         )
@@ -750,14 +861,17 @@ def _price(section: str, label: str, p: Price, package: Package, out: list[str])
             )
 
 
-def _examples(section: str, label: str, e: Examples, facts: dict[str, Fact], out: list[str]) -> None:
+def _examples(
+    section: str, label: str, e: Examples, package: Package, facts: dict[str, Fact], out: list[str]
+) -> None:
     ids = [c.id for c in e.casos]
     if len(set(ids)) < len(ids):
         out.append(f"{label}: hay casos con el mismo id")
-    needed = {"property": ["suma_asegurada"], "life": ["capital"], "pagos": ["importe"]}
-    needed |= {"siniestros": ["importe_a_pagar"], "primas": ["importe_esperado", "importe_recibido"]}
-    if line_of(section):
-        needed[section] = ["importe_a_pagar" if is_claims(section) else "suma_asegurada"]
+    needed = {"pagos": ["importe"], "primas": ["importe_esperado", "importe_recibido"]}
+    if is_claims(section):
+        needed[section] = ["importe_a_pagar"]
+    elif is_cover(section):
+        needed[section] = [package.section(section).suma.campo]
     for c in e.casos:
         check = _Check(f"{label}, caso «{c.id}»")
         if missing := [n for n in needed.get(section, []) if n not in c.datos]:
@@ -782,14 +896,14 @@ def _line_names(p: Package) -> list[str]:
         for i in ids
         if lines.kind(i) in lines.RESERVED or i in SECTIONS
     ]
-    if len(set(ids)) < len(ids) or len({*names, "property", "life"}) < len(names) + 2:
+    if len(set(ids)) < len(ids) or len(set(names)) < len(names):
         out.append("Hay ramos con el mismo id o el mismo nombre")
     return out
 
 
 def _line(line: Line, out: list[str]) -> None:
-    """Lo que solo tiene un Ramo configurable: coberturas con su límite, Consultas y tipos de siniestro."""
-    check, terms, types = _Check(line.nombre), line.condiciones, line.siniestros.condiciones.tipos
+    """Lo que solo tiene un Ramo: coberturas con su límite, Consultas y tipos de siniestro."""
+    check, terms = _Check(line.nombre), line.condiciones
     covers = terms.coberturas
     if not covers or len(set(covers)) < len(covers):
         check.fail("indica al menos una cobertura, sin repetir")
@@ -798,6 +912,31 @@ def _line(line: Line, out: list[str]) -> None:
         check.fail("cada sublímite es de una cobertura del ramo, sin repetir")
     for x in terms.sublimites:
         check.number(f"sublímite de {x.cobertura}", x.hasta)
+    if line.siniestros:
+        _types(line.siniestros.condiciones.tipos, covers, check)
+    asked = {"tomador": "texto", "nif": "texto"} | {f.id: f.tipo for f in line.campos if f.asked}
+    used = [u.consulta for u in line.consultas]
+    if set(used) - set(LOOKUP_FACTS) or len(set(used)) < len(used):
+        check.fail(f"las Consultas que existen son {', '.join(LOOKUP_FACTS)}, una vez cada una")
+    for u in line.consultas:
+        wanted = LINE_LOOKUPS[u.consulta].types if u.consulta in LINE_LOOKUPS else ("texto",)
+        if tuple(asked.get(n) for n in u.fields) != wanted:
+            kinds = " y ".join(f"un campo de tipo {t}" for t in wanted)
+            check.fail(
+                f"la Consulta «{u.consulta}» necesita {kinds} que siempre se pida, no «{', '.join(u.fields)}»"
+            )
+    if about := line.investigacion:
+        for name in filter(None, (about.actividad, about.direccion)):
+            if asked.get(name) != "texto":
+                check.fail(f"la Investigación necesita un campo de texto que siempre se pida, no «{name}»")
+    if line.on_people and line.rechazo == "automatico":
+        check.fail("en un seguro de personas los rechazos son una propuesta: indica «rechazo: propuesta»")
+    if not line.titulos and len(line.palabras) < 2:
+        check.fail("indica algún título o dos palabras con las que reconocer una solicitud")
+    out += check.found
+
+
+def _types(types: list[DamageType], covers: list[str], check: _Check) -> None:
     names = [t.tipo for t in types]
     if not names or not all(names) or len(set(names)) < len(names):
         check.fail("indica los tipos de siniestro, sin vacíos ni repetidos")
@@ -805,20 +944,6 @@ def _line(line: Line, out: list[str]) -> None:
         check.fail(f"hay tipos de siniestro de coberturas que no tiene: {', '.join(sorted(other))}")
     if other := [c for c in covers if c not in {t.cobertura for t in types}]:
         check.fail(f"ningún tipo de siniestro corresponde a {', '.join(other)}")
-    text = {"tomador", "nif"} | {
-        f.id for f in line.campos if f.tipo == "texto" and f.si_falta == "pedir" and not f.solo_si
-    }
-    used = [u.consulta for u in line.consultas]
-    if set(used) - set(LOOKUP_FACTS) or len(set(used)) < len(used):
-        check.fail(f"las Consultas que existen son {', '.join(LOOKUP_FACTS)}, una vez cada una")
-    for u in line.consultas:
-        if u.con not in text:
-            check.fail(
-                f"la Consulta «{u.consulta}» necesita un campo de texto que siempre se pida, no «{u.con}»"
-            )
-    if not line.titulos and len(line.palabras) < 2:
-        check.fail("indica algún título o dos palabras con las que reconocer una solicitud")
-    out += check.found
 
 
 def problems(p: Package) -> list[str]:
@@ -834,27 +959,23 @@ def problems(p: Package) -> list[str]:
                 # Con 0, nada se aprueba solo: es una decisión válida.
                 check.number(key, value, zero=key in ("franquicia", "tolerancia", "automatico_hasta"))
         out += check.found
-        if line_of(name) and not is_claims(name):
-            _line(section, out)
-        facts = p.facts(name)
         if is_cover(name):
+            _line(section, out)
+            if any(u.consulta not in LOOKUP_FACTS for u in section.consultas):
+                continue  # sin saber qué aporta, lo demás no se puede comprobar
             _own_fields(name, label, p, out)
+        facts = p.facts(name)
         _rules(name, label, section.criterios, facts, out)
-        _examples(name, label, section.pruebas, facts, out)
+        _examples(name, label, section.pruebas, p, facts, out)
         if is_cover(name):
             _price(name, label, section.prima, p, out)
     mapped = [m.cobertura for m in p.siniestros.condiciones.cobertura_por_tipo]
     types = [m.tipo for m in p.siniestros.condiciones.cobertura_por_tipo]
     if not all(types) or len(set(types)) < len(types):
         out.append("Siniestros, condiciones: hay tipos de siniestro vacíos o repetidos")
-    for name in BASES:
-        covers = p.section(name).condiciones.coberturas
-        if not covers or len(set(covers)) < len(covers):
-            out.append(f"{SECTIONS[name]}, condiciones: indica al menos una cobertura, sin repetir")
-        if other := [c for c in covers if c not in mapped]:
-            out.append(
-                f"{SECTIONS[name]}, condiciones: ningún tipo de siniestro corresponde a {', '.join(other)}"
-            )
+    for line in p.ramos:
+        if not line.siniestros and (other := [c for c in line.condiciones.coberturas if c not in mapped]):
+            out.append(f"{line.nombre}: ningún tipo de siniestro corresponde a {', '.join(other)}")
     if p.pagos.condiciones.automatico_hasta > p.pagos.condiciones.tope_diario:
         out.append("Pagos, condiciones: un pago automático no puede superar el tope diario")
     return out
@@ -871,7 +992,7 @@ def _content(p: Package, section: str) -> dict[str, Any]:
     if section not in p.sections():
         return {}
     body = p.section(section).model_dump(mode="json")
-    if line_of(section) and not is_claims(section):
+    if is_cover(section):
         body.pop("siniestros")
     return body
 

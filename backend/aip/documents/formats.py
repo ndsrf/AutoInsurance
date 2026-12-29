@@ -77,10 +77,11 @@ FORMATS = (
 
 
 def formats_of(kind: str) -> tuple[Format, ...]:
-    """El de un Ramo configurable se deduce de su definición: sus casillas son sus campos."""
-    if is_line(kind):
-        return (_standard(f"{kind.lower()}-1", kind, form_title(kind)),)
-    return tuple(f for f in FORMATS if f.kind == kind)
+    """El de un Ramo que no tiene uno propio se deduce de su definición: sus casillas son sus campos."""
+    known = tuple(f for f in FORMATS if f.kind == kind)
+    if known or not is_line(kind):
+        return known
+    return (_standard(f"{kind.lower()}-1", kind, form_title(kind)),)
 
 
 LABEL = re.compile(r"\s*([^\W\d_][^:]{1,48}):(?:\s+(\S.*?))?\s*")
@@ -124,14 +125,16 @@ def match(kind: str, pages: list[str], specs: Sequence[FieldSpec] | None = None)
 def _read(fmt: Format, pages: list[str], wanted: Sequence[FieldSpec]) -> Match:
     specs = {s.name: s for s in wanted}
     known = {*fmt.labels.values(), *fmt.blocks.values()}
-    # Los campos propios de la Compañía se imprimen con su etiqueta, como los demás.
-    labels = fmt.labels | {s.label: s.name for s in wanted if s.name not in known}
+    # Lo que se pide se reconoce también por la etiqueta que le ha puesto la Compañía.
+    labels = fmt.labels | {s.label: s.name for s in wanted}
     label_of = {name: label for label, name in {**labels, **fmt.blocks}.items()}
     fields: dict[str, Evidence] = {}
     differences: list[str] = []
     gaps: set[str] = set()  # las diferencias que son solo un dato que no está
 
     def add(name: str, raw: str, page: int, quote: str) -> None:
+        if name not in specs:
+            return  # una casilla del formulario que la Compañía no pide
         label = label_of[name]
         type_ = specs[name].type
         whole = type_ not in WHOLE or WHOLE[type_].fullmatch(raw)

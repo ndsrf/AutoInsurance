@@ -25,7 +25,7 @@ function Rules() {
   const editor = canEditRules(user);
   const { data, error, reload } = useApi<Catalogue>("/rules", 6000);
   const [tab, setTab] = useState<Tab>("rules");
-  const [section, setSection] = useState<SectionKey>("property");
+  const [section, setSection] = useState<SectionKey | null>(null);
   const [version, setVersion] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<Source | null>(null);
@@ -94,7 +94,7 @@ function RulesTab({
   onEdit,
 }: {
   catalogue: Catalogue;
-  section: SectionKey;
+  section: SectionKey | null;
   onSection: (s: SectionKey) => void;
   version: string;
   onVersion: (v: string) => void;
@@ -102,7 +102,7 @@ function RulesTab({
 }) {
   const { data: v, error } = useApi<FullVersion>(`/rules/versions/${version}`, 10000);
   const sections = v ? sectionsOf(v.content, catalogue) : catalogue.sections;
-  // La versión elegida puede no tener ese ramo.
+  // Al entrar no hay ninguna elegida, y la versión elegida puede no tener ese ramo.
   const info = sections.find((s) => s.key === section) ?? sections[0];
   const summary = catalogue.versions.find((x) => x.version === version);
   return (

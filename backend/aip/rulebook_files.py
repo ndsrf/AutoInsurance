@@ -1,19 +1,21 @@
-"""Paquete de reglas en ficheros YAML: una carpeta por Compañía, una por sección (ADR 014)."""
+"""Paquete de reglas en ficheros YAML: una carpeta por Compañía, una por sección y por Ramo (ADR 014 y 016)."""
 
 import io
 import re
 import zipfile
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 import yaml
 from pydantic import ValidationError
 
-from .rulebook import BASES, SECTIONS, Condition, Package, problems
+from .rulebook import SECTIONS, Condition, Package, problems
+from .rulebook_v1 import OLD
 
 HEADER = "paquete.yaml"
 MAX_FILES, MAX_BYTES = 250, 1_000_000
-# Un Ramo configurable: `ramos/ciber/ramo.yaml` y los mismos ficheros que una sección con tarifa.
+# Un Ramo: `ramos/ciber/ramo.yaml`, sus reglas y, si las tiene propias, las de sus siniestros.
 LINE = re.compile(r"ramos/([a-z][a-z0-9]{2,19})/(.+)")
 CARD = "ramo.yaml"
 
@@ -52,26 +54,22 @@ for _first in "sSnN":
 _Loader.add_constructor("tag:aip,2026:si_no", lambda _, node: node.value != "no")
 
 
-def _expected() -> list[str]:
-    out = [HEADER]
-    for s in SECTIONS:
-        out += [f"{s}/condiciones.yaml", f"{s}/criterios.yaml", f"{s}/casos.yaml"]
-        if s in BASES:
-            out += [f"{s}/prima.yaml", f"{s}/campos.yaml"]
-    return out
+PARTS = ("condiciones.yaml", "criterios.yaml", "casos.yaml")
+FILES = [HEADER, *(f"{s}/{part}" for s in SECTIONS for part in PARTS)]
 
 
-def _line_files(name: str) -> dict[str, bool]:
-    """Ficheros de un Ramo y si son imprescindibles."""
-    parts = ["condiciones", "criterios", "casos"]
-    out = {CARD: True, "prima.yaml": True, "campos.yaml": False}
-    out |= {f"{p}.yaml": True for p in parts} | {f"siniestros/{p}.yaml": True for p in parts}
-    return {f"ramos/{name}/{f}": needed for f, needed in out.items()}
+def _cover_files(folder: str, card: bool = True) -> dict[str, bool]:
+    """Ficheros de un Ramo y si son imprescindibles. Sin `card`, los de Property y Life en el formato 1."""
+    out = dict.fromkeys([*PARTS, "prima.yaml", *([CARD] if card else [])], True) | {"campos.yaml": False}
+    return {f"{folder}/{f}": needed for f, needed in out.items()}
 
 
-FILES = _expected()
-# Quien no pide ningún dato propio puede no tenerlo.
-OPTIONAL = [f"{s}/campos.yaml" for s in BASES]
+def _line_files(name: str, given: Iterable[str]) -> dict[str, bool]:
+    folder = f"ramos/{name}"
+    claims = [f"{folder}/siniestros/{part}" for part in PARTS]
+    return _cover_files(folder) | dict.fromkeys(claims if set(claims) & set(given) else [], True)
+
+
 SPANISH = {
     "missing": "falta",
     "extra_forbidden": "no se conoce",
@@ -156,9 +154,13 @@ def parse(files: dict[str, str]) -> Package:
     if len(files) > MAX_FILES or sum(len(t.encode()) for t in files.values()) > MAX_BYTES:
         raise InvalidPackage(["El paquete es demasiado grande"])
     names = list(dict.fromkeys(m[1] for n in sorted(files) if (m := LINE.fullmatch(n))))
-    needed = {n: n not in OPTIONAL for n in FILES}
+    needed = dict.fromkeys(FILES, True)
+    # Lo que se exportó antes del formato 2 se puede seguir importando.
+    old = [s for s in OLD if any(n.startswith(f"{s}/") for n in files)]
+    for s in old:
+        needed |= _cover_files(s, card=False)
     for name in names:
-        needed |= _line_files(name)
+        needed |= _line_files(name, files)
     found: list[str] = [f"Fichero desconocido: {n}" for n in sorted(set(files) - set(needed))]
     found += [f"Falta el fichero {n}" for n, must in needed.items() if must and n not in files]
     if found:
@@ -167,20 +169,23 @@ def parse(files: dict[str, str]) -> Package:
     for name, text in files.items():
         read[name] = load(name, text)
     header = read[HEADER] if isinstance(read[HEADER], dict) else {}
-    if clash := set(header) & {*SECTIONS, "ramos"}:
+    if clash := set(header) & {*SECTIONS, *OLD, "ramos"}:
         raise InvalidPackage([f"{HEADER}: {', '.join(sorted(clash))} va en su carpeta"])
     content: dict[str, Any] = dict(header)
-    for s in SECTIONS:
-        content[s] = _section(read, s, priced=s in BASES)
-    if names:
-        content["ramos"] = [
-            {
-                **_card(read[f"ramos/{name}/{CARD}"], name),
-                **_section(read, f"ramos/{name}", priced=True),
-                "siniestros": _section(read, f"ramos/{name}/siniestros", priced=False),
-            }
-            for name in names
-        ]
+    for s in [*SECTIONS, *old]:
+        content[s] = _section(read, s, priced=s in old)
+    content["ramos"] = [
+        {
+            **_card(read[f"ramos/{name}/{CARD}"], name),
+            **_section(read, f"ramos/{name}", priced=True),
+            **(
+                {"siniestros": _section(read, f"ramos/{name}/siniestros", priced=False)}
+                if f"ramos/{name}/siniestros/{PARTS[0]}" in read
+                else {}
+            ),
+        }
+        for name in names
+    ]
     return check(content)
 
 
@@ -204,6 +209,18 @@ _Dumper.add_representer(
 
 def _text(value: Any) -> str:
     return yaml.dump(value, Dumper=_Dumper, allow_unicode=True, sort_keys=False, width=110)
+
+
+def _given(d: dict[str, Any]) -> dict[str, Any]:
+    """Sin lo que está vacío."""
+    return {k: list(v) if isinstance(v, tuple) else v for k, v in d.items() if v}
+
+
+def _field(f: dict[str, Any]) -> dict[str, Any]:
+    out = _rule(f)
+    if groups := out.get("agrupa"):
+        out["agrupa"] = {**groups, "grupos": [_given(g) for g in groups["grupos"]]}
+    return out
 
 
 def _rule(r: dict[str, Any]) -> dict[str, Any]:
@@ -241,7 +258,7 @@ def _dump_section(section: dict[str, Any], folder: str) -> dict[str, str]:
         price = section["prima"]
         price["pasos"] = [_step(x) for x in price["pasos"]]
         out[f"{folder}/prima.yaml"] = _text(price)
-        out[f"{folder}/campos.yaml"] = _text([_rule(f) for f in section["campos"]])
+        out[f"{folder}/campos.yaml"] = _text([_field(f) for f in section["campos"]])
     return out
 
 
@@ -253,10 +270,14 @@ def dump(p: Package) -> dict[str, str]:
         out |= _dump_section(raw[s], s)
     for line in raw.get("ramos", []):
         folder = f"ramos/{line['id']}"
-        card = {k: line[k] for k in ("nombre", "descripcion", "titulos", "palabras")}
+        card = {k: line[k] for k in ("nombre", "descripcion", "titulos", "palabras", "suma", "rechazo")}
         card["consultas"] = {u["consulta"]: u["con"] for u in line["consultas"]}
-        out[f"{folder}/{CARD}"] = _text({k: v for k, v in card.items() if v})
-        out |= _dump_section(line, folder) | _dump_section(line["siniestros"], f"{folder}/siniestros")
+        card["investigacion"] = _given(line["investigacion"] or {})
+        card["calculados"] = [_given(d) for d in line["calculados"]]
+        out[f"{folder}/{CARD}"] = _text(_given(card))
+        out |= _dump_section(line, folder)
+        if line["siniestros"]:
+            out |= _dump_section(line["siniestros"], f"{folder}/siniestros")
     return out
 
 

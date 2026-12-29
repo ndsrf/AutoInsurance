@@ -31,3 +31,11 @@ casos:
     titulo: Actividad que la tarifa no reconoce
     datos: {actividad: Circo, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 900000, siniestros_previos: 0, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
     esperado: {decision: revisar, prima: 1689.12}
+  - id: prima-alta
+    titulo: Fábrica con una prima que no se aprueba sola
+    datos: {actividad: Fabricación de muebles, cubierta: Madera, proteccion: ninguna, anio_construccion: 2012, suma_asegurada: 3000000, siniestros_previos: 1, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: revisar, prima: 12377.16}
+  - id: siniestralidad
+    titulo: Tres siniestros en los últimos años
+    datos: {actividad: Oficinas, cubierta: Hormigón, proteccion: rociadores, anio_construccion: 2012, suma_asegurada: 900000, siniestros_previos: 3, zona_inundacion: bajo, zona_incendio: bajo, zona_cubierta: sí, anio_catastro: 2012}
+    esperado: {decision: revisar, prima: 861.45}

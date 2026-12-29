@@ -2,19 +2,21 @@
 
 import { Button, Panel } from "../ui";
 import { INPUT, Labelled, ListInput, NumberInput, Order } from "./inputs";
-import { termLabel, type ClaimPaper, type Mapping, type SectionKey, type Sublimit, type Terms } from "./model";
+import { termLabel, type ClaimPaper, type Mapping, type RuleLine, type SectionKey, type Sublimit, type Terms } from "./model";
 
 const PAPERS: ClaimPaper[] = ["factura", "informe"];
 
 export function TermsEditor({
   section,
+  line,
   terms,
   covers = [],
   update,
 }: {
   section: SectionKey;
+  line?: RuleLine;
   terms: Terms;
-  /** Las coberturas de un Ramo configurable, para elegir entre ellas. */
+  /** Las coberturas de un Ramo, para elegir entre ellas. */
   covers?: string[];
   update: (change: (t: Terms) => void) => void;
 }) {
@@ -22,7 +24,7 @@ export function TermsEditor({
     <Panel title="Condiciones">
       <div className="grid items-start gap-3 p-4 sm:grid-cols-2">
         {Object.entries(terms).map(([key, value]) => {
-          const label = termLabel(section, key);
+          const label = termLabel(section, key, line);
           if (key === "coberturas")
             return (
               <Labelled key={key} label={label} hint="Separadas por comas.">
@@ -73,7 +75,7 @@ function SublimitEditor({ label, rows, covers, onChange }: { label: string; rows
   );
 }
 
-/** Con `covers`, el de un Ramo configurable: la cobertura se elige y se dice qué documentos hacen falta. */
+/** Con `covers`, el de las reglas de siniestros de un Ramo: la cobertura se elige y se dice qué documentos hacen falta. */
 function MappingEditor({
   label,
   rows,

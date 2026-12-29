@@ -30,10 +30,8 @@ PROFILES: dict[str, list[Role]] = {
     "superuser": [Role.SUPERUSER],
 }
 
-# Tipos de Expediente que puede abrir cada rol.
+# Trámites que puede abrir cada rol. Las solicitudes de cualquier Ramo, suscripción.
 VIEW: dict[str, frozenset[Role]] = {
-    "PROPERTY": UW,
-    "LIFE": UW,
     "ENDORSEMENT": UW,
     "CLAIM": OPS,
     "PAYOUT": OPS,
@@ -65,7 +63,6 @@ def profile_of(roles: Collection[str]) -> str | None:
 
 
 def viewers(kind: str) -> frozenset[Role]:
-    """Los Ramos configurables no tienen fila propia: los abre suscripción, como Property y Life."""
     return UW if is_line(kind) else VIEW[kind]
 
 
@@ -74,7 +71,7 @@ def can_open(roles: Collection[str], kind: str) -> bool:
 
 
 def kinds_for(roles: Collection[str]) -> list[str]:
-    """Los tipos fijos. Para saber si se abre uno cualquiera, `can_open`."""
+    """Los trámites fijos. Para saber si se abre uno cualquiera, `can_open`."""
     return [kind for kind, allowed in VIEW.items() if can_see(roles, allowed)]
 
 

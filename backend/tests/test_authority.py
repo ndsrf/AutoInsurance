@@ -151,13 +151,9 @@ async def test_only_an_underwriter_has_authority(store):
 # --- Workflow ---------------------------------------------------------------------
 async def start(h, name: str, over: dict | None = None):
     kind = {"p": "PROPERTY", "l": "LIFE", "e": "ENDORSEMENT", "c": "CLAIM"}[name[0]]
-    workflow = {
-        "p": "PropertyUnderwritingWorkflow",
-        "l": "LifeUnderwritingWorkflow",
-        "c": "ClaimsProcessingWorkflow",
-    }
+    workflow = {"c": "ClaimsProcessingWorkflow", "e": "EndorsementWorkflow"}
     inp = case_input(kind, "SOL", scenario(name) | (over or {}))
-    return await h.start(workflow.get(name[0], "EndorsementWorkflow"), inp, inp.case_id)
+    return await h.start(workflow.get(name[0], "LineUnderwritingWorkflow"), inp, inp.case_id)
 
 
 async def refused(h, handle, person, name: str, arg) -> str:
@@ -428,7 +424,7 @@ async def test_the_system_does_not_act_in_the_name_of_the_sender(harness):
     current_identity.set(CARLOS)
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
     case = await harness.client.start_workflow(
-        "PropertyUnderwritingWorkflow", inp, id=inp.case_id, task_queue="tq-workflows"
+        "LineUnderwritingWorkflow", inp, id=inp.case_id, task_queue="tq-workflows"
     )
     await result(case)
     assert harness.world.actors["pas_create_policy"] == "system"

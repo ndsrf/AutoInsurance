@@ -179,7 +179,7 @@ def models(monkeypatch):
         raw = await honest(model, kind, system, user, material, step)
         if model == "no-lee-correos" and "Correo del bróker" in user:
             raw.payload["fields"] = [f for f in raw.payload["fields"] if f["name"] != "tomador"]
-        if model == "inventa" and step is client.INTERPRET:
+        if model == "inventa" and step.schema is client.INTERPRET.schema:
             for f in raw.payload["fields"]:
                 if f["name"] == "fumador" and not f["value"]:
                     f |= {"value": "No", "page": 1, "quote": "Buenas", "confidence": 1}

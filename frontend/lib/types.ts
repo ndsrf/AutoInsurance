@@ -1,5 +1,5 @@
-/** Los trámites del producto. Los Ramos configurables añaden el suyo: `CIBER`. */
-export type FixedKind = "PROPERTY" | "LIFE" | "ENDORSEMENT" | "CLAIM" | "PAYOUT" | "PREMIUM";
+/** Los trámites del producto. Cada Ramo añade el suyo: `CIBER`. */
+export type FixedKind = "ENDORSEMENT" | "CLAIM" | "PAYOUT" | "PREMIUM";
 export type Kind = FixedKind | (string & {});
 
 export interface Line {
@@ -16,7 +16,7 @@ export interface User {
   roles: string[];
   /** Pantallas de su menú, en orden. La primera es la de inicio. */
   screens: string[];
-  /** Tipos fijos de Expediente que puede abrir. Los Ramos configurables van con Property: ver `opens`. */
+  /** Trámites que puede abrir. Las solicitudes de cualquier Ramo van con los Suplementos: ver `opensLines`. */
   kinds: Kind[];
   deleted_at: string | null;
 }
@@ -29,7 +29,7 @@ export interface Approval {
   at: string;
 }
 
-/** Property, Life, Siniestros, Pagos, Primas o el tipo de un Ramo configurable. */
+/** Siniestros, Pagos, Primas o el tipo de un Ramo. */
 export type Area = string;
 
 export interface Review {

@@ -131,6 +131,10 @@ def fire(rule: Rule, facts: dict[str, Fact], data: Data) -> tuple[Fired | None, 
     return None, [data.unknown[c.dato] for c, r in [*every, *some] if r is None and c.dato in data.unknown]
 
 
+def unclassified(fact: Fact) -> str:
+    return f"{fact.label} sin clasificar en la tarifa"
+
+
 # --- Precio ----------------------------------------------------------------------------------
 def _value(step: Step, fact: Fact, data: Data) -> float | None:
     """El valor de un paso, o None si el dato no consta o no se reconoce."""
@@ -169,7 +173,7 @@ def price(rules: Price, facts: dict[str, Fact], data: Data) -> tuple[Rating, lis
             found = s.si_no_consta
             if fact.name not in data.surcharged:
                 classified = classified and fact.type != "texto"
-                assumed.append(data.unknown.get(fact.name) or f"{fact.label} sin clasificar en la tarifa")
+                assumed.append(data.unknown.get(fact.name) or unclassified(fact))
         if s.tasa_por_mil:
             label = f"{s.nombre} ({round(found, 6):g} por mil)"
             steps.append({"label": label, "factor": round(found / 1000, s.decimales or 6)})
@@ -192,18 +196,17 @@ def price(rules: Price, facts: dict[str, Fact], data: Data) -> tuple[Rating, lis
 
 # --- Todo junto ---------------------------------------------------------------------------------
 LIMITED = {
-    "property": ("suma_asegurada", "Suma asegurada por encima del límite automático ({})"),
-    "life": ("capital", "Capital por encima del límite automático ({})"),
     "suplementos": ("suma_nueva", "Nueva suma asegurada por encima del límite automático ({})"),
     "siniestros": ("importe_a_pagar", "Importe por encima del límite automático ({})"),
     "pagos": ("importe", "Importe superior al umbral automático ({})"),
 }
 
 
-def _limited(section: str) -> tuple[str, str]:
-    if section in LIMITED:
-        return LIMITED[section]
-    return LIMITED["siniestros" if is_claims(section) else "property"]
+def _limited(section: str, package: Package) -> tuple[str, str]:
+    if is_cover(section):
+        total = package.section(section).suma
+        return total.campo, total.etiqueta + " por encima del límite automático ({})"
+    return LIMITED["siniestros" if is_claims(section) else section]
 
 
 def _over(section: str, package: Package, data: Data) -> list[str]:
@@ -213,7 +216,7 @@ def _over(section: str, package: Package, data: Data) -> list[str]:
         if data.values["diferencia"] <= terms.tolerancia:
             return []
         return [f"Descuadre de {euros(off, signed=True)} respecto a la prima del PAS"]
-    name, text = _limited(section)
+    name, text = _limited(section, package)
     value = data.values.get(name)
     if value is not None and float(value) > terms.automatico_hasta:
         return [text.format(euros(terms.automatico_hasta, 0))]
@@ -264,33 +267,31 @@ def own_data(
     """Los campos propios de la Compañía: su valor, por qué falta o por qué no hace falta.
 
     `doubtful`: los que quizá estén en el documento sin haberse entendido. Esos no se cobran como si faltaran."""
-    out, facts = Data({}), package.facts(section)
-    for f in package.own_fields(section):
+    out, fields = Data({}), {f.id: f for f in package.own_fields(section)}
+    for f in fields.values():
         met = [
-            None if values.get(c.dato) is None else holds(c, _simple(facts[c.dato], values))
+            None
+            if values.get(c.dato) is None
+            else holds(c, fields[c.dato].value(values[c.dato]) if c.dato in fields else values[c.dato])
             for c in f.solo_si
         ]
         if not all(met):
             out.not_applicable.add(f.id)  # si no se sabe, falta un dato que sí se pide
         elif (value := values.get(f.id)) is not None:
-            out.values[f.id] = value
+            out.values[f.id] = f.value(value)
         elif f.si_falta == "recargo" and f.id not in (doubtful or ()):
             out.surcharged.add(f.id)
-        elif f.si_falta != "pedir":  # lo que se pide ya consta como duda del documento
+        elif f.si_falta not in ("pedir", "si_se_usa"):  # lo que se pide ya consta como duda del documento
             out.unknown[f.id] = f"No consta: {f.etiqueta}"
     return out
 
 
-def _simple(fact: Fact, values: dict[str, Any]) -> Any:
-    raw = values[fact.name]
-    return protection(str(raw)) if fact.name == "proteccion" and raw not in fact.options else raw
-
-
-def protection(text: str) -> str:
-    low = text.lower()
-    if "rociadores" in low and "sin rociadores" not in low:
-        return "rociadores"
-    return "bie" if "bie" in low else "ninguna"
+def derived(section: str, package: Package, values: dict[str, Any]) -> dict[str, Any]:
+    """Los datos calculados que ya se pueden calcular."""
+    if not is_cover(section):
+        return {}
+    found = {d.id: d.value(values) for d in package.section(section).calculados}
+    return {k: v for k, v in found.items() if v is not None}
 
 
 def prices_by(section: str, package: Package, fact: str) -> Step | None:
@@ -303,20 +304,17 @@ def try_example(section: str, package: Package, case: Example) -> dict[str, Any]
     values = dict(case.datos)
     if section == "primas":
         values["diferencia"] = round(abs(values["importe_recibido"] - values["importe_esperado"]), 2)
-    if section == "life" and "antecedentes" in values:
-        values.setdefault("con_antecedentes", declares_history(values["antecedentes"]))
-    if {"anio_construccion", "anio_catastro"} <= set(values):
-        values["diferencia_catastro"] = abs(values["anio_construccion"] - values["anio_catastro"])
+    values |= {k: v for k, v in derived(section, package, values).items() if k not in values}
     facts = package.facts(section)
     own = own_data(section, package, values)
-    # Lo que no se escribe en el caso no consta. Catastro es la excepción: tampoco en un Expediente es una duda.
-    silent = ("prima", "anio_catastro", "diferencia_catastro")
+    # Lo que no se escribe en el caso no consta. Tampoco en un Expediente es siempre una duda.
+    silent = {"prima", *(package.silent(section) if is_cover(section) else ())}
     absent = {n: f"No consta: {f.label}" for n, f in facts.items() if n not in values and n not in silent}
     for n in own.not_applicable | own.surcharged:
         values.pop(n, None)
         absent.pop(n, None)
     steps = package.section(section).prima.pasos if is_cover(section) else []
-    wanted = [f.id for f in package.own_fields(section) if f.si_falta == "pedir"]
+    wanted = [f.id for f in package.own_fields(section) if f.si_falta in ("pedir", "si_se_usa")]
     missing = [
         facts[s.dato].label
         for s in steps
@@ -343,8 +341,11 @@ def try_example(section: str, package: Package, case: Example) -> dict[str, Any]
     }
 
 
-def untried(package: Package) -> list[str]:
-    """Lo que ningún caso prueba: una sección entera o, en un Ramo configurable, también cada criterio."""
+def untried(package: Package, active: Package | None = None) -> list[str]:
+    """Lo que ningún caso prueba: una sección entera o, en un Ramo, también cada criterio.
+
+    Con `active`, un criterio que ya rige sin caso y no cambia no cuenta: no impide aprobar otra cosa."""
+    known = set(untried(active)) if active else set()
     out = []
     for name, label in package.sections().items():
         section = package.section(name)
@@ -355,9 +356,7 @@ def untried(package: Package) -> list[str]:
             if not any(t["got"] == "aprobar" for t in tried):
                 out.append(f"{label}: ningún caso acaba aprobado")
             fired = {rule for t in tried for rule in t["fired"]}
-            out += [f"{label}: criterio «{r.id}»" for r in section.criterios if r.id not in fired]
+            same = active.section(name).criterios if active and name in active.sections() else []
+            missing = [(f"{label}: criterio «{r.id}»", r) for r in section.criterios if r.id not in fired]
+            out += [what for what, r in missing if not (what in known and r in same)]
     return out
-
-
-def declares_history(text: Any) -> bool:
-    return str(text or "").strip().lower() not in ("", "ninguno", "ninguna")

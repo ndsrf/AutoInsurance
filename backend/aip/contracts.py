@@ -12,7 +12,7 @@ from .rulebook import Package
 
 
 class Kind(StrEnum):
-    """Los tipos fijos. Un Ramo configurable abre Expedientes con el suyo: ver `lines.py`."""
+    """Los tipos fijos. Un Ramo abre Expedientes con el suyo: ver `lines.py`."""
 
     PROPERTY = "PROPERTY"
     LIFE = "LIFE"

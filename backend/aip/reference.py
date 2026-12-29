@@ -55,7 +55,7 @@ AUTHORITY_LIMITS = {
     "rosa.claims": {"CLAIM": 250_000},
     "pablo.finance": {"PAYOUT": 250_000, "PREMIUM": 100_000},
 }
-# Los de un Ramo configurable, solo si la Compañía empieza con él: uno nuevo nace sin límites para nadie.
+# Los de un Ramo, solo si la Compañía empieza con él: uno nuevo nace sin límites para nadie.
 LINE_LIMITS = {"CIBER": {"ana.underwriter": 1_000_000, "marta.senior": 5_000_000}}
 # Responden de las versiones iniciales. Las siguientes, quien las promociona.
 AGENT_RESPONSIBLE = "admin.arch"

@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from conftest import part
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -36,7 +37,7 @@ def edited(base=A, **changes):
     raw = copy.deepcopy(base.model_dump(mode="json"))
     for path, value in changes.items():
         *folders, last = path.split("__")
-        node = raw
+        node = part(raw, folders.pop(0)) if folders else raw
         for f in folders:
             node = node[int(f)] if isinstance(node, list) else node[f]
         node[int(last) if isinstance(node, list) else last] = value
@@ -63,7 +64,7 @@ def test_each_company_passes_its_own_cases(package):
 
 
 def test_the_same_restaurant_has_another_price_in_company_b():
-    case = next(c for c in B.property.pruebas.casos if c.id == "restaurante")
+    case = next(c for c in B.section("property").pruebas.casos if c.id == "restaurante")
     assert try_example("property", B, case)["premium"] == 1375
     in_a = try_example("property", A, case)
     assert in_a["got"] == "revisar" and in_a["premium"] != 1375
@@ -72,14 +73,14 @@ def test_the_same_restaurant_has_another_price_in_company_b():
 @pytest.mark.parametrize(
     ("change", "why"),
     [
-        ({"property/criterios.yaml": "- {id: x, si: [metros > 3], entonces: revisar, motivo: abc}"}, "no existe"),
-        ({"property/criterios.yaml": "- {id: x, si: [actividad > 3], entonces: revisar, motivo: abc}"}, "no admite"),
-        ({"property/criterios.yaml": "- {id: x, si: [prima > mil], entonces: revisar, motivo: abc}"}, "valor no válido"),
-        ({"property/criterios.yaml": "- {id: x, si: [prima ~ 3], entonces: revisar, motivo: abc}"}, "No se entiende"),
-        ({"property/criterios.yaml": "- {id: x, entonces: revisar, motivo: abc}"}, "ninguna condición"),
-        ({"property/criterios.yaml": "- {id: x, si: [prima > 3], entonces: aprobar, motivo: abc}"}, "entonces"),
-        ({"property/criterios.yaml": "- {id: x, si: [prima > 3], entonces: revisar, motivo: 'más {nada}'}"}, "motivo"),
-        ({"property/criterios.yaml": "- {id: x, si: [zona_incendio = mucho], entonces: revisar, motivo: abc}"}, "solo bajo"),
+        ({"ramos/property/criterios.yaml": "- {id: x, si: [metros > 3], entonces: revisar, motivo: abc}"}, "no existe"),
+        ({"ramos/property/criterios.yaml": "- {id: x, si: [actividad > 3], entonces: revisar, motivo: abc}"}, "no admite"),
+        ({"ramos/property/criterios.yaml": "- {id: x, si: [prima > mil], entonces: revisar, motivo: abc}"}, "valor no válido"),
+        ({"ramos/property/criterios.yaml": "- {id: x, si: [prima ~ 3], entonces: revisar, motivo: abc}"}, "No se entiende"),
+        ({"ramos/property/criterios.yaml": "- {id: x, entonces: revisar, motivo: abc}"}, "ninguna condición"),
+        ({"ramos/property/criterios.yaml": "- {id: x, si: [prima > 3], entonces: aprobar, motivo: abc}"}, "entonces"),
+        ({"ramos/property/criterios.yaml": "- {id: x, si: [prima > 3], entonces: revisar, motivo: 'más {nada}'}"}, "motivo"),
+        ({"ramos/property/criterios.yaml": "- {id: x, si: [zona_incendio = mucho], entonces: revisar, motivo: abc}"}, "solo bajo"),
         ({"siniestros/criterios.yaml": "- {id: x, si: [importe > 3], entonces: rechazar, motivo: abc}"}, "no se puede «rechazar»"),
         ({"pagos/condiciones.yaml": "tope_diario: 50000"}, "automatico_hasta: falta"),
         ({"pagos/condiciones.yaml": "{automatico_hasta: 60000, tope_diario: 50000}"}, "tope diario"),
@@ -89,7 +90,7 @@ def test_the_same_restaurant_has_another_price_in_company_b():
         ({"pagos/condiciones.yaml": "a: &x 1\nb: *x"}, "anclas"),
         ({"pagos/condiciones.yaml": "!!python/object/apply:os.system [ls]"}, "pagos/condiciones.yaml"),
         ({"pagos/otro.yaml": "a: 1"}, "desconocido"),
-        ({"property/condiciones.yaml": "{automatico_hasta: 1, dos_firmas_por_encima_de: 2, coberturas: [Terremoto], franquicia: 0}"}, "Terremoto"),
+        ({"ramos/property/condiciones.yaml": "{automatico_hasta: 1, dos_firmas_por_encima_de: 2, coberturas: [Terremoto], franquicia: 0}"}, "Terremoto"),
     ],
 )  # fmt: skip
 def test_a_package_the_engine_does_not_understand_is_rejected(change, why):
@@ -99,8 +100,8 @@ def test_a_package_the_engine_does_not_understand_is_rejected(change, why):
 
 def test_a_missing_file_is_named():
     files = dump(A)
-    del files["life/prima.yaml"]
-    with pytest.raises(InvalidPackage, match="life/prima.yaml"):
+    del files["ramos/life/prima.yaml"]
+    with pytest.raises(InvalidPackage, match="ramos/life/prima.yaml"):
         parse(files)
 
 
@@ -143,13 +144,13 @@ def test_a_condition_reads_back_as_it_was_written(pair):
 
 def test_differences_name_what_changes():
     new = check(edited(property__condiciones__franquicia=300, pagos__condiciones__automatico_hasta=900))
-    assert changed_sections(A, new) == ["property", "pagos"]
-    assert differences(A, new) == [
-        {"section": "property", "path": "condiciones › franquicia", "before": "150", "after": "300"},
+    assert sorted(changed_sections(A, new)) == ["pagos", "property"]
+    assert sorted(differences(A, new), key=lambda d: d["section"]) == [
         {"section": "pagos", "path": "condiciones › automatico_hasta", "before": "1000", "after": "900"},
+        {"section": "property", "path": "condiciones › franquicia", "before": "150", "after": "300"},
     ]
     raw = edited()
-    raw["property"]["criterios"].insert(0, {
+    part(raw, "property")["criterios"].insert(0, {
         "id": "nuevo", "si": [{"dato": "prima", "op": ">", "valor": 5}], "entonces": "revisar", "motivo": "Nuevo",
     })  # fmt: skip
     found = differences(A, check(raw))
@@ -230,6 +231,10 @@ def _same(kind, agent, case):
     old_rating, old = _before(kind, ex, enrichment, T[agent])
     rating, decision = company.underwrite(kind, ex, enrichment, A, T[agent]["min_confidence"])
     assert decision.route == old.route, (decision, old)
+    # Un Expediente nuevo guarda lo que contestaron las Consultas de otra forma. Decide y cobra lo mismo.
+    looked = {k: v for k, v in enrichment.items() if k in ("activity", "research")}
+    looked["lookups"] = {new: enrichment[old] for new, old in company.OLD_NAMES.items() if old in enrichment}
+    assert company.underwrite(kind, ex, looked, A, T[agent]["min_confidence"]) == (rating, decision)
     assert (rating is None) == (old_rating is None)
     if rating:
         assert (rating.premium, rating.risk_profile) == (old_rating.premium, old_rating.risk_profile)
@@ -238,7 +243,9 @@ def _same(kind, agent, case):
         # Antes solo se decía el primero; ahora, todos.
         assert set(old.reasons) <= set(decision.reasons)
     else:
-        assert set(decision.reasons) == set(old.reasons)
+        # El límite nombra ahora la suma con la etiqueta de la solicitud.
+        said = {r.replace("Capital por encima", "Capital asegurado por encima") for r in old.reasons}
+        assert set(decision.reasons) == said
 
 
 @settings(max_examples=600)
@@ -329,8 +336,10 @@ def _loose():
     for s in SECTIONS:
         raw[s]["criterios"] = []
         raw[s]["pruebas"] = {}
+    for line in raw["ramos"]:
+        line["criterios"], line["pruebas"] = [], {}
     for s in ("property", "life", "suplementos", "siniestros"):
-        raw[s]["condiciones"]["automatico_hasta"] = 1e12
+        part(raw, s)["condiciones"]["automatico_hasta"] = 1e12
     return check(raw)
 
 
@@ -397,7 +406,7 @@ def test_life_is_never_rejected_without_a_person():
 def test_a_rule_on_a_doubtful_optional_field_needs_a_person():
     """La superficie no es crítica, pero si la Compañía decide con ella tiene que estar verificada."""
     raw = edited()
-    raw["property"]["criterios"].append({
+    part(raw, "property")["criterios"].append({
         "id": "grande", "si": [{"dato": "superficie", "op": ">", "valor": 5000}], "entonces": "rechazar",
         "motivo": "Más de {limite} m2",
     })  # fmt: skip
@@ -476,10 +485,12 @@ def test_company_a_needs_the_same_fields_as_before():
 
 def test_the_required_fields_follow_from_the_formula():
     raw = edited()
-    pasos = raw["property"]["prima"]["pasos"]
-    raw["property"]["prima"]["pasos"] = [p for p in pasos if p["factor"] not in ("cubierta", "proteccion")]
+    pasos = part(raw, "property")["prima"]["pasos"]
+    part(raw, "property")["prima"]["pasos"] = [
+        p for p in pasos if p["factor"] not in ("cubierta", "proteccion")
+    ]
     assert set(critical("PROPERTY", A)) - set(critical("PROPERTY", check(raw))) == {"cubierta", "proteccion"}
-    raw["property"]["prima"]["pasos"].append({
+    part(raw, "property")["prima"]["pasos"].append({
         "nombre": "Superficie", "factor": "superficie", "tramos": [{"menor_que": 500, "vale": 1}], "resto": 1.2,
         "si_no_consta": 1.2,
     })  # fmt: skip
@@ -553,6 +564,12 @@ def test_the_standard_form_admits_the_fields_of_the_company():
     assert match("PROPERTY", pages).differences == ["Etiqueta desconocida: «Tipo de cocina»"]
 
 
+def with_field(own):
+    raw = edited()
+    part(raw, "property")["campos"].append(own)
+    return check(raw)
+
+
 COOKER = {"id": "cocina", "etiqueta": "Clase de cocina", "tipo": "opcion", "valores": ["gas", "otra"]}
 
 
@@ -573,18 +590,19 @@ COOKER = {"id": "cocina", "etiqueta": "Clase de cocina", "tipo": "opcion", "valo
 )
 def test_an_own_field_that_makes_no_sense_is_rejected(own, why):
     with pytest.raises(InvalidPackage, match=why):
-        check(edited(property__campos=[COOKER | own]))
+        with_field(COOKER | own)
 
 
 def test_silence_is_never_cheaper_than_an_answer():
-    raw = edited(property__campos=[COOKER | {"si_falta": "recargo"}])
+    raw = edited()
+    part(raw, "property")["campos"].append(COOKER | {"si_falta": "recargo"})
     step = {
         "nombre": "Cocina",
         "factor": "cocina",
         "valores": [{"es": "gas", "vale": 1.3}, {"es": "otra", "vale": 1}],
     }
-    raw["property"]["prima"]["pasos"].append(step | {"si_no_consta": 1.1})
+    part(raw, "property")["prima"]["pasos"].append(step | {"si_no_consta": 1.1})
     with pytest.raises(InvalidPackage, match="más barato"):
         check(raw)
-    raw["property"]["prima"]["pasos"][-1]["si_no_consta"] = 1.3
+    part(raw, "property")["prima"]["pasos"][-1]["si_no_consta"] = 1.3
     check(raw)

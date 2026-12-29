@@ -2,8 +2,8 @@ import { KIND, eur, num } from "@/lib/format";
 import type { User } from "@/lib/types";
 
 /** La forma del paquete de reglas, con los nombres de `backend/aip/rulebook.py`. */
-export type FixedKey = "property" | "life" | "suplementos" | "siniestros" | "pagos" | "primas";
-/** Las fijas y dos por cada Ramo configurable: `ciber` y `siniestros_ciber`. */
+export type FixedKey = "suplementos" | "siniestros" | "pagos" | "primas";
+/** Las fijas, una por cada Ramo y otra si tiene reglas de siniestros propias: `ciber` y `siniestros_ciber`. */
 export type SectionKey = string;
 export type Then = "rechazar" | "revisar" | "siu";
 export type Outcome = "aprobar" | Then;
@@ -23,15 +23,31 @@ export interface Rule {
   entonces: Then;
   motivo: string;
 }
+export type FieldType = Exclude<FactType, "proporcion"> | "entero";
+export interface Grouping {
+  grupos: { es: string; si_dice: string[]; salvo: string[] }[];
+  resto: string;
+}
 export interface OwnField {
   id: string;
   etiqueta: string;
-  tipo: Exclude<FactType, "proporcion">;
+  tipo: FieldType;
   valores: string[];
   pregunta: string;
   solo_si: Condition[];
-  si_falta: "pedir" | "revisar" | "recargo";
+  si_falta: "pedir" | "si_se_usa" | "revisar" | "recargo";
+  /** Solo en un texto: las reglas ven a qué grupo pertenece. */
+  agrupa: Grouping | null;
   /** Añadido en esta edición: su id sigue a la etiqueta. No se envía. */
+  _new?: boolean;
+}
+/** Lleva `diferencia` o `declara`. */
+export interface Derived {
+  id: string;
+  etiqueta: string;
+  diferencia: [string, string] | null;
+  declara: string | null;
+  salvo: string[];
   _new?: boolean;
 }
 export interface Named {
@@ -70,7 +86,7 @@ export interface Example {
 export interface Mapping {
   tipo: string;
   cobertura: string;
-  /** Solo en los Ramos configurables. */
+  /** Solo en las reglas de siniestros de un Ramo. */
   documentos?: ClaimPaper[];
 }
 export type ClaimPaper = "factura" | "informe";
@@ -86,19 +102,24 @@ export interface Section {
   campos?: OwnField[];
   prima?: Price;
 }
-/** Un Ramo configurable: su sección de contratación y, dentro, la de sus siniestros. */
+export type SumName = "suma_asegurada" | "capital";
+/** Un Ramo: su sección de contratación y, dentro, la de sus siniestros si no siguen las reglas comunes. */
 export interface RuleLine extends Section {
   id: string;
   nombre: string;
   descripcion: string;
   titulos: string[];
   palabras: string[];
-  consultas: { consulta: string; con: string }[];
+  consultas: { consulta: string; con: string | string[] }[];
   campos: OwnField[];
   prima: Price;
-  siniestros: Section;
+  suma: { campo: SumName; etiqueta: string };
+  calculados: Derived[];
+  investigacion: { actividad: string; direccion: string | null } | null;
+  rechazo: "automatico" | "propuesta";
+  siniestros: Section | null;
 }
-export type Content = { formato: number; compania: string; nombre: string; ramos?: RuleLine[] } & Record<FixedKey, Section>;
+export type Content = { formato: number; compania: string; nombre: string; ramos: RuleLine[] } & Record<FixedKey, Section>;
 
 export interface Fact {
   name: string;
@@ -192,34 +213,38 @@ export interface Catalogue {
   company: { id: string; name: string };
   active: string;
   sections: SectionInfo[];
-  /** Con qué se describe un Ramo configurable, exista ya o no. */
+  /** Con qué se describe un Ramo, exista ya o no. */
   new_line: {
     facts: Fact[];
     claim_facts: Fact[];
     actions: Then[];
     claim_actions: Then[];
-    lookups: { id: string; label: string; description: string; facts: Fact[] }[];
+    /** `types`: qué campos necesita para preguntar, en orden. */
+    lookups: { id: string; label: string; description: string; types: FieldType[]; facts: Fact[] }[];
   };
   versions: Version[];
 }
 
-export const SECTION_KEYS: FixedKey[] = ["property", "life", "suplementos", "siniestros", "pagos", "primas"];
+export const SECTION_KEYS: FixedKey[] = ["suplementos", "siniestros", "pagos", "primas"];
 const CLAIMS = "siniestros_";
 const isFixed = (key: string): key is FixedKey => (SECTION_KEYS as string[]).includes(key);
 export const isLineClaims = (key: SectionKey) => key.startsWith(CLAIMS);
 export const lineOf = (content: Content, key: SectionKey) =>
-  isFixed(key) ? undefined : content.ramos?.find((x) => x.id === (isLineClaims(key) ? key.slice(CLAIMS.length) : key));
+  isFixed(key) ? undefined : content.ramos.find((x) => x.id === (isLineClaims(key) ? key.slice(CLAIMS.length) : key));
 
 export function sectionOf(content: Content, key: SectionKey): Section {
   if (isFixed(key)) return content[key];
   const line = lineOf(content, key);
-  if (!line) throw new Error(`No hay ninguna sección ${key}`);
-  return isLineClaims(key) ? line.siniestros : line;
+  const found = isLineClaims(key) ? line?.siniestros : line;
+  if (!found) throw new Error(`No hay ninguna sección ${key}`);
+  return found;
 }
+
+const sumFact = (f: Fact, { suma }: RuleLine): Fact => ({ ...f, name: suma.campo, label: suma.etiqueta });
 
 /** Las secciones de unas reglas. Las de un Ramo salen de lo que se está escribiendo, no de las que rigen. */
 export function sectionsOf(content: Content, { sections, new_line: known }: Catalogue): SectionInfo[] {
-  const lines = content.ramos ?? [];
+  const lines = content.ramos;
   const active = new Set(sections.filter((s) => !isFixed(s.key)).map((s) => s.key));
   const fixed = sections
     .filter((s) => isFixed(s.key))
@@ -234,7 +259,6 @@ export function sectionsOf(content: Content, { sections, new_line: known }: Cata
           },
     );
   return [
-    ...fixed,
     ...lines.flatMap((x): SectionInfo[] => [
       {
         key: x.id,
@@ -243,18 +267,23 @@ export function sectionsOf(content: Content, { sections, new_line: known }: Cata
         kind: x.id.toUpperCase(),
         actions: known.actions,
         base: x.prima.base,
-        facts: [...known.facts, ...known.lookups.filter((l) => x.consultas.some((u) => u.consulta === l.id)).flatMap((l) => l.facts)],
+        facts: [...known.facts.map((f) => (f.name === "suma_asegurada" ? sumFact(f, x) : f)), ...known.lookups.filter((l) => x.consultas.some((u) => u.consulta === l.id)).flatMap((l) => l.facts)],
       },
-      {
-        key: CLAIMS + x.id,
-        label: `Siniestros de ${x.nombre}`,
-        approver: "senior_claims",
-        kind: "CLAIM",
-        actions: known.claim_actions,
-        base: null,
-        facts: known.claim_facts,
-      },
+      ...(x.siniestros
+        ? [
+            {
+              key: CLAIMS + x.id,
+              label: `Siniestros de ${x.nombre}`,
+              approver: "senior_claims" as const,
+              kind: "CLAIM",
+              actions: known.claim_actions,
+              base: null,
+              facts: known.claim_facts,
+            },
+          ]
+        : []),
     ]),
+    ...fixed,
   ];
 }
 
@@ -269,8 +298,10 @@ export function describe(key: SectionKey, sections: SectionInfo[]): Pick<Section
 }
 
 /** Los datos fijos se dejan vacíos: ninguno tiene un valor por defecto que valga para cualquier seguro. */
+const section = (condiciones: Terms): Section => ({ criterios: [], pruebas: { casos: [], documentos: {} }, condiciones });
+export const emptyClaims = () => section({ automatico_hasta: null, tipos: [] });
+
 export function emptyLine(nombre: string, id: string): RuleLine {
-  const section = (condiciones: Terms) => ({ criterios: [], pruebas: { casos: [], documentos: {} }, condiciones });
   return {
     id,
     nombre,
@@ -281,15 +312,25 @@ export function emptyLine(nombre: string, id: string): RuleLine {
     ...section({ automatico_hasta: null, dos_firmas_por_encima_de: null, coberturas: [], franquicia: null, sublimites: [] }),
     campos: [],
     prima: { base: "suma_asegurada", pasos: [], prima_minima: null, recargo_por_cobertura: null, perfil: { medio_desde: null, alto_desde: null } },
-    siniestros: section({ automatico_hasta: null, tipos: [] }),
+    suma: { campo: "suma_asegurada", etiqueta: "Suma asegurada" },
+    calculados: [],
+    investigacion: null,
+    rechazo: "automatico",
+    siniestros: emptyClaims(),
   };
 }
 
-/** Un importe que siempre consta: la suma asegurada o un campo propio que se pide siempre. */
+/** Las reglas pueden contar con que consta: si lo usan, se le pide al bróker. */
+export const asked = (f: OwnField) => !!f.id && (f.si_falta === "pedir" || f.si_falta === "si_se_usa") && !f.solo_si.length;
+
+/** En un seguro de personas ningún rechazo sale sin una persona: es un control del producto. */
+export const onPeople = (line: RuleLine) => line.id === "life" || line.consultas.some((u) => u.consulta === "mortalidad");
+
+/** Un importe que siempre consta: el asegurado o un campo propio que se pide siempre. */
 export const basesOf = (line: RuleLine) => [
-  { name: "suma_asegurada", label: "Suma asegurada" },
+  { name: line.suma.campo as string, label: line.suma.etiqueta },
   ...line.campos
-    .filter((f) => f.id && f.tipo === "dinero" && f.si_falta === "pedir" && !f.solo_si.length)
+    .filter((f) => f.tipo === "dinero" && asked(f))
     .map((f) => ({ name: f.id, label: f.etiqueta })),
 ];
 
@@ -349,25 +390,30 @@ export const OPERATORS_FOR: Record<FactType, Operator[]> = {
   opcion: ["=", "!=", "en"],
 };
 export const isNumeric = (t: FactType) => t === "numero" || t === "dinero" || t === "proporcion";
-export const TYPE_LABEL: Record<OwnField["tipo"], string> = {
+export const TYPE_LABEL: Record<FieldType, string> = {
   texto: "Texto",
   numero: "Número",
+  entero: "Número entero",
   dinero: "Importe",
   si_no: "Sí o no",
   opcion: "Opciones",
 };
 export const MISSING: Record<OwnField["si_falta"], string> = {
   pedir: "Pedirlo al bróker",
+  si_se_usa: "Pedirlo mientras lo use alguna regla",
   revisar: "Que lo mire una persona",
   recargo: "Cobrar el recargo",
 };
 
+export const REJECTION: Record<RuleLine["rechazo"], string> = {
+  automatico: "Sale sin una persona",
+  propuesta: "Es una propuesta que firma una persona",
+};
+
 /** Cada condición obligatoria, con lo que significa en su sección. */
-export function termLabel(section: SectionKey, key: string): string {
+export function termLabel(section: SectionKey, key: string, line?: RuleLine): string {
   if (key === "automatico_hasta" && isFixed(section))
     return {
-      property: "Suma asegurada que se puede aprobar sin una persona (EUR)",
-      life: "Capital que se puede aprobar sin una persona (EUR)",
       suplementos: "Nueva suma asegurada que se puede aprobar sin una persona (EUR)",
       siniestros: "Importe a pagar que se puede aprobar sin una persona (EUR)",
       pagos: "Pago que sale sin firmas (EUR)",
@@ -376,7 +422,7 @@ export function termLabel(section: SectionKey, key: string): string {
   if (key === "automatico_hasta")
     return isLineClaims(section)
       ? "Importe a pagar que se puede aprobar sin una persona (EUR)"
-      : "Suma asegurada que se puede aprobar sin una persona (EUR)";
+      : `${line?.suma.etiqueta ?? "Suma asegurada"} que se puede aprobar sin una persona (EUR)`;
   return (
     {
       sublimites: "Lo más que se paga por una cobertura (EUR)",
@@ -401,19 +447,32 @@ export function termText(value: Terms[string]): string {
   return value.map(one).join(", ") || "Ninguna";
 }
 
-/** Los datos del producto más los propios que se están escribiendo. */
-export function factsOf(info: SectionInfo, section: Section): Fact[] {
-  const own = (section.campos ?? [])
+export const groupsOf = (g: Grouping) => [...g.grupos.map((x) => x.es), g.resto].filter(Boolean);
+
+/** Los datos del producto más los propios y los calculados que se están escribiendo. */
+export function factsOf(info: SectionInfo, section: Section & Partial<RuleLine>): Fact[] {
+  const own: Fact[] = (section.campos ?? [])
     .filter((f) => f.id && f.etiqueta.trim())
     .map((f) => ({
       name: f.id,
       label: f.etiqueta,
-      type: f.tipo,
-      options: f.valores,
-      may_miss: f.si_falta !== "pedir",
+      type: f.agrupa ? "opcion" : f.tipo === "entero" ? "numero" : f.tipo,
+      options: f.agrupa ? groupsOf(f.agrupa) : f.valores,
+      may_miss: f.si_falta === "revisar" || f.si_falta === "recargo",
       own: true,
     }));
-  return [...info.facts.filter((f) => !f.own), ...own];
+  const facts = [...info.facts.filter((f) => !f.own), ...own];
+  const derived = (section.calculados ?? [])
+    .filter((d) => d.id && d.etiqueta.trim())
+    .map((d): Fact => ({
+      name: d.id,
+      label: d.etiqueta,
+      type: d.diferencia ? "numero" : "si_no",
+      options: [],
+      may_miss: facts.some((f) => f.may_miss && (d.diferencia ?? [d.declara]).includes(f.name)),
+      own: true,
+    }));
+  return [...facts, ...derived];
 }
 
 export const amount = (v: number | null) => (v == null ? "–" : num(v));
@@ -463,7 +522,7 @@ export function unique(base: string, taken: Set<string>, separator: "-" | "_" | 
 /** Lo que se envía: los ids que faltan se generan aquí y las marcas internas se quitan. */
 export function clean(content: Content): Content {
   const out = structuredClone(content);
-  const sections = [...SECTION_KEYS.map((k) => out[k]), ...(out.ramos ?? []).flatMap((x) => [x, x.siniestros])];
+  const sections = [...SECTION_KEYS.map((k) => out[k]), ...out.ramos.flatMap((x) => (x.siniestros ? [x, x.siniestros] : [x]))];
   for (const s of sections) {
     const named = <T extends { id: string }>(items: T[], text: (x: T) => string, fallback: string) => {
       const taken = new Set(items.map((x) => x.id).filter(Boolean));
@@ -475,8 +534,8 @@ export function clean(content: Content): Content {
     };
     named(s.criterios, (r) => r.motivo.replace(/\{\w*\}/g, ""), "criterio");
     named(s.pruebas.casos, (c) => c.titulo, "caso");
-    for (const f of s.campos ?? []) delete f._new;
   }
+  for (const x of out.ramos) for (const f of [...x.campos, ...x.calculados]) delete f._new;
   return out;
 }
 
@@ -490,7 +549,16 @@ export function renameFact(s: Section & Partial<RuleLine>, from: string, to: str
   for (const c of conditions) if (c.dato === from) c.dato = to;
   for (const r of s.criterios) r.motivo = r.motivo.replaceAll(`{${from}}`, `{${to}}`);
   if (s.prima?.base === from) s.prima.base = to;
-  for (const u of s.consultas ?? []) if (u.con === from) u.con = to;
+  const renamed = (name: string) => (name === from ? to : name);
+  for (const u of s.consultas ?? []) u.con = Array.isArray(u.con) ? u.con.map(renamed) : renamed(u.con);
+  for (const d of s.calculados ?? []) {
+    if (d.diferencia) d.diferencia = [renamed(d.diferencia[0]), renamed(d.diferencia[1])];
+    if (d.declara) d.declara = renamed(d.declara);
+  }
+  if (s.investigacion) {
+    s.investigacion.actividad = renamed(s.investigacion.actividad);
+    if (s.investigacion.direccion) s.investigacion.direccion = renamed(s.investigacion.direccion);
+  }
   for (const p of s.prima?.pasos ?? []) {
     if (p.tasa_por_mil === from) p.tasa_por_mil = to;
     if (p.factor === from) p.factor = to;

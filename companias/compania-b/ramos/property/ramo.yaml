@@ -1,0 +1,17 @@
+nombre: Property
+# Lo que lee la Clasificación para reconocer una solicitud.
+descripcion: Seguro de un edificio, local o nave
+# La reserva, si la IA no responde.
+titulos: [multirriesgo, property]
+palabras: [cubierta, inmueble, edificio, superficie, contra incendios, construcción]
+# De la lista cerrada del producto: qué se consulta y con qué dato de la solicitud.
+consultas:
+  ubicacion: direccion
+  catastro: direccion
+  siniestralidad: nif
+# Si la tarifa no reconoce la actividad, el agente de Investigación la busca antes de que decida nadie.
+investigacion: {actividad: actividad, direccion: direccion}
+calculados:
+  - id: diferencia_catastro
+    etiqueta: Años de diferencia con Catastro
+    diferencia: [anio_construccion, anio_catastro]

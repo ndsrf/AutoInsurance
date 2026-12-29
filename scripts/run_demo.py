@@ -67,6 +67,10 @@ def section(title: str) -> None:
     print(f"\n\033[1m{title}\033[0m")
 
 
+def line_of(content: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(x for x in content["ramos"] if x["id"] == name)
+
+
 def reasons(c: dict[str, Any]) -> str:
     return " | ".join(c["data"].get("decision", {}).get("reasons", []))
 
@@ -694,14 +698,14 @@ def company_rules() -> None:
 
     before = ok(api("carlos.qa", "GET", "/rules"))["active"]
     content = version(before)["content"]
-    old = content["property"]["condiciones"]["franquicia"]
+    old = line_of(content, "property")["condiciones"]["franquicia"]
     changed = copy.deepcopy(content)
-    changed["property"]["condiciones"]["franquicia"] = old + 50
+    line_of(changed, "property")["condiciones"]["franquicia"] = old + 50
     changed["pagos"]["condiciones"]["tope_diario"] -= 1000
     r = api("ana.underwriter", "POST", "/rules/drafts", json={"content": changed})
     check("Una suscriptora no cambia las reglas", r.status_code == 403, r.text)
     bad = copy.deepcopy(changed)
-    bad["property"]["criterios"][0]["si"][0]["dato"] = "color"
+    line_of(bad, "property")["criterios"][0]["si"][0]["dato"] = "color"
     r = api("carlos.qa", "POST", "/rules/drafts", json={"content": bad})
     check(
         "Una regla sobre un dato que no existe se rechaza", r.status_code == 422 and "color" in r.text, r.text
@@ -762,7 +766,7 @@ def company_rules() -> None:
 
 def configurable_lines() -> None:
     """Todo lo de aquí se hace con datos: ni la plataforma ni sus workflows saben qué es un dron."""
-    section("13. Ramos configurables")
+    section("13. Ramos")
     c = wait(launch("ciber_auto"), "PENDING_SIGNATURE")
     asked = c["data"]["enrichment"]["lookups"]
     check(
@@ -806,7 +810,7 @@ def configurable_lines() -> None:
 
     before = content_of(ok(api("carlos.qa", "GET", "/rules"))["active"])
     check("Un ramo que no existe se rechaza", submit("DRONES").status_code == 422)
-    drones = copy.deepcopy(next(x for x in before["ramos"] if x["id"] == "ciber"))
+    drones = copy.deepcopy(line_of(before, "ciber"))
     drones |= {
         "id": "drones",
         "nombre": "Drones",

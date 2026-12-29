@@ -51,8 +51,8 @@ export function PriceEditor({
 }: {
   price: Price;
   facts: Fact[];
-  /** En un Ramo configurable, los importes entre los que se elige la base. */
-  bases?: { name: string; label: string }[];
+  /** Los importes entre los que se elige la base. */
+  bases: { name: string; label: string }[];
   update: (change: (p: Price) => void) => void;
 }) {
   const usable = facts.filter((f) => f.name !== "prima" && f.name !== price.base);
@@ -67,20 +67,18 @@ export function PriceEditor({
       <p className="border-b border-line px-4 py-2 text-sm text-muted">
         Prima = {base.toLowerCase()} × todos los pasos, en orden, con un mínimo.
       </p>
-      {bases && (
-        <div className="border-b border-line p-4">
-          <Labelled label="Importe que multiplica la tarifa" hint="Un importe de la solicitud que siempre conste.">
-            <select value={price.base} onChange={(e) => update((p) => void (p.base = e.target.value))} className={INPUT}>
-              {!bases.some((b) => b.name === price.base) && <option value={price.base}>Elige un importe</option>}
-              {bases.map((b) => (
-                <option key={b.name} value={b.name}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
-          </Labelled>
-        </div>
-      )}
+      <div className="border-b border-line p-4">
+        <Labelled label="Importe que multiplica la tarifa" hint="Un importe de la solicitud que siempre conste.">
+          <select value={price.base} onChange={(e) => update((p) => void (p.base = e.target.value))} className={INPUT}>
+            {!bases.some((b) => b.name === price.base) && <option value={price.base}>Elige un importe</option>}
+            {bases.map((b) => (
+              <option key={b.name} value={b.name}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+        </Labelled>
+      </div>
       <ol className="divide-y divide-line">
         {price.pasos.map((s, i) => (
           <li key={i} aria-label={`Paso ${i + 1}`} className="space-y-3 p-4">

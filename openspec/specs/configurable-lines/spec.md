@@ -1,19 +1,20 @@
-# Especificación: Ramos configurables
+# Especificación: Ramos
 
 ## Purpose
 
-Que una Compañía añada un producto nuevo, como Ciber, escribiendo su definición y sin programar, con los mismos controles que los demás.
+Que cada producto de una Compañía, como Property, Life o Ciber, sea una definición que se escribe y se cambia sin programar, con los mismos controles para todos.
 
 ## Requirements
 
 ### Requirement: Un Ramo se define con datos
 
-Una Compañía DEBE (SHALL) poder añadir un Ramo configurable escribiendo su definición en su Paquete de reglas, sin cambiar código:
-campos, criterios, fórmula de la prima, coberturas con su sublímite, Franquicia, Consultas, tipos de siniestro y casos de prueba.
+Una Compañía DEBE (SHALL) poder añadir, cambiar o retirar un Ramo escribiendo su definición en su Paquete de reglas, sin cambiar código:
+campos, criterios, fórmula de la prima, coberturas con su sublímite, Franquicia, Consultas, datos calculados y casos de prueba. Sus siniestros
+siguen las reglas comunes de la Compañía, salvo que el Ramo traiga las suyas. Property y Life son Ramos.
 
 #### Scenario: Un segundo ramo sin programar
 
-- **GIVEN** una Compañía sin Ramos configurables añade «Mascotas» en ficheros
+- **GIVEN** una Compañía que solo tiene Property y Life añade «Mascotas» en ficheros
 - **WHEN** entra una solicitud completa de ese ramo
 - **THEN** la póliza se emite con su prima, sus coberturas y su Franquicia
 
@@ -21,7 +22,7 @@ Prueba: `backend/tests/test_lines.py::test_a_second_line_is_issued_without_new_c
 
 #### Scenario: La definición va y vuelve en ficheros
 
-- **GIVEN** un paquete con un Ramo configurable
+- **GIVEN** un paquete con un Ramo
 - **WHEN** se exporta y se vuelve a importar
 - **THEN** dice exactamente lo mismo y pasa sus casos
 
@@ -43,17 +44,41 @@ Prueba: `backend/tests/test_lines.py::test_a_line_that_makes_no_sense_is_rejecte
 
 Prueba: `backend/tests/test_lines.py::test_a_line_cannot_take_a_name_of_the_product`
 
-#### Scenario: Quien no tiene Ramos configurables
+#### Scenario: Las Consultas de Property y Life
 
-- **GIVEN** un paquete sin ninguno
-- **WHEN** se calcula su huella
-- **THEN** es la misma que antes de existir, y Property y Life no cambian
+- **GIVEN** una solicitud de Property y otra de Life
+- **WHEN** se tramitan
+- **THEN** las lleva el mismo workflow que a los demás Ramos, con las Consultas que indica su definición
 
-Prueba: `backend/tests/test_lines.py::test_a_company_without_lines_keeps_the_same_fingerprint`
+Prueba: `backend/tests/test_old_rules.py::test_property_and_life_ask_the_lookups_of_their_definition`
+
+#### Scenario: Una Consulta con dos datos
+
+- **GIVEN** un Ramo que consulta la mortalidad solo con la edad, o con los datos en otro orden
+- **WHEN** se comprueba
+- **THEN** se rechaza y se dice qué campos necesita
+
+Prueba: `backend/tests/test_old_rules.py::test_a_lookup_with_two_facts_needs_both_with_their_type`
+
+#### Scenario: Una respuesta escrita de otra forma
+
+- **GIVEN** una tarifa por tipo de protección y un bróker que escribe «BIEs, sin rociadores»
+- **WHEN** se calcula la prima
+- **THEN** cuenta como BIE
+
+Prueba: `backend/tests/test_old_rules.py::test_a_text_is_reduced_to_the_options_of_the_tariff`
+
+#### Scenario: Un dato que solo se pide si se usa
+
+- **GIVEN** el índice de masa corporal, que usa la Compañía A y no la B
+- **WHEN** falta en la solicitud
+- **THEN** la A lo pide y la B no
+
+Prueba: `backend/tests/test_old_rules.py::test_a_field_is_asked_only_while_a_rule_uses_it`
 
 ### Requirement: Un Ramo se prueba y se aprueba antes de usarse
 
-Un Ramo configurable NO DEBE (SHALL NOT) entrar en vigor sin casos en sus dos partes, sin un caso que haga saltar cada criterio ni sin la
+Un Ramo NO DEBE (SHALL NOT) entrar en vigor sin casos en sus dos partes, sin un caso que haga saltar cada criterio ni sin la
 aprobación de quien responde de cada parte, que nunca es quien lo ha escrito.
 
 #### Scenario: Un criterio sin caso
@@ -106,7 +131,7 @@ Prueba: `backend/tests/test_lines.py::test_a_new_line_starts_without_limits_for_
 
 ### Requirement: Sus solicitudes se reconocen y se leen
 
-La plataforma DEBE (SHALL) reconocer las solicitudes de los Ramos configurables en vigor y leer sus campos con las mismas garantías que
+La plataforma DEBE (SHALL) reconocer las solicitudes en vigor de los Ramos y leer sus campos con las mismas garantías que
 las demás: Cita verificada, y Petición al bróker con la pregunta que escribió la Compañía.
 
 #### Scenario: Reconocer una solicitud
@@ -135,7 +160,7 @@ Prueba: `backend/tests/test_lines.py::test_the_broker_is_asked_with_the_question
 
 #### Scenario: Quién abre sus Expedientes
 
-- **GIVEN** un Expediente de un Ramo configurable
+- **GIVEN** un Expediente de un Ramo
 - **WHEN** lo intenta abrir cada rol
 - **THEN** lo ven suscripción y el superusuario, y no siniestros ni Finanzas
 
@@ -143,7 +168,7 @@ Prueba: `backend/tests/test_lines.py::test_who_opens_the_cases_of_a_line`
 
 ### Requirement: Suscripción con la definición fijada
 
-Un Expediente de un Ramo configurable DEBE (SHALL) decidirse con la definición que regía al empezar y con las Consultas que esta indica. Lo que una
+Un Expediente de un Ramo DEBE (SHALL) decidirse con la definición que regía al empezar y con las Consultas que esta indica. Lo que una
 Consulta no contesta lo resuelve una persona.
 
 #### Scenario: Ciber pregunta a sus fuentes
@@ -233,7 +258,7 @@ Prueba: `backend/tests/test_lines.py::test_a_claim_of_a_line_no_longer_sold_uses
 
 ### Requirement: Suplementos de suma y coberturas
 
-Un Suplemento de un Ramo configurable DEBE (SHALL) recalcular la prima con la fórmula de su póliza si cambia la suma o añade una cobertura del
+Un Suplemento de un Ramo DEBE (SHALL) recalcular la prima con la fórmula de su póliza si cambia la suma o añade una cobertura del
 ramo. Cualquier otro cambio lo decide una persona.
 
 #### Scenario: Subir la suma asegurada
@@ -251,3 +276,24 @@ Prueba: `backend/tests/test_lines.py::test_the_sum_of_a_line_can_be_changed`
 - **THEN** lo decide una persona, con ese motivo
 
 Prueba: `backend/tests/test_lines.py::test_a_coverage_that_the_line_does_not_have_needs_a_person`
+
+### Requirement: Un seguro de personas no se rechaza solo
+
+Una Compañía DEBE (SHALL) poder decir que los rechazos de un Ramo sean una propuesta para una persona. En un seguro de personas, que es Life o cualquiera que consulte
+la tabla de mortalidad, el sistema NO DEBE (SHALL NOT) admitir otra cosa.
+
+#### Scenario: Un seguro de personas con rechazo automático
+
+- **GIVEN** Life, u otro Ramo que consulta la mortalidad, con `rechazo: automatico`
+- **WHEN** se comprueba
+- **THEN** se rechaza la definición
+
+Prueba: `backend/tests/test_old_rules.py::test_insurance_on_people_is_never_rejected_automatically`
+
+#### Scenario: Otro Ramo que lo prefiere
+
+- **GIVEN** Property con los rechazos como propuesta
+- **WHEN** llega una actividad excluida
+- **THEN** espera a una persona con el motivo «Propuesta de rechazo»
+
+Prueba: `backend/tests/test_old_rules.py::test_any_line_can_choose_to_propose_its_rejections`

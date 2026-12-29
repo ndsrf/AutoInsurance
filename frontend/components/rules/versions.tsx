@@ -141,17 +141,18 @@ function Detail({
 
   const editor = canEditRules(user);
   // Primero las del borrador; detrás, las que rigen, por si ha quitado algún ramo.
-  const sections = [...sectionsOf(v.content, catalogue), ...catalogue.sections];
-  const label = (k: SectionKey) => describe(k, sections).label;
+  const sections = sectionsOf(v.content, catalogue);
+  const found = (k: SectionKey) => describe(k, [...sections, ...catalogue.sections]);
+  const label = (k: SectionKey) => found(k).label;
   const author = [v.created_by, ...(v.origin.editors ?? [])].includes(user.username);
   const needs = v.needs ?? [];
-  const hasRole = needs.some((k) => user.roles.includes(describe(k, sections).approver));
+  const hasRole = needs.some((k) => user.roles.includes(found(k).approver));
   const blocked =
     v.blocker ??
     (author
       ? "4 ojos: aprueba una persona distinta de quien escribió el borrador."
       : !hasRole
-        ? `Las secciones que faltan las aprueba otro rol: ${needs.map((k) => `${label(k)}, ${APPROVER_LABEL[describe(k, sections).approver]}`).join("; ")}.`
+        ? `Las secciones que faltan las aprueba otro rol: ${needs.map((k) => `${label(k)}, ${APPROVER_LABEL[found(k).approver]}`).join("; ")}.`
         : null);
 
   const act = (action: () => Promise<string>) =>
@@ -226,7 +227,7 @@ function Detail({
           {v.status === "draft" && editor && (
             <>
               <div className="flex flex-wrap gap-2">
-                <Button onClick={() => onEdit({ content: v.content, draft: version, from: version, notes: v.notes, section: v.changed?.[0] ?? "property" })}>
+                <Button onClick={() => onEdit({ content: v.content, draft: version, from: version, notes: v.notes, section: (sections.find((s) => v.changed?.includes(s.key)) ?? sections[0]).key })}>
                   Editar
                 </Button>
                 <Button disabled={busy} onClick={evaluate}>

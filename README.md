@@ -182,7 +182,7 @@ prima, sin programar.
 
 ![Editor de reglas con un ramo nuevo, Mascotas](docs/capturas/ramo-nuevo.webp)
 
-**Ciber es el primer ramo hecho así.** Sus solicitudes pasan por la misma pantalla que las demás.
+**Todos los ramos están hechos así,** también Property y Life. Las solicitudes de Ciber pasan por la misma pantalla que las demás.
 
 ![Solicitud de Ciber aprobada, con sus datos, sus consultas y su prima](docs/capturas/ciber.webp)
 
@@ -573,7 +573,7 @@ Ver [ADR 014](docs/adr/014-reglas-por-compania.md).
 
 ### Añadir un ramo sin programar
 
-Ciber no está en el código: es la carpeta [`ramos/ciber`](companias/compania-a/ramos/ciber/) de la compañía A. Dice qué se pregunta, qué se consulta fuera, cómo
+Ningún ramo está en el código. Property, Life y Ciber son carpetas de la compañía A, como [`ramos/ciber`](companias/compania-a/ramos/ciber/). Cada una dice qué se pregunta, qué se consulta fuera, cómo
 se calcula la prima, qué cubre y hasta cuánto, y qué documentos pide cada siniestro. Con eso la plataforma reconoce sus solicitudes, las lee, las
 decide, emite la póliza y tramita sus siniestros y suplementos. Sus cifras son ficticias.
 
@@ -583,7 +583,7 @@ decide, emite la póliza y tramita sus siniestros y suplementos. Sus cifras son 
 4. Gobierno IA fija en **Equipo** quién puede aprobar en ese ramo y hasta cuánto. Nace con 0 para todos.
 
 Sigue haciendo falta programar una fuente externa nueva, un proceso con otros pasos y la conexión con un PAS real. Ver
-[ADR 015](docs/adr/015-ramos-configurables.md).
+[ADR 015](docs/adr/015-ramos-configurables.md) y [ADR 016](docs/adr/016-property-y-life-son-ramos.md).
 
 ## Controles
 

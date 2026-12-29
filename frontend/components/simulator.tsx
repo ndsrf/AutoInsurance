@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CHANNEL, KIND, eur, isLine } from "@/lib/format";
-import { useAction, useApi, useSession } from "@/lib/session";
+import { opensLines, useAction, useApi, useSession } from "@/lib/session";
 import type { Kind } from "@/lib/types";
 import { BrokerMail } from "./broker-mail";
 import { Button } from "./ui";
@@ -20,12 +20,12 @@ interface Pending {
 }
 
 const GROUPS: { title: string; kinds: Kind[]; href: string; user: string }[] = [
-  { title: "Underwriting", kinds: ["PROPERTY", "LIFE", "ENDORSEMENT"], href: "/underwriting", user: "ana.underwriter" },
+  { title: "Underwriting", kinds: ["ENDORSEMENT"], href: "/underwriting", user: "ana.underwriter" },
   { title: "Siniestros", kinds: ["CLAIM"], href: "/operations", user: "laura.claims" },
   { title: "Primas", kinds: ["PREMIUM"], href: "/operations?tab=premiums", user: "david.finance1" },
 ];
 
-const inGroup = (group: (typeof GROUPS)[number], kind: Kind) => group.kinds.includes(isLine(kind) ? "PROPERTY" : kind);
+const inGroup = (group: (typeof GROUPS)[number], kind: Kind) => group.kinds.includes(isLine(kind) ? "ENDORSEMENT" : kind);
 
 export function Simulator() {
   const { call, notify, user, active, switchTo } = useSession();
@@ -129,7 +129,7 @@ export function Simulator() {
         </section>
       ))}
 
-      {user.kinds.includes("PROPERTY") && (
+      {opensLines(user) && (
         <section className="mt-4">
           <h3 className="font-semibold">Firma externa (PAS)</h3>
           <ul className="mt-1.5 max-h-64 divide-y divide-line overflow-y-auto rounded-md border border-line">

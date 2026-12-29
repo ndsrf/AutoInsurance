@@ -41,7 +41,6 @@ from ...documents.reader import (
     inspect,
     read_pages,
 )
-from ...lines import is_line
 from ...llm.schemas import specs_of
 from ...llm.traces import mentioned
 from ...rules.envelope import Paper, Part, named, split
@@ -58,21 +57,18 @@ from .sorting import Calls, sort
 router = APIRouter(prefix="/ingest", tags=["Ingesta"])
 
 PREFIX: dict[str, str] = {
-    Kind.PROPERTY: "SOL",
-    Kind.LIFE: "SOL",
     Kind.ENDORSEMENT: "SUP",
     Kind.CLAIM: "CLM",
     Kind.PREMIUM: "PRI",
 }
 WORKFLOW: dict[str, tuple[str, str]] = {
-    Kind.PROPERTY: ("PropertyUnderwritingWorkflow", config.NS_PROPERTY),
-    Kind.LIFE: ("LifeUnderwritingWorkflow", config.NS_LIFE),
     Kind.ENDORSEMENT: ("EndorsementWorkflow", config.NS_PROPERTY),
     Kind.CLAIM: ("ClaimsProcessingWorkflow", config.NS_CLAIMS),
     Kind.PREMIUM: ("PremiumReconciliationWorkflow", config.NS_FINANCE),
 }
-# El de cualquier Ramo configurable.
-LINE_WORKFLOW = ("LineUnderwritingWorkflow", config.NS_LINES)
+# El de cualquier Ramo. Property y Life conservan su namespace: ahí están sus Expedientes y sus permisos.
+LINE_WORKFLOW = "LineUnderwritingWorkflow"
+NAMESPACE_OF: dict[str, str] = {Kind.PROPERTY: config.NS_PROPERTY, Kind.LIFE: config.NS_LIFE}
 
 # Un envío con clave retiene una conexión y necesita otra para abrir el expediente. Sin este
 # límite, muchos envíos a la vez agotan el pool y se esperan unos a otros.
@@ -113,11 +109,9 @@ async def _namespace(kind: str, text: str) -> str:
     if kind == Kind.ENDORSEMENT and (m := re.search(r"POL-\d{4}-\d+", text)):
         async with Session() as s:
             lob = await s.scalar(select(Policy.lob).where(Policy.id == m.group()))
-        if lob == Kind.LIFE:
-            return config.NS_LIFE
-        if lob and is_line(lob):
-            return config.NS_LINES
-    return WORKFLOW.get(kind, LINE_WORKFLOW)[1]
+        if lob:
+            return NAMESPACE_OF.get(lob, config.NS_LINES)
+    return WORKFLOW[kind][1] if kind in WORKFLOW else NAMESPACE_OF.get(kind, config.NS_LINES)
 
 
 async def _start(
@@ -172,7 +166,10 @@ async def _start(
     )
     client = await connect(namespace)
     await client.start_workflow(
-        WORKFLOW.get(kind, LINE_WORKFLOW)[0], inp, id=case_id, task_queue=config.TQ_WORKFLOWS
+        WORKFLOW[kind][0] if kind in WORKFLOW else LINE_WORKFLOW,
+        inp,
+        id=case_id,
+        task_queue=config.TQ_WORKFLOWS,
     )
     return {"case_id": case_id, "kind": kind, "namespace": namespace, "status": "RECEIVED"}
 

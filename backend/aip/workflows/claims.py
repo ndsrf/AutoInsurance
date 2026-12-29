@@ -20,8 +20,9 @@ with workflow.unsafe.imports_passed_through():
         Route,
         RulesConfig,
     )
-    from ..lines import is_line
     from ..money import euros
+    from ..products import INITIAL
+    from ..rulebook import section_of
     from ..rules import claims as rules
     from ..rules import company
     from ..rules.finance import RULES_ENGINE
@@ -47,7 +48,10 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
         return "CLAIM", float(self.cover.get("payable") or 0)
 
     def rules_section(self) -> str:
-        return company.claims_section(self.policy["lob"]) if self.policy else super().rules_section()
+        chosen = self.claim_rules or self.rules
+        if self.policy is None or chosen is None:
+            return super().rules_section()
+        return company.claims_section(chosen.package, self.policy["lob"])
 
     def responsibles(self) -> list[dict[str, Any]]:
         out = super().responsibles()
@@ -58,7 +62,11 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
     async def _claim_rules(self, lob: str) -> RulesConfig | None:
         """Las que rigen o, si la Compañía ha retirado el ramo, las de la póliza: el contrato sigue en pie."""
         assert self.policy
-        if self.rules is None or company.has_claims(self.rules.package, lob):
+        if (
+            self.rules is None
+            or self.rules.package.line(section_of(lob))
+            or not self.policy.get("rules_version")
+        ):
             return self.rules
         return await run(core.load_rules, self.policy["rules_version"], queue=config.TQ_INGESTION)
 
@@ -82,7 +90,7 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
             data["policy"] = {
                 k: self.policy[k]
                 for k in (
-                    "id", "status", "signed_at", "holder_name", "effective_from",
+                    "id", "lob", "status", "signed_at", "holder_name", "effective_from",
                     "effective_to", "deductible", "terms",
                 )
             }  # fmt: skip
@@ -129,7 +137,7 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
                 )
             else:
                 self.decision = rules.decide_claim(self.ex, self.cover, self.fraud, self.t)
-                if is_line(lob):
+                if lob not in INITIAL:
                     self.to_human("Este Expediente es anterior al ramo de la póliza: decide una persona")
             data |= {"coverage": self.cover, "fraud": self.fraud}
         if self.rules:

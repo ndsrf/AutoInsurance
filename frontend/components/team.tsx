@@ -24,7 +24,7 @@ export interface Member {
 export interface Team {
   members: Member[];
   unassigned: number;
-  /** Las del producto y las de los Ramos configurables en vigor, en orden. */
+  /** Las del producto y las de los Ramos en vigor, en orden. */
   areas: { area: Area; label: string; line: boolean }[];
 }
 

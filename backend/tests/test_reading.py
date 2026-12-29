@@ -4,6 +4,7 @@ import io
 import random
 
 import pytest
+from conftest import COMPANY_A
 from PIL import Image
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
@@ -170,7 +171,7 @@ def test_quotes_are_highlighted_on_scans():
 @pytest.mark.parametrize("layout", LAYOUTS)
 def test_kind_is_recognised_in_every_layout(kind, layout):
     pages = read_pages(render(layout, kind, data(kind)), 2)
-    assert classify([p.text for p in pages]) == kind
+    assert classify([p.text for p in pages], COMPANY_A.ramos) == kind
 
 
 def test_kind_without_a_known_title():

@@ -1,0 +1,6 @@
+# `si_se_usa`: si falta, se pide solo mientras algún criterio o la prima lo usen.
+- {id: edad, etiqueta: Edad, tipo: entero, si_falta: si_se_usa}
+- {id: profesion, etiqueta: Profesión, tipo: texto, si_falta: si_se_usa}
+- {id: fumador, etiqueta: Fumador, tipo: si_no, si_falta: si_se_usa}
+- {id: imc, etiqueta: Índice de masa corporal, tipo: numero, si_falta: si_se_usa}
+- {id: antecedentes, etiqueta: Antecedentes médicos, tipo: texto, si_falta: si_se_usa}

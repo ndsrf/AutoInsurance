@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from conftest import ANA, CARLOS, COMPANY_B, DAVID, LAURA, MARTA, Harness, World, case_input, running
+from conftest import ANA, CARLOS, COMPANY_B, DAVID, LAURA, MARTA, Harness, World, case_input, policy, running
 from temporalio.testing import WorkflowEnvironment
 from test_workflows import APPROVE, payout, premium, result, reviewing, scenario, start_payout, status
 
@@ -67,13 +67,13 @@ async def event(h: Harness, name: str) -> None:
 
 # Cada función deja un Expediente en la situación que nombra y devuelve su handle.
 async def property_auto(h):
-    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_auto")
+    handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_auto")
     await result(handle)
     return handle
 
 
 async def property_one_signature_open(h):
-    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
+    handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
     await reviewing(h, handle)
     await h.update(handle, ANA, "submit_decision", APPROVE)
     return handle
@@ -82,7 +82,7 @@ async def property_one_signature_open(h):
 async def property_reassigned_open(h):
     """La lleva Ana, un sénior se la pasa a Carlos, que firma, y vuelve a Ana para la segunda firma."""
     h.world.limits[MARTA.sub] = {"PROPERTY": 6e7}
-    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
+    handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
     await reviewing(h, handle)
     await h.update(handle, MARTA, "reassign", ReassignRequest(reason="Ana está de visita"))
     await h.update(handle, CARLOS, "submit_decision", APPROVE)
@@ -91,7 +91,7 @@ async def property_reassigned_open(h):
 
 async def property_rules_changed_open(h):
     """Se activan otras reglas con una firma puesta y un sénior le pasa el Expediente: se recalcula sin firmas."""
-    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
+    handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
     await reviewing(h, handle)
     await h.update(handle, ANA, "submit_decision", APPROVE)
     h.world.use_rules("property", franquicia=500)
@@ -105,9 +105,7 @@ async def restaurant_waiting_open(h):
     """Otra Compañía, con campos propios: pide solo el que le falta."""
     h.world.rules = {"v1": COMPANY_B}
     data = scenario("property_auto") | {"actividad": "Restaurante", "suma_asegurada": 300_000}
-    handle = await h.start(
-        "PropertyUnderwritingWorkflow", case_input("PROPERTY", "SOL", data), "SOL-restaurante"
-    )
+    handle = await h.start("LineUnderwritingWorkflow", case_input("PROPERTY", "SOL", data), "SOL-restaurante")
     await status(handle, "WAITING_BROKER")
     return handle
 
@@ -117,7 +115,7 @@ async def property_corrected(h):
     inp = case_input("PROPERTY", "SOL", {})
     inp.structured = None
     inp.document = DocumentRef(uri="s3://pruebas/a.pdf", sha256="0", filename="a.pdf")
-    handle = await h.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    handle = await h.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await reviewing(h, handle)
     manual = {k: str(v) for k, v in scenario("property_auto").items()}
     await h.update(handle, ANA, "correct_fields", manual)
@@ -131,14 +129,14 @@ async def property_corrected(h):
 
 async def property_researched(h):
     """La tarifa no reconoce la actividad: el agente consulta y se aprueba con la clase confirmada."""
-    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_rare_activity")
+    handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_rare_activity")
     await result(handle)
     return handle
 
 
 async def property_researched_again_open(h):
     """Peligrosa y a una persona, que corrige la actividad: se vuelve a investigar."""
-    handle = await start_case(h, "PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_rare_hazard")
+    handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_rare_hazard")
     await reviewing(h, handle)
     await h.update(handle, ANA, "correct_fields", {"actividad": "Obrador de churros"})
     await event(h, "FIELDS_CORRECTED")
@@ -152,7 +150,7 @@ async def property_other_format_open(h):
     inp = case_input("PROPERTY", "SOL", {})
     inp.structured = None
     inp.document = DocumentRef(uri="s3://pruebas/a.pdf", sha256="0", filename="a.pdf")
-    handle = await h.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    handle = await h.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await reviewing(h, handle)
     return handle
 
@@ -184,7 +182,7 @@ async def life_waiting_broker_open(h):
     """Falta un dato: la petición sale sola."""
     data = {k: v for k, v in scenario("life_auto").items() if k != "fumador"}
     inp = case_input("LIFE", "SOL", data)
-    handle = await h.start("LifeUnderwritingWorkflow", inp, inp.case_id)
+    handle = await h.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await event(h, "INFO_REQUESTED_AUTOMATICALLY")
     return handle
 
@@ -220,16 +218,27 @@ async def claim_info_requested_open(h):
 
 
 async def life_auto(h):
-    handle = await start_case(h, "LifeUnderwritingWorkflow", "LIFE", "SOL", "life_auto")
+    handle = await start_case(h, "LineUnderwritingWorkflow", "LIFE", "SOL", "life_auto")
     await result(handle)
     return handle
 
 
 async def life_sla_breached_open(h):
-    handle = await start_case(h, "LifeUnderwritingWorkflow", "LIFE", "SOL", "life_review", sla_seconds=1)
+    handle = await start_case(h, "LineUnderwritingWorkflow", "LIFE", "SOL", "life_review", sla_seconds=1)
     await reviewing(h, handle)
     while "SLA_BREACHED" not in h.world.events():
         await asyncio.sleep(0.05)
+    return handle
+
+
+async def endorsement_moved_open(h):
+    """Cambia de dirección una póliza de Property con reglas fijadas: el antes y el después salen de su Ramo."""
+    mine = policy("POL-2026-1002") | {"rules_version": "v1"}
+    h.world.policies[mine["id"]] = mine
+    data = scenario("endorsement_auto") | {"suma_asegurada": None, "direccion": "Calle Inventada 1"}
+    inp = case_input("ENDORSEMENT", "SUP", data)
+    handle = await h.start("EndorsementWorkflow", inp, inp.case_id)
+    await reviewing(h, handle)
     return handle
 
 
@@ -348,6 +357,7 @@ SITUATIONS = [
     life_auto,
     life_sla_breached_open,
     endorsement_auto,
+    endorsement_moved_open,
     endorsement_review_open,
     claim_paid,
     claim_review_open,

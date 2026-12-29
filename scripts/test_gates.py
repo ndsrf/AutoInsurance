@@ -135,7 +135,7 @@ BREACHES = [
     ),
     Breach(
         "Subir un límite de la Compañía no pasa sus casos",
-        "companias/compania-a/property/condiciones.yaml",
+        "companias/compania-a/ramos/property/condiciones.yaml",
         swap("automatico_hasta: 3000000", "automatico_hasta: 9000000"),
         EVAL,
         "BLOQUEADO",

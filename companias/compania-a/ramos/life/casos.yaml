@@ -15,3 +15,7 @@ casos:
     titulo: Índice de masa corporal de 30
     datos: {edad: 36, profesion: Administrativa, fumador: no, imc: 30, antecedentes: Ninguno, capital: 150000, mortalidad: 0.859}
     esperado: {decision: revisar, prima: 227.81}
+  - id: profesion-excluida
+    titulo: Profesión que no se asegura
+    datos: {edad: 36, profesion: Especialista de riesgo, fumador: no, imc: 23, antecedentes: Ninguno, capital: 150000, mortalidad: 0.859}
+    esperado: {decision: rechazar, prima: 182.25}

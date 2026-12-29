@@ -23,7 +23,7 @@ viewer = require(*SCREENS["/qa"])
 underwriter = require(*UW)
 reviewer = require(Role.SENIOR_UNDERWRITER)
 
-# Todo lo que decide suscripción, también los Ramos configurables.
+# Todo lo que decide suscripción, sea del Ramo que sea.
 OTHERS = ("CLAIM", "PAYOUT", "PREMIUM")
 
 

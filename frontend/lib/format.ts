@@ -38,10 +38,10 @@ export const KIND: Record<string, string> = {
   PREMIUM: "Prima",
 };
 
-const FIXED = Object.keys(KIND);
+const FIXED = ["ENDORSEMENT", "CLAIM", "PAYOUT", "PREMIUM"];
 export const isLine = (kind: string) => !FIXED.includes(kind);
 
-/** Los Ramos configurables se llaman como dice la Compañía: se añaden al entrar y cuando cambian. */
+/** Los Ramos se llaman como dice la Compañía: se añaden al entrar y cuando cambian. */
 export function nameLines(lines: Line[]) {
   for (const l of lines) {
     KIND[l.kind] = l.label;
@@ -122,7 +122,7 @@ export const LOOKUP: Record<string, string> = {
   "evaluation.cnae": "Ficha CNAE",
   "evaluation.inspection": "Última inspección",
 };
-/** Lo que contestan las Consultas de un Ramo configurable. */
+/** Lo que contestan las Consultas de un Ramo. */
 export const ANSWER: Record<string, string> = {
   exposed_services: "Servicios expuestos en internet",
   mail_protected: "Correo protegido contra suplantación",
@@ -131,11 +131,16 @@ export const ANSWER: Record<string, string> = {
   flood: "Inundación",
   fire: "Incendio en la zona",
   covered: "Zona con cobertura",
+  fire_station_km: "Parque de bomberos (km)",
+  year: "Año según Catastro",
+  qx_per_mille: "Mortalidad anual (por mil)",
 };
 export const LINE_LOOKUP: Record<string, string> = {
   dominio: "Dominio web",
   siniestralidad: "Siniestralidad previa",
   ubicacion: "Geolocalización",
+  catastro: "Catastro",
+  mortalidad: "Tablas actuariales",
 };
 export const RESEARCH_END: Record<string, string> = {
   DONE: "Terminada",

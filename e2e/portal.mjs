@@ -248,14 +248,14 @@ await step("Un correo sin referencia: se une por el DNI o lo asigna Ana", async 
 
 await step("Varios documentos: el que falta sale del cuestionario, y dos solicitudes las reparte cada área", async () => {
   const add = (name) => simulator.getByLabel("Añadir otro documento").selectOption(name);
-  // Desde un bróker sin peticiones abiertas: los casos preparados eligen bróker al azar, y si el mismo cliente
-  // espera un dato con ese bróker, el correo va con razón a «Correos sin asignar».
+  // Los casos preparados eligen bróker al azar, y si el mismo cliente espera un dato con ese bróker, el correo va con
+  // razón a «Correos sin asignar». Solo estorban las peticiones de Life: las de otros ramos son de empresas.
   const mailbox = await (await page.waitForResponse((r) => r.url().endsWith("/sim/mailbox") && r.ok())).json();
   const free = ["Atlas Correduría", "Norte Brokers", "Mediación Sur"].find((name) => {
     const { address } = mailbox.senders.find((s) => s.name === name);
-    return !mailbox.requests.some((r) => r.sender === address);
+    return !mailbox.requests.some((r) => r.sender === address && r.labels.includes("Fumador"));
   });
-  if (!free) throw new Error("Todos los brókers tienen peticiones abiertas: empieza con make reset");
+  if (!free) throw new Error("Todos los brókers tienen peticiones de Life abiertas: empieza con make reset");
   await mail("19_life_con_cuestionario.pdf", free); // el simulador ya le añade su cuestionario y las condiciones
   const id = await caseId("Correo aceptado");
   await openAsResponsible(id);
@@ -497,7 +497,10 @@ await step("Reglas: se cambian con formularios, se prueban y las aprueba otra pe
     await button("Aprobar").click();
     await main.locator("tr", { hasText: version }).first().getByText("En vigor").waitFor();
   };
-  const franchise = (value) => (editor) => editor.getByLabel("Franquicia (EUR)").fill(value);
+  const franchise = (value) => async (editor) => {
+    await editor.getByRole("tab", { name: "Property", exact: true }).click();
+    await editor.getByLabel("Franquicia (EUR)").fill(value);
+  };
   await as("carlos.qa");
   const open = await launch("Property con confianza baja");
   await publish(franchise("200"), "Franquicia de 200 EUR", "10-reglas-editor");
@@ -512,6 +515,7 @@ await step("Reglas: se cambian con formularios, se prueban y las aprueba otra pe
   await main.getByText("Expediente pasado a otra versión de reglas").first().waitFor();
   await publish(franchise("150"), "Vuelta a los valores anteriores");
   await main.getByRole("tab", { name: "Reglas", exact: true }).click();
+  await main.getByRole("tab", { name: "Property", exact: true }).click();
   await shot("29-reglas");
 });
 

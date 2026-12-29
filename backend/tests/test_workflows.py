@@ -83,7 +83,7 @@ APPROVE = ReviewRequest(action=Action.APPROVE)
 # --- Suscripción --------------------------------------------------------------
 async def test_property_auto_approval_goes_to_pas_pending_signature(harness):
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
-    r = await result(await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id))
+    r = await result(await harness.start("LineUnderwritingWorkflow", inp, inp.case_id))
     assert (r.status, r.reference) == ("PENDING_SIGNATURE", "POL-TEST-1")
     assert harness.world.pas["policy"]["source_case"] == inp.case_id
     assert harness.world.patches[-1].qa_sampled is False
@@ -91,7 +91,7 @@ async def test_property_auto_approval_goes_to_pas_pending_signature(harness):
 
 async def test_auto_reject_notifies_and_never_reaches_pas(harness):
     inp = case_input("PROPERTY", "SOL", scenario("property_reject"))
-    r = await result(await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id))
+    r = await result(await harness.start("LineUnderwritingWorkflow", inp, inp.case_id))
     assert r.status == "REJECTED"
     assert harness.world.calls["notify:rejected"] == 1
     assert not harness.world.pas
@@ -100,13 +100,13 @@ async def test_auto_reject_notifies_and_never_reaches_pas(harness):
 async def test_qa_sampling_marks_automatic_decisions(harness):
     harness.world.thresholds["life-uw-agent"] = {"qa_sampling_rate": 1}
     inp = case_input("LIFE", "SOL", scenario("life_auto"))
-    await result(await harness.start("LifeUnderwritingWorkflow", inp, inp.case_id))
+    await result(await harness.start("LineUnderwritingWorkflow", inp, inp.case_id))
     assert harness.world.patches[-1].qa_sampled is True
 
 
 async def test_human_approval_acts_on_behalf_of_the_underwriter(harness):
     inp = case_input("LIFE", "SOL", scenario("life_review"))
-    h = await harness.start("LifeUnderwritingWorkflow", inp, inp.case_id)
+    h = await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await reviewing(harness, h)
     assert "rol" in await rejected(harness, h, LAURA, APPROVE)
     assert "justificación" in await rejected(harness, h, ANA, ReviewRequest(action=Action.REJECT))
@@ -119,7 +119,7 @@ async def test_human_approval_acts_on_behalf_of_the_underwriter(harness):
 
 async def test_high_sum_needs_two_different_underwriters(harness):
     inp = case_input("PROPERTY", "SOL", scenario("property_high_sum"))
-    h = await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    h = await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await reviewing(harness, h)
     await harness.update(h, ANA, "submit_decision", APPROVE)
     assert "otra persona" in await rejected(harness, h, ANA, APPROVE)
@@ -131,7 +131,7 @@ async def test_high_sum_needs_two_different_underwriters(harness):
 async def test_kill_switch_sends_automatic_cases_to_people(harness):
     harness.world.killed.add("property-uw-agent")
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
-    h = await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    h = await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await reviewing(harness, h)
     assert "Kill Switch" in harness.world.reasons()[0]
     assert not harness.world.pas
@@ -146,7 +146,7 @@ async def test_agent_failure_leaves_a_manual_case(harness, error, reason):
     inp = case_input("PROPERTY", "SOL", {})
     inp.structured = None
     inp.document = DocumentRef(uri="s3://x/y", sha256="0", filename="a.pdf")
-    h = await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    h = await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await reviewing(harness, h)
     assert reason in harness.world.reasons()[0]
     # Sin datos no se puede aprobar; una persona los introduce y se recalcula.
@@ -167,7 +167,7 @@ async def test_agent_failure_leaves_a_manual_case(harness, error, reason):
 
 async def test_sla_breach_is_recorded_and_the_case_stays_open(harness):
     inp = case_input("LIFE", "SOL", scenario("life_review"), sla_seconds=1)
-    h = await harness.start("LifeUnderwritingWorkflow", inp, inp.case_id)
+    h = await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await reviewing(harness, h)
     await asyncio.sleep(1.5)
     assert "SLA_BREACHED" in harness.world.events()
@@ -314,7 +314,7 @@ async def test_unpaid_premium_escalates_after_the_deadline(harness):
 async def test_history_is_encrypted_and_shredding_makes_it_unreadable(harness):
     data = scenario("life_auto")
     inp = case_input("LIFE", "SOL", data)
-    h = await harness.start("LifeUnderwritingWorkflow", inp, inp.case_id)
+    h = await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await result(h)
     raw = (await h.fetch_history()).to_json()
     assert data["nif"] not in raw
@@ -331,8 +331,8 @@ def read_as(kind: str, data: dict, fmt: ReadFormat):
 
 
 READ_CASES = [
-    ("PropertyUnderwritingWorkflow", "PROPERTY", "SOL", "property_auto", ANA, "PENDING_SIGNATURE"),
-    ("LifeUnderwritingWorkflow", "LIFE", "SOL", "life_auto", ANA, "PENDING_SIGNATURE"),
+    ("LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_auto", ANA, "PENDING_SIGNATURE"),
+    ("LineUnderwritingWorkflow", "LIFE", "SOL", "life_auto", ANA, "PENDING_SIGNATURE"),
     ("EndorsementWorkflow", "ENDORSEMENT", "SUP", "endorsement_auto", ANA, "PENDING_SIGNATURE"),
     ("ClaimsProcessingWorkflow", "CLAIM", "CLM", "claim_normal", LAURA, "PAYMENT_PENDING"),
     ("PremiumReconciliationWorkflow", "PREMIUM", "PRI", "premium_confirmed", DAVID, "PREMIUM_PAID"),
@@ -366,6 +366,6 @@ async def test_a_doubtful_reading_never_rejects_by_itself(harness):
     inp = case_input("PROPERTY", "SOL", {})
     inp.structured = None
     inp.document = DocumentRef(uri="s3://x/y", sha256="0", filename="a.pdf")
-    h = await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+    h = await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await reviewing(harness, h)
     assert "ha cambiado" in harness.world.reasons()[0]

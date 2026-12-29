@@ -6,6 +6,7 @@ from typing import Any
 
 from ..contracts import Decision, Evidence, Extraction, ProductTerms, Rating, Route
 from ..llm.schemas import SPECS, FieldSpec, specs_of
+from ..lookups import NO_MORTALITY, UNKNOWN_ADDRESS
 from ..money import euros
 from ..products import INITIAL
 from ..reference import EXCLUDED_ACTIVITIES, EXCLUDED_PROFESSIONS
@@ -24,10 +25,9 @@ RATING_FACTS = {
     "LIFE": ("edad", "fumador", "imc", "antecedentes", "capital"),
 }
 # Motivos que solo son consecuencia de un dato vacío: dato -> motivo.
-UNKNOWN_ADDRESS = "La API de geolocalización no reconoce la dirección"
-NO_MORTALITY = "Tabla actuarial sin consultar: falta la edad o si fuma"
 FOLLOWS_FROM = {"direccion": UNKNOWN_ADDRESS, "edad": NO_MORTALITY, "fumador": NO_MORTALITY}
-# En un Suplemento de Life la póliza debe traer estos; los demás no cambian la variación.
+# En un Suplemento de Life la póliza debe traer estos; los demás no cambian la variación. Con reglas de la Compañía
+# los dice su Ramo: `company.policy_facts`.
 POLICY_FACTS = {"PROPERTY": (), "LIFE": ("edad", "fumador")}
 
 
@@ -283,15 +283,17 @@ def endorsement_diff(changes: dict[str, Any], terms: dict[str, Any]) -> list[dic
     return [{"field": k, "before": terms.get(k), "after": v} for k, v in changes.items()]
 
 
-def endorsement_facts(ex: Extraction, lob: str, terms: dict[str, Any], minimum: float) -> dict[str, Any]:
+def endorsement_facts(
+    ex: Extraction, needed: Sequence[str], terms: dict[str, Any], minimum: float
+) -> dict[str, Any]:
     """Condiciones de la póliza, completadas con lo que falta si el Suplemento lo aporta con garantías."""
-    given = {k: ex.val(k) for k in POLICY_FACTS.get(lob, ()) if terms.get(k) is None and sure(ex, k, minimum)}
+    given = {k: ex.val(k) for k in needed if terms.get(k) is None and sure(ex, k, minimum)}
     return {**terms, **given}
 
 
-def missing_policy_facts(lob: str, facts: dict[str, Any]) -> list[str]:
+def missing_policy_facts(needed: Sequence[str], facts: dict[str, Any]) -> list[str]:
     labels = {s.name: s.label for s in SPECS["ENDORSEMENT"]}
-    return [labels[k] for k in POLICY_FACTS.get(lob, ()) if facts.get(k) is None]
+    return [labels[k] for k in needed if facts.get(k) is None]
 
 
 def rate_endorsement(

@@ -5,6 +5,7 @@ import { Cell, Empty, Panel, Table } from "../ui";
 import {
   DECISION,
   MISSING,
+  REJECTION,
   TYPE_LABEL,
   conditionText,
   decimal,
@@ -44,12 +45,13 @@ export function SectionView({
 }: {
   section: Section;
   info: SectionInfo;
-  /** Solo en la sección de contratación de un Ramo configurable. */
+  /** Solo en la sección de contratación de un Ramo. */
   line?: RuleLine;
   lookups: Catalogue["new_line"]["lookups"];
 }) {
   const facts = factsOf(info, section);
   const price = section.prima;
+  const named = (n: string) => (n === "nif" ? "NIF" : (facts.find((f) => f.name === n)?.label ?? n).toLowerCase());
   return (
     <div className="space-y-4">
       {line && (
@@ -62,9 +64,16 @@ export function SectionView({
               [
                 "Qué se consulta fuera",
                 line.consultas
-                  .map((u) => `${lookups.find((l) => l.id === u.consulta)?.label ?? u.consulta}, con ${(facts.find((f) => f.name === u.con)?.label ?? u.con.toUpperCase()).toLowerCase()}`)
+                  .map((u) => `${lookups.find((l) => l.id === u.consulta)?.label ?? u.consulta}, con ${[u.con].flat().map(named).join(" y ")}`)
                   .join("; ") || "Nada",
               ],
+              [
+                "Actividad que se investiga si la tarifa no la reconoce",
+                line.investigacion ? [line.investigacion.actividad, line.investigacion.direccion].flatMap((n) => (n ? [named(n)] : [])).join(", con ") : "Ninguna",
+              ],
+              ["Importe asegurado", line.suma.etiqueta],
+              ["Un rechazo", REJECTION[line.rechazo].toLowerCase()],
+              ["Reglas de sus siniestros", line.siniestros ? "Propias" : "Las comunes de la compañía"],
             ].map(([label, value]) => (
               <div key={label} className="flex flex-wrap justify-between gap-x-4 px-4 py-2">
                 <dt className="text-muted">{label}</dt>
@@ -111,7 +120,7 @@ export function SectionView({
         <dl className="divide-y divide-line text-sm">
           {Object.entries(section.condiciones).map(([key, value]) => (
             <div key={key} className="flex flex-wrap justify-between gap-x-4 px-4 py-2">
-              <dt className="text-muted">{termLabel(info.key, key)}</dt>
+              <dt className="text-muted">{termLabel(info.key, key, line)}</dt>
               <dd className="font-medium break-words">
                 {termText(value)}
               </dd>
@@ -133,11 +142,35 @@ export function SectionView({
                     {f.valores.length > 0 && `: ${f.valores.join(", ")}`}. Si falta: {MISSING[f.si_falta].toLowerCase()}.
                     {f.solo_si.length > 0 && ` Solo si ${f.solo_si.map((c) => conditionText(c, facts)).join(" y ")}.`}
                   </p>
+                  {f.agrupa && (
+                    <p>
+                      {f.agrupa.grupos
+                        .map((g) => `«${g.es}» si dice ${g.si_dice.join(" o ")}${g.salvo.length ? `, salvo ${g.salvo.join(" o ")}` : ""}`)
+                        .join("; ")}
+                      ; si no, «{f.agrupa.resto}».
+                    </p>
+                  )}
                   {f.pregunta && <p className="text-muted">Pregunta al bróker: {f.pregunta}</p>}
                 </li>
               ))}
             </ul>
           )}
+        </Panel>
+      )}
+      {!!line?.calculados.length && (
+        <Panel title="Datos calculados">
+          <ul className="divide-y divide-line text-sm">
+            {line.calculados.map((d) => (
+              <li key={d.id} className="px-4 py-2.5 break-words">
+                <p className="font-semibold">{d.etiqueta}</p>
+                <p>
+                  {d.diferencia
+                    ? `Diferencia entre ${d.diferencia.map(named).join(" y ")}.`
+                    : `Sí, si «${named(d.declara ?? "")}» dice algo${d.salvo.length ? ` que no sea ${d.salvo.join(" ni ")}` : ""}.`}
+                </p>
+              </li>
+            ))}
+          </ul>
         </Panel>
       )}
       <Panel title="Casos de prueba">

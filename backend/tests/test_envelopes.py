@@ -340,7 +340,7 @@ async def begin(h, kind: str, reads: dict[str, Extraction], *extras: tuple[str, 
     inp: CaseInput = case_input(kind, "SOL", {})
     inp.structured, inp.document = None, ref("principal.pdf")
     inp.attachments = [ref(*e) for e in extras]
-    name = {"LIFE": "LifeUnderwritingWorkflow", "CLAIM": "ClaimsProcessingWorkflow"}[kind]
+    name = {"LIFE": "LineUnderwritingWorkflow", "CLAIM": "ClaimsProcessingWorkflow"}[kind]
     return await h.start(name, inp, inp.case_id)
 
 

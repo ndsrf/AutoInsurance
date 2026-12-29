@@ -105,7 +105,7 @@ def last(h, key: str):
 async def test_policy_is_issued_with_the_active_rules(harness):
     harness.world.use_rules("property", franquicia=300, coberturas=["Incendio", "Agua"])
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
-    await result(await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id))
+    await result(await harness.start("LineUnderwritingWorkflow", inp, inp.case_id))
     sent = harness.world.pas["policy"]
     assert (sent["rules_version"], sent["deductible"]) == ("v2", 300)
     assert sent["terms"]["coberturas"] == ["Incendio", "Agua"]
@@ -116,14 +116,14 @@ async def test_policy_is_issued_with_the_active_rules(harness):
 async def test_an_open_case_keeps_its_rules_version(harness):
     async def start():
         inp = case_input("PROPERTY", "SOL", scenario("property_low_confidence"))
-        return await harness.start("PropertyUnderwritingWorkflow", inp, inp.case_id)
+        return await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
 
     case = await start()
     await reviewing(harness, case)
     before = last(harness, "rating")["premium"]
     dearer = harness.world.rules["v1"].model_copy(deep=True)
-    dearer.property.condiciones.franquicia = 900
-    dearer.property.prima.pasos.append(Step(nombre="Recargo", fijo=5))
+    dearer.section("property").condiciones.franquicia = 900
+    dearer.section("property").prima.pasos.append(Step(nombre="Recargo", fijo=5))
     harness.world.publish(dearer)
     await correct_and_approve(harness, case, {"superficie": "6500"})
     await result(case)
@@ -142,7 +142,7 @@ async def test_a_missing_smoker_answer_is_asked_for(harness):
     data = scenario("life_auto")
     del data["fumador"]
     inp = case_input("LIFE", "SOL", data)
-    case = await harness.start("LifeUnderwritingWorkflow", inp, inp.case_id)
+    case = await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await status(case, "WAITING_BROKER")  # ver test_requests.py
     while "INFO_REQUESTED_AUTOMATICALLY" not in harness.world.events():
         await asyncio.sleep(0.05)

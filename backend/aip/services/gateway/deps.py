@@ -85,8 +85,8 @@ async def fields_now(s: AsyncSession, kind: str) -> tuple[FieldSpec, ...]:
 
 
 async def forms_now(s: AsyncSession) -> dict[str, tuple[FieldSpec, ...]]:
-    package = await rules_now(s)
-    return {kind: fields(kind, package) for kind in [*SPECS, *(kind_of(x.id) for x in package.ramos)]}
+    package, fixed = await rules_now(s), [kind for kind in SPECS if not is_line(kind)]
+    return {kind: fields(kind, package) for kind in [*fixed, *(kind_of(x.id) for x in package.ramos)]}
 
 
 async def fields_of(s: AsyncSession, case: Case) -> tuple[FieldSpec, ...]:

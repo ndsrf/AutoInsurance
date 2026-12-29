@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ... import staffing
 from ...contracts import Identity, Role
 from ...db import AuditEvent, AuthorityLimit, Case, User, dump
-from ...rules.authority import ROLE_OF
+from ...rules.authority import ROLE_OF, role_for
 from ...security.access import PROFILES, profile_of
 from ...security.identity import require
 from ..common import Db
@@ -49,8 +49,8 @@ class NewUser(Details):
     username: Username
 
 
-def _areas(roles: list[str]) -> set[str]:
-    return {area for area, role in ROLE_OF.items() if role in roles}
+def _decides(roles: list[str]) -> bool:
+    return bool({Role.UNDERWRITER, *ROLE_OF.values()} & set(roles))
 
 
 async def _change(s: AsyncSession, ident: Identity) -> None:
@@ -79,12 +79,12 @@ async def _check_free(s: AsyncSession, user: User) -> None:
 
 
 def _view(user: User, limits: set[str], held: int) -> dict[str, Any]:
-    areas = _areas(user.roles)
+    mine = {area for area in limits if role_for(area) in user.roles}
     return dump(user) | {
         "profile": profile_of(user.roles),
         "open_cases": held,
         # Decide Expedientes y todavía no puede con ninguno: falta que Gobierno IA le fije un límite.
-        "without_limits": bool(areas) and not areas & limits,
+        "without_limits": _decides(user.roles) and not mine,
     }
 
 
@@ -132,12 +132,13 @@ async def edit(username: str, body: Details, s: Db, ident: Identity = Depends(su
     if set(roles) != set(user.roles):
         if username == ident.sub:
             raise HTTPException(403, "Nadie cambia su propio perfil")
-        if lost := _areas(user.roles) - _areas(roles):
-            if Role.UNDERWRITER not in roles:
-                await _check_free(s, user)
+        if _decides(user.roles) and Role.UNDERWRITER not in roles:
+            await _check_free(s, user)
+        own = await s.scalars(select(AuthorityLimit.area).where(AuthorityLimit.username == username))
+        if lost := sorted(area for area in own if role_for(area) not in roles):
             # Si algún día vuelve a esa área, Gobierno IA decide otra vez hasta cuánto.
             mine = (AuthorityLimit.username == username, AuthorityLimit.area.in_(lost))
-            details["limits_removed"] = sorted(await s.scalars(select(AuthorityLimit.area).where(*mine)))
+            details["limits_removed"] = lost
             await s.execute(delete(AuthorityLimit).where(*mine))
     user.name, user.title, user.roles = body.name, body.title, roles
     s.add(AuditEvent(actor=ident.sub, event="USER_CHANGED", details=details))

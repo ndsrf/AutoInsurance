@@ -173,8 +173,7 @@ async def start(h, data: dict | None = None, *, ex: Extraction | None = None, ki
     inp = case_input(kind, "SOL", data or {}, **kw)
     if ex:
         h.world.read, inp.structured, inp.document = ex, None, DOC
-    workflow = {"LIFE": "LifeUnderwritingWorkflow", "PROPERTY": "PropertyUnderwritingWorkflow"}[kind]
-    return await h.start(workflow, inp, inp.case_id)
+    return await h.start("LineUnderwritingWorkflow", inp, inp.case_id)
 
 
 async def happened(h, event: str) -> None:

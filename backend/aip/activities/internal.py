@@ -6,7 +6,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from .. import config
-from ..lookups import CATALOGUE
+from ..lookups import CATALOGUE, LineLookup
 from .http import call
 
 
@@ -35,12 +35,13 @@ async def fetch_mortality(age: int, smoker: bool) -> dict[str, Any]:
 
 
 @activity.defn
-async def run_lookup(tool: str, value: str) -> dict[str, Any]:
+async def run_lookup(tool: str, value: Any) -> dict[str, Any]:
     """Una Consulta del catálogo. Qué versión del agente puede pedir cuál lo comprueba el workflow."""
     lookup = CATALOGUE.get(tool)
     if lookup is None:
         raise ApplicationError(f"Consulta desconocida: {tool}", type="RequestRejected", non_retryable=True)
-    return await call("GET", f"{config.EVALUATION_URL}/{lookup.path}", params={lookup.param: value})
+    params = lookup.params(value) if isinstance(lookup, LineLookup) else {lookup.param: value}
+    return await call("GET", f"{config.EVALUATION_URL}/{lookup.path}", params=params)
 
 
 @activity.defn

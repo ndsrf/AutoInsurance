@@ -49,7 +49,7 @@ class Launch(BaseModel):
 
 
 def _offered(x: Scenario, ident: Identity, package: Package) -> bool:
-    """Los de un Ramo configurable, solo si esta Compañía lo tiene."""
+    """Los de un Ramo, solo si esta Compañía lo tiene."""
     return opens(ident, x.kind) and (x.line is None or x.line in package.sections())
 
 
@@ -271,7 +271,7 @@ async def pending(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
             *({"reference": e.id, "label": f"Suplemento de {e.policy_id}"} for e in endorsements),
             *({"reference": p.id, "label": p.holder_name} for p in policies),
         ]
-        if opens(ident, "PROPERTY")
+        if opens(ident, "ENDORSEMENT")
         else [],
         "transfers": [{"reference": t.reference, "amount": float(t.amount)} for t in transit]
         if opens(ident, "PREMIUM")

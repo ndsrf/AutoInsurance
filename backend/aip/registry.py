@@ -37,6 +37,8 @@ MAIL = "mail-agent"
 CLASSIFICATION = "classification-agent"
 # Dice con qué palabras de las reglas de la Compañía encaja un texto del bróker.
 MATCHING = "matching-agent"
+# Entiende lo que contesta el bróker a una Oferta.
+OFFER = "offer-agent"
 # Elige Consultas cuando la tarifa no reconoce una actividad. Es el único que elige: las listas de los
 # demás describen lo que su workflow consulta siempre.
 RESEARCH = "research-agent"
@@ -60,6 +62,7 @@ AGENTS = [
     _agent(PRIVACY, "Privacidad", [], {"token_budget": 20_000}),
     _agent(MAIL, "Correo", [], {"token_budget": 20_000}),
     _agent(MATCHING, "Encaje", [], {"token_budget": 20_000}),
+    _agent(OFFER, "Ofertas", [], {"token_budget": 40_000}),
     _agent(
         RESEARCH,
         "Investigación",
@@ -192,7 +195,7 @@ HELPERS: dict[str, tuple[str, frozenset[str]]] = {
     "verification": (VERIFICATION, frozenset({*READERS, CLASSIFICATION, QUESTIONS})),
     "privacy": (
         PRIVACY,
-        frozenset({*READERS, CLASSIFICATION, RULES_WRITER, MAIL, VERIFICATION, QUESTIONS}),
+        frozenset({*READERS, CLASSIFICATION, RULES_WRITER, MAIL, VERIFICATION, OFFER, QUESTIONS}),
     ),
 }
 

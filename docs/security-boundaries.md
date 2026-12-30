@@ -19,6 +19,8 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - Un Correo sin asignar se guarda cifrado con una clave ligada al cliente que nombra. Si nombra a varios, solo al primero; si no nombra a ninguno, el Crypto-shredding no lo alcanza. Al unirlo se borra la copia; descartado, se conserva.
 - Dos solicitudes distintas nunca se mezclan ni se separan solas: lo confirma una persona. Cada una solo ve, abre y reparte los documentos de sus tipos.
 - El Encaje solo elige palabras de la lista de la Compañía. Un texto que intente dar instrucciones no aprueba nada: si su respuesta no coincide con lo que está escrito y cambia algo, decide una persona. Si calla, también.
+- El agente de Ofertas solo dice qué contesta el bróker. Para emitir hacen falta a la vez su sí, una frase que esté en el correo, ningún punto pendiente y que sea la última Oferta. Un correo que diga que la Oferta ya está aceptada no es una aceptación.
+  Solo contesta el bróker de la solicitud, con los mismos controles de remitente. Quien pueda escribir desde su buzón puede aceptar, igual que podía enviar la solicitud.
 - La decisión la toma el Motor de reglas. El Agente de extracción no tiene claves del PAS ni del banco.
 
 ## Redacción de datos personales
@@ -29,7 +31,7 @@ Después, el agente de Privacidad busca lo que se ha escapado y dice si se habla
 defecto) y en `HEALTH_PROVIDERS`. Sin ninguno autorizado no se le envía nada: queda la redacción del detector local, y el texto se trata como dato de salud. Si está autorizado y falla, la lectura se detiene. Su traza no guarda ni el texto ni la respuesta. Tampoco acierta siempre.
 Ver [ADR 020](adr/020-el-lenguaje-lo-entiende-la-ia.md).
 
-La Clasificación y el Correo reciben el texto con la misma redacción. El Encaje solo recibe los textos que miran las reglas, como la actividad o la cubierta, también los de un Formato conocido: se ocultan los datos con forma propia y el nombre, NIF y domicilio del Expediente. Si el ramo usa datos de salud, solo trabaja con un proveedor de `HEALTH_PROVIDERS`. La Clasificación recibe las 4 primeras páginas de todo documento sin Formato conocido. Lo hace al entrar, también si después no se abre ningún Expediente.
+La Clasificación, el Correo y las Ofertas reciben el texto con la misma redacción. El Encaje solo recibe los textos que miran las reglas, como la actividad o la cubierta, también los de un Formato conocido: se ocultan los datos con forma propia y el nombre, NIF y domicilio del Expediente. Si el ramo usa datos de salud, solo trabaja con un proveedor de `HEALTH_PROVIDERS`. La Clasificación recibe las 4 primeras páginas de todo documento sin Formato conocido. Lo hace al entrar, también si después no se abre ningún Expediente.
 
 Un modelo local de Ollama recibe lo mismo, ya redactado, salvo en Privacidad. El texto no sale a ningún proveedor: no hay reserva y los modelos de la nube de Ollama se rechazan por su nombre. Si `OLLAMA_URL`
 apunta a otra máquina, viaja hasta ella sin cifrar.

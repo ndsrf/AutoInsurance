@@ -28,11 +28,11 @@ from aip.storage import client as minio
 DAILY_CAP = 50_000
 DSN = config.DATABASE_URL.replace("+psycopg", "")
 SCENARIOS = ("property_auto", "claim_normal")
-# Un siniestro termina al pagarse o cuando su pago espera a Finanzas por el tope diario.
+# Una solicitud termina cuando sale su oferta: lo siguiente depende del bróker. Un siniestro,  al pagarse o cuando su pago espera a Finanzas por el tope diario.
 OPEN = """
 SELECT count(*) FROM core.cases c LEFT JOIN core.cases p ON p.id = 'payout-' || c.id
 WHERE c.id = ANY(%s) AND NOT (
-  c.status IN ('PENDING_SIGNATURE', 'PENDING_REVIEW', 'REJECTED', 'PAID', 'SIU')
+  c.status IN ('OFFER_SENT', 'PENDING_SIGNATURE', 'PENDING_REVIEW', 'REJECTED', 'PAID', 'SIU')
   OR (c.status = 'PAYMENT_PENDING' AND p.status = 'PENDING_REVIEW'))
 """
 

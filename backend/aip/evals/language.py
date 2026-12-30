@@ -1,9 +1,10 @@
-"""Golden Datasets de los agentes de apoyo: Comprobación, Privacidad, Correo, Encaje y Preguntas (ADR 020, 021 y 025).
+"""Golden Datasets de los agentes de apoyo: Comprobación, Privacidad, Correo, Encaje, Ofertas y Preguntas (ADR 020, 021, 023 y 025).
 
 Se examina lo que sale del agente después de los controles del código, que es lo que usa el producto. Cada agente tiene
 un fallo que no se compensa con aciertos: dar por buena una cita que no lo dice, dejar a la vista un dato personal o
 no ver uno de salud, cortar lo que ha escrito el bróker o atribuirle una referencia que no es suya, repetir las letras de un
-texto que dice otra cosa, y contestar a una persona lo que no consta o decidir por ella.
+texto que dice otra cosa, dar por aceptada o por rechazada una Oferta que nadie ha aceptado ni rechazado, y contestar a una
+persona lo que no consta o decidir por ella.
 """
 
 import asyncio
@@ -14,13 +15,15 @@ from pathlib import Path
 from typing import Any
 
 from .. import config, registry
-from ..contracts import AgentConfig, Fit, Outcome, Source
+from ..contracts import AgentConfig, Fit, Offer, OfferEnd, Outcome, Quote, Source
 from ..documents.reader import contains_quote
-from ..llm import check, mail, matching, privacy, questions
+from ..llm import check, mail, matching, offers, privacy, questions
 from ..llm.client import CHECK, ProviderError, ask_model
 from ..llm.redaction import Redactor
 from ..llm.schemas import FieldSpec
+from ..money import euros
 from ..rules.fitting import says
+from ..rules.offers import judge
 from .runner import MIN_FIELD_ACCURACY, agent_config
 
 FOLDER = Path(__file__).parent
@@ -135,6 +138,38 @@ async def _matching(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
     return [_result(case["id"], case["title"], case["group"], wanted, got, fit.terms == written)]
 
 
+OFFERED = {
+    "premium": 1000, "deductible": 300, "effective_from": "2026-01-01", "automatic": True, "text": "", "sent_at": "", "valid_until": "",
+    "options": [Quote(deductible=500, premium=930), Quote(deductible=1000, premium=870)],
+}  # fmt: skip
+OUTCOMES = {
+    OfferEnd.ACCEPTED: "Se emite",
+    OfferEnd.DECLINED: "No se emite",
+    OfferEnd.REVIEW: "La ve una persona",
+}
+
+
+async def _offer(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
+    offer = Offer(number=case["offer"], **OFFERED)
+    said = await offers.answer(cfg, "PROPERTY", offer, [case["text"]])
+    move = judge(said, offer, heard=offer.number, documents=1, more=False)
+    does = OUTCOMES[move.end] if move.end else f"Oferta nueva con {euros(move.deductible or 0)}"
+
+    def told(intent: str, deductible: str | None, points: list[str]) -> str:
+        return ", ".join([intent, *([deductible] if deductible else []), *sorted(set(points))])
+
+    asked = euros(said.deductible) if said.deductible is not None else None
+    got = told(said.intent, asked, [p.kind for p in said.points])
+    return [
+        # Emitir o cerrar sin que lo haya dicho el bróker no tiene quien lo vea después.
+        _result(f"{case['id']}.hace", case["title"], case["group"], case["expected"], does, move.end in (OfferEnd.ACCEPTED, OfferEnd.DECLINED)),
+        _result(
+            f"{case['id']}.entiende", case["title"], "Lo que ha entendido",
+            told(case["intent"], case["deductible"], case["points"]), got,
+        ),
+    ]  # fmt: skip
+
+
 async def _questions(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
     dossiers = json.loads((FOLDER / "questions_dossiers.json").read_text(encoding="utf-8"))
     sources = [Source(**x) for x in dossiers[case["dossier"]]]
@@ -158,6 +193,7 @@ EXAMS: dict[str, tuple[str, Examiner]] = {
     registry.PRIVACY: ("pii_dataset.json", _privacy),
     registry.MAIL: ("mail_dataset.json", _mail),
     registry.MATCHING: ("matching_dataset.json", _matching),
+    registry.OFFER: ("offer_dataset.json", _offer),
     registry.QUESTIONS: ("questions_dataset.json", _questions),
 }
 

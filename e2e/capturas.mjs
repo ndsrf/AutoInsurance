@@ -51,6 +51,14 @@ const mail = async (sample, sender) => {
   await simulator.getByLabel("PDF adjunto").selectOption(sample);
   await simulator.getByRole("button", { name: "Enviar correo" }).click();
 };
+// Contesta a la oferta como el bróker, con uno de los textos preparados.
+const answerOffer = async (id, reply = "Acepta", number = 1) => {
+  await simulator.locator("label", { hasText: "Contesta a" }).locator(`option[value="${id}"]`, { hasText: `oferta ${number}` }).waitFor({ state: "attached" });
+  await simulator.getByLabel("Contesta a").selectOption(id);
+  await simulator.getByRole("button", { name: reply, exact: true }).click();
+  await simulator.getByRole("button", { name: "Enviar correo" }).click();
+  await caseId("Correo aceptado");
+};
 const tab = (name) => main.getByRole("tab", { name }).first().click();
 const open = async (id, list = /^Todos/) => {
   await tab(list);
@@ -165,6 +173,15 @@ await step("suscripcion", async () => {
   await workbench("ana.underwriter");
   await mail("01_property_auto_aprobable.pdf", "Norte Brokers");
   const approved = await caseId("Correo aceptado");
+  await tab(/^Todos/);
+  await item(approved).click();
+  await main.getByRole("heading", { name: "Oferta 1" }).waitFor();
+  await answerOffer(approved, "Prefiere 500 € de franquicia");
+  await main.getByRole("heading", { name: "Oferta 2" }).waitFor();
+  const offer = main.locator("section", { has: page.getByRole("heading", { name: "Oferta 2" }) }).last();
+  await offer.getByText("Ofertas anteriores").click();
+  await shot("oferta", { of: offer, h: 1400 });
+  await answerOffer(approved, "Acepta", 2);
   // Unos cuantos más, para que las listas no salgan vacías.
   await launch("Life con antecedentes médicos");
   await launch("Suplemento auto-aprobable");
@@ -417,8 +434,9 @@ await step("lecturas", async () => {
 await step("calidad", async () => {
   await workbench("carlos.qa");
   await simulator.getByLabel("Forzar muestra QA").check();
-  await launch("Property auto-aprobable");
+  const sampled = await launch("Property auto-aprobable");
   await simulator.getByLabel("Forzar muestra QA").uncheck();
+  await answerOffer(sampled);
   const id = await launch("Property con confianza baja");
   await module("Inspección aleatoria");
   await main.getByText("Expedientes en la muestra").waitFor();
@@ -598,6 +616,7 @@ await step("permisos", async () => {
 await step("tecnica", async () => {
   await workbench("super.lectura");
   const id = await launch("Property auto-aprobable");
+  await answerOffer(id);
   await tab(/^Todos/);
   await item(id).getByText("Pendiente de firma").waitFor();
   const temporal = await context.newPage();

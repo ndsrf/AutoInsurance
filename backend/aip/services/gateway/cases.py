@@ -9,7 +9,16 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from ... import config, rulebook_store, workflow_versions
-from ...contracts import Action, ChangeRules, DocumentRef, Identity, ReassignRequest, ReviewAck, ReviewRequest
+from ...contracts import (
+    Action,
+    ChangeRules,
+    DocumentRef,
+    Identity,
+    OfferRecord,
+    ReassignRequest,
+    ReviewAck,
+    ReviewRequest,
+)
 from ...db import AuditEvent, Case, LlmCall, Notification, calls_about, dump
 from ...documents.reader import InvalidDocument, render_page
 from ...llm.client import ProviderError, repeat
@@ -62,7 +71,7 @@ async def list_cases(
     limit: int = 100,
     ident: Identity = Depends(caseworker),
 ) -> list[dict[str, Any]]:
-    """`kind` admite varios valores separados por comas."""
+    """`kind` y `status` admiten varios valores separados por comas."""
     q = select(Case).where(visible(ident))
     if kind:
         q = q.where(Case.kind.in_(kind.split(",")))
@@ -72,7 +81,7 @@ async def list_cases(
     else:
         q = q.order_by(Case.created_at.desc())
     if status:
-        q = q.where(Case.status == status)
+        q = q.where(Case.status.in_(status.split(",")))
     return [case_view(c) for c in await s.scalars(q.limit(min(limit, 500)))]
 
 
@@ -187,6 +196,16 @@ async def decide(
     case = check_visible(await s.get(Case, case_id), ident)
     await require_case_authority(s, ident, case, approving=body.action == Action.APPROVE)
     return await workflow_update(case, "submit_decision", body, ReviewAck)
+
+
+@router.post("/cases/{case_id}/offer")
+async def record_offer(
+    case_id: str, body: OfferRecord, s: Db, ident: Identity = Depends(caseworker)
+) -> dict[str, str]:
+    """Registra lo que el bróker ha contestado a la Oferta por otra vía, o la retira. No la envía ni cambia su precio."""
+    case = check_visible(await s.get(Case, case_id), ident)
+    await require_case_authority(s, ident, case)
+    return {"id": case_id, "answer": await workflow_update(case, "record_answer", body, str)}
 
 
 class Corrections(BaseModel):

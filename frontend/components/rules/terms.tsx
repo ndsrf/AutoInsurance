@@ -2,7 +2,7 @@
 
 import { Button, Panel } from "../ui";
 import { INPUT, Labelled, ListInput, NumberInput, Order } from "./inputs";
-import { termLabel, type ClaimPaper, type Mapping, type RuleLine, type SectionKey, type Sublimit, type Terms } from "./model";
+import { termLabel, type ClaimPaper, type DeductibleOption, type Mapping, type RuleLine, type SectionKey, type Sublimit, type Terms } from "./model";
 
 const PAPERS: ClaimPaper[] = ["factura", "informe"];
 
@@ -31,6 +31,8 @@ export function TermsEditor({
                 <ListInput required value={value as string[]} onChange={(v) => update((t) => void (t[key] = v))} />
               </Labelled>
             );
+          if (key === "otras_franquicias")
+            return <DeductibleEditor key={key} label={label} rows={value as DeductibleOption[]} onChange={(v) => update((t) => void (t[key] = v))} />;
           if (key === "sublimites")
             return <SublimitEditor key={key} label={label} rows={value as Sublimit[]} covers={covers} onChange={(v) => update((t) => void (t[key] = v))} />;
           if (key === "cobertura_por_tipo" || key === "tipos")
@@ -55,6 +57,26 @@ function CoverSelect({ label, value, covers, onChange }: { label: string; value:
         <option key={c}>{c}</option>
       ))}
     </select>
+  );
+}
+
+function DeductibleEditor({ label, rows, onChange }: { label: string; rows: DeductibleOption[]; onChange: (v: DeductibleOption[]) => void }) {
+  const set = (i: number, change: Partial<DeductibleOption>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...change } : r)));
+  return (
+    <fieldset className="space-y-2 sm:col-span-2">
+      <legend className="mb-1 text-sm text-muted">
+        {label}. De menor a mayor. 0,93 deja la prima en el 93 %, sin bajar de la mínima. Sin ninguna, otra franquicia la decide una persona.
+      </legend>
+      {rows.map((r, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
+          <NumberInput required aria-label={`Franquicia ${i + 1} (EUR)`} value={r.importe} onChange={(importe) => set(i, { importe })} className="w-36!" />
+          EUR, prima ×
+          <NumberInput required aria-label={`Prima con la franquicia ${i + 1}`} value={r.vale} onChange={(vale) => set(i, { vale })} className="w-24!" />
+          <Order what="franquicia" index={i} total={rows.length} onRemove={() => onChange(rows.filter((_, j) => j !== i))} />
+        </div>
+      ))}
+      <Button onClick={() => onChange([...rows, { importe: null, vale: null }])}>Añadir franquicia</Button>
+    </fieldset>
   );
 }
 

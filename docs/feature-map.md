@@ -31,18 +31,18 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/underwriting/spec.md](../openspec/specs/underwriting/spec.md)  
 **Pantalla:** `/underwriting`, y `/team` para las autorizaciones y el reparto  
 **Workflow:** `LineUnderwritingWorkflow`. Los Expedientes anteriores a la versión 12 terminan en `PropertyUnderwritingWorkflow` y `LifeUnderwritingWorkflow`  
-**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/authority.py`, `backend/aip/staffing.py`, `backend/aip/services/gateway/team.py`, `backend/tests/test_authority.py`, `frontend/app/team/page.tsx`, `frontend/components/team.tsx`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `backend/aip/rules/requests.py`, `backend/aip/llm/check.py`, `backend/tests/test_requests.py`, `backend/aip/workflows/research.py`, `backend/aip/rules/research.py`, `backend/aip/lookups.py`, `backend/tests/test_research.py`, `frontend/app/underwriting/page.tsx`, `frontend/components/broker-request.tsx`
+**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/authority.py`, `backend/aip/staffing.py`, `backend/aip/services/gateway/team.py`, `backend/tests/test_authority.py`, `frontend/app/team/page.tsx`, `frontend/components/team.tsx`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `backend/aip/rules/requests.py`, `backend/aip/llm/check.py`, `backend/tests/test_requests.py`, `backend/aip/workflows/research.py`, `backend/aip/rules/research.py`, `backend/aip/lookups.py`, `backend/tests/test_research.py`, `frontend/app/underwriting/page.tsx`, `frontend/components/broker-request.tsx`, `backend/aip/workflows/offers.py`, `backend/aip/rules/offers.py`, `backend/aip/llm/offers.py`, `backend/tests/test_offers.py`, `frontend/components/offer.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
-| `property_auto` | Property auto-aprobable | `PENDING_SIGNATURE` |
+| `property_auto` | Property auto-aprobable | `OFFER_SENT` |
 | `property_low_confidence` | Property con confianza baja | `PENDING_REVIEW` |
 | `property_reject` | Property fuera de apetito | `REJECTED` |
 | `property_high_sum` | Property de alta suma (4 ojos) | `PENDING_REVIEW` |
-| `property_rare_activity` | Property con actividad fuera de la tarifa | `PENDING_SIGNATURE` |
+| `property_rare_activity` | Property con actividad fuera de la tarifa | `OFFER_SENT` |
 | `property_rare_hazard` | Property con actividad rara y peligrosa | `PENDING_REVIEW` |
 | `property_injection` | Property con prompt injection | `PENDING_REVIEW` |
-| `life_auto` | Life auto-aprobable | `PENDING_SIGNATURE` |
+| `life_auto` | Life auto-aprobable | `OFFER_SENT` |
 | `life_review` | Life con antecedentes médicos | `PENDING_REVIEW` |
 | `life_excluded` | Life fuera de la edad de contratación | `PENDING_REVIEW` |
 | `life_unanswered` | Life con un dato sin contestar | `WAITING_BROKER` |
@@ -53,7 +53,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/company-rules/spec.md](../openspec/specs/company-rules/spec.md)  
 **Pantalla:** `/rules`  
 **Workflow:** todos  
-**Código:** `companias/compania-a/paquete.yaml`, `companias/compania-b/paquete.yaml`, `backend/aip/rulebook.py`, `backend/aip/rulebook_files.py`, `backend/aip/rulebook_store.py`, `backend/aip/rules/engine.py`, `backend/aip/rules/form.py`, `backend/aip/rules/company.py`, `backend/aip/rules/fitting.py`, `backend/aip/llm/matching.py`, `backend/tests/test_fitting.py`, `backend/aip/services/gateway/rules.py`, `backend/aip/services/rules_evaluation.py`, `backend/aip/services/hints_evaluation.py`, `backend/tests/test_reading_hints.py`, `backend/aip/llm/manual.py`, `backend/aip/products.py`, `backend/tests/test_rulebook.py`, `backend/tests/test_company_rules.py`, `backend/tests/test_rules_lifecycle.py`, `backend/tests/test_product.py`, `scripts/cli.py`, `frontend/app/rules/page.tsx`, `frontend/components/rules/editor.tsx`, `frontend/components/rules/hints.tsx`, `frontend/components/rules/reading.tsx`
+**Código:** `companias/compania-a/paquete.yaml`, `companias/compania-b/paquete.yaml`, `backend/aip/rulebook.py`, `backend/aip/rulebook_files.py`, `backend/aip/rulebook_store.py`, `backend/aip/rules/engine.py`, `backend/aip/rules/form.py`, `backend/aip/rules/company.py`, `backend/aip/rules/fitting.py`, `backend/aip/llm/matching.py`, `backend/tests/test_fitting.py`, `backend/aip/services/gateway/rules.py`, `backend/aip/services/rules_evaluation.py`, `backend/aip/services/hints_evaluation.py`, `backend/tests/test_reading_hints.py`, `backend/aip/llm/manual.py`, `backend/aip/products.py`, `backend/tests/test_rulebook.py`, `backend/tests/test_company_rules.py`, `backend/tests/test_rules_lifecycle.py`, `backend/tests/test_product.py`, `scripts/cli.py`, `frontend/app/rules/page.tsx`, `frontend/components/rules/editor.tsx`, `frontend/components/rules/hints.tsx`, `frontend/components/rules/reading.tsx`, `frontend/components/rules/terms.tsx`
 
 ## `configurable-lines` · Ramos
 
@@ -64,7 +64,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
-| `ciber_auto` | Ciber auto-aprobable | `PENDING_SIGNATURE` |
+| `ciber_auto` | Ciber auto-aprobable | `OFFER_SENT` |
 | `ciber_review` | Ciber con servicios expuestos en internet | `PENDING_REVIEW` |
 | `ciber_reject` | Ciber fuera de apetito | `REJECTED` |
 | `ciber_unanswered` | Ciber con un dato sin contestar | `WAITING_BROKER` |

@@ -375,7 +375,7 @@ export function Reasons({ c }: { c: CaseDetail }) {
           </li>
         ))}
       </ul>
-      {c.data.automatic && (
+      {c.data.automatic && c.status !== "PENDING_REVIEW" && (
         <div className="border-t border-line px-4 py-2 text-xs text-muted">
           <p>Lo han decidido las reglas, sin intervención de nadie:</p>
           <ul>
@@ -498,6 +498,20 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
                     </Button>
                   ))}
                 </div>
+              </div>
+            )}
+            {review?.proposal && (
+              <div className="rounded-md bg-brand-soft px-3 py-2">
+                <p>
+                  Al aprobar sale una oferta al bróker, válida {review.proposal.valid_days} días. La póliza se emite solo si la acepta.
+                </p>
+                {review.proposal.options.length > 0 && (
+                  <p className="mt-1">
+                    Podrá cambiar la franquicia de {eur(review.proposal.deductible)} por{" "}
+                    {review.proposal.options.map((q) => `${eur(q.deductible)} (${eur(q.premium)} al año)`).join(" o ")}. Si ajustas la prima,
+                    cambian en proporción.
+                  </p>
+                )}
               </div>
             )}
             {underwriting && approvals.length === 0 && (

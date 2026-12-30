@@ -294,6 +294,33 @@ MAIL_SCHEMA: dict[str, Any] = {
 }
 
 
+# Lo que devuelve el agente de Ofertas.
+OFFER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["intent", "quote", "deductible", "deductible_quote", "offer", "points"],
+    "properties": {
+        "intent": {"type": "string", "enum": ["ACCEPT", "DECLINE", "CHANGE", "OTHER"]},
+        "quote": {"type": "string"},
+        "deductible": {"type": "string"},
+        "deductible_quote": {"type": "string"},
+        "offer": {"type": "string"},
+        "points": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["kind", "quote"],
+                "properties": {
+                    "kind": {"type": "string", "enum": ["CHANGE", "CONDITION", "QUESTION"]},
+                    "quote": {"type": "string"},
+                },
+            },
+        },
+    },
+}
+
+
 # Lo que devuelve la Ingesta: dónde se habla de cada campo, sin decir qué significa.
 LOCATE_SCHEMA: dict[str, Any] = {
     "type": "object",

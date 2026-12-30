@@ -1,4 +1,4 @@
-"""Test basado en modelo de la revisión humana: firmar, rechazar, corregir, pedir información y 4 ojos.
+"""Test basado en modelo de la revisión humana: firmar, rechazar, corregir, pedir información, 4 ojos y aceptar la Oferta.
 
 Ejecuta los workflows de suscripción reales (validadores, Updates y bucle de espera de `base.py`).
 El modelo son las firmas vigentes y lo que hay en vuelo: una corrección recalculando o una decisión final.
@@ -14,6 +14,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 from test_model_support import FakeTemporal
+from test_workflows import letter
 
 from aip.contracts import Action, PremiumInput, ReviewRequest
 from aip.samples import SCENARIOS
@@ -82,7 +83,11 @@ class Case:
         """Como Temporal: primero el validador; si no rechaza, arranca el Update."""
         context = contextvars.copy_context()
         context.run(current_identity.set, who)
-        validator = {"submit_decision": "_check_decision", "correct_fields": "_check_corrections"}[name]
+        validator = {
+            "submit_decision": "_check_decision",
+            "correct_fields": "_check_corrections",
+            "broker_reply": "_check_reply",
+        }[name]
         try:
             context.run(getattr(self.wf, validator), arg)
         except ValueError:
@@ -111,6 +116,7 @@ class ReviewMachine(RuleBasedStateMachine):
         self.correcting = False
         self.asking = False
         self.outcome: Action | None = None
+        self.accepted = False
         assert self.case.wf.status == "PENDING_REVIEW"
 
     def teardown(self) -> None:
@@ -197,9 +203,20 @@ class ReviewMachine(RuleBasedStateMachine):
         self.case.drain()
         self.correcting = self.asking = False
 
-    @precondition(open)
+    @precondition(lambda self: self.case is not None and not self.accepted)
     @rule()
-    def sla_expires(self) -> None:
+    def broker_accepts(self) -> None:
+        """Antes de que haya una Oferta es una respuesta más y no vale como aceptación: aquí no se envía."""
+        if not self.case.wf._offering:
+            return
+        assert self.outcome == Action.APPROVE
+        assert self.case.update(ANA, "broker_reply", letter()) is not None
+        self.accepted = True
+
+    @precondition(lambda self: self.case is not None)
+    @rule()
+    def deadline_expires(self) -> None:
+        """El de la cola o, si ya ha salido, el de la Oferta."""
         self.case.temporal.expired = True
         self.case.settle()
 
@@ -209,23 +226,23 @@ class ReviewMachine(RuleBasedStateMachine):
         if not self.case or self.correcting:
             return
         signed = [a.sub for a in self.case.wf.approvals if a.action == Action.APPROVE]
-        assert signed == self.signers
+        # Al salir la Oferta, las firmas ya han hecho su trabajo.
+        assert signed == self.signers or (self.outcome == Action.APPROVE and signed == [])
         assert len(set(signed)) == len(signed)
 
     @invariant()
     def effects(self) -> None:
-        """Nada sale del sistema sin una decisión final con las firmas que tocan."""
+        """Nada sale del sistema sin una decisión final con las firmas que tocan y sin que acepte el bróker."""
         if not self.case:
             return
         policy = self.case.world.pas.get("policy")
-        if self.outcome != Action.APPROVE:
+        if self.outcome != Action.APPROVE or not self.accepted:
             assert policy is None
         if not self.case.main.done():
             return
-        assert self.case.main.result().status == (
-            "PENDING_SIGNATURE" if self.outcome == Action.APPROVE else "REJECTED"
-        )
-        if self.outcome == Action.APPROVE:
+        approved = "PENDING_SIGNATURE" if self.accepted else "OFFER_EXPIRED"
+        assert self.case.main.result().status == (approved if self.outcome == Action.APPROVE else "REJECTED")
+        if self.accepted:
             assert len(set(self.signers)) >= (2 if self.sum > self.case.wf.t["four_eyes_sum"] else 1)
             assert policy["premium"] == (self.adjusted or self.case.wf.rating.premium)
             assert policy["terms"][SUM[self.case.kind]] == self.sum
@@ -261,6 +278,8 @@ def test_correction_discards_the_signed_premium_adjustment() -> None:
         case.drain()
         approve(case, CARLOS)
         approve(case, ANA)
+        assert case.update(ANA, "broker_reply", letter())
+        case.drain()
         assert case.world.pas["policy"]["premium"] != ADJUSTED, "Se emite con la prima de datos anteriores"
     finally:
         case.close()

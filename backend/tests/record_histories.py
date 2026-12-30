@@ -17,7 +17,7 @@ from typing import Any
 
 from conftest import ANA, CARLOS, COMPANY_B, DAVID, LAURA, MARTA, Harness, World, case_input, policy, running
 from temporalio.testing import WorkflowEnvironment
-from test_workflows import APPROVE, payout, premium, result, reviewing, scenario, start_payout, status
+from test_workflows import APPROVE, letter, payout, premium, result, reviewing, scenario, start_payout, status
 
 from aip.contracts import (
     Action,
@@ -25,6 +25,7 @@ from aip.contracts import (
     ChangeRules,
     DocType,
     DocumentRef,
+    OfferRecord,
     ReadFormat,
     Reading,
     ReassignRequest,
@@ -94,7 +95,7 @@ async def property_rules_changed_open(h):
     handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
     await reviewing(h, handle)
     await h.update(handle, ANA, "submit_decision", APPROVE)
-    h.world.use_rules("property", franquicia=500)
+    h.world.use_rules("property", franquicia=300)
     h.world.limits[MARTA.sub] = {"PROPERTY": 1}
     await h.update(handle, MARTA, "change_rules", ChangeRules(reason="El cliente pide la franquicia nueva"))
     await event(h, "RULES_CHANGED")
@@ -361,7 +362,87 @@ async def ciber_endorsement_open(h):
     return handle
 
 
+async def offer_open(h):
+    """Aprobada por las reglas, a la espera de lo que conteste el bróker."""
+    handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_auto")
+    await event(h, "OFFER_SENT")
+    return handle
+
+
+async def answer(h, handle, text: str) -> None:
+    name = f"{len(h.world.said)}.pdf"
+    h.world.said[name] = text
+    await h.update(handle, ANA, "broker_reply", letter(name))
+
+
+async def offer_other_deductible(h):
+    """Pide otra Franquicia, recibe la segunda Oferta y la acepta."""
+    handle = await offer_open(h)
+    await answer(h, handle, "Aceptamos con la franquicia de 500 €.")
+    while h.world.events().count("OFFER_SENT") < 2:
+        await asyncio.sleep(0.05)
+    await answer(h, handle, "Aceptamos la oferta 2.")
+    await handle.result()
+    return handle
+
+
+async def offer_declined(h):
+    handle = await offer_open(h)
+    await answer(h, handle, "No aceptamos la oferta, gracias.")
+    await handle.result()
+    return handle
+
+
+async def offer_expired(h):
+    h.world.thresholds["property-uw-agent"] = {"offer_valid_seconds": 1}
+    handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_auto")
+    await handle.result()
+    return handle
+
+
+async def offer_changed_open(h):
+    """Quiere más suma: se leen sus datos, se recalcula y lo tiene una persona."""
+    handle = await offer_open(h)
+    before = scenario("property_auto")
+    h.world.read = from_structured(
+        "PROPERTY", before | {"suma_asegurada": before["suma_asegurada"] + 100_000}
+    )
+    await answer(h, handle, "Queremos subir la suma asegurada.")
+    await event(h, "ESCALATED_TO_HUMAN")
+    return handle
+
+
+async def offer_recorded_in_review(h):
+    """Pregunta algo, después acepta por correo y lo registra quien lleva el Expediente."""
+    handle = await offer_open(h)
+    await answer(h, handle, "¿Cubre también el trastero?")
+    await event(h, "ESCALATED_TO_HUMAN")
+    await answer(h, handle, "Aceptamos la oferta.")
+    while h.world.events().count("OFFER_ANSWERED") < 2:
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.5)
+    said = OfferRecord(offer=1, answer="ACCEPTED", justification="Lo confirma por correo")
+    await h.update(handle, ANA, "record_answer", said)
+    await handle.result()
+    return handle
+
+
+async def offer_withdrawn_open(h):
+    handle = await offer_open(h)
+    said = OfferRecord(offer=1, answer="WITHDRAWN", justification="Error en la tarifa")
+    await h.update(handle, ANA, "record_answer", said)
+    await event(h, "ESCALATED_TO_HUMAN")
+    return handle
+
+
 SITUATIONS = [
+    offer_open,
+    offer_other_deductible,
+    offer_declined,
+    offer_expired,
+    offer_changed_open,
+    offer_recorded_in_review,
+    offer_withdrawn_open,
     ciber_auto,
     ciber_waiting_open,
     ciber_claim_open,

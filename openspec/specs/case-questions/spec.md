@@ -28,6 +28,14 @@ Prueba: `backend/tests/test_questions.py::test_an_answer_cites_and_changes_nothi
 
 Prueba: `backend/tests/test_questions.py::test_the_facts_say_what_is_missing_doubtful_or_contradictory`
 
+#### Scenario: La Oferta
+
+- **GIVEN** un Expediente con una Oferta que el bróker ha contestado con una condición
+- **WHEN** se pregunta por ella
+- **THEN** se conocen su prima, su Franquicia, su caducidad y la frase del bróker
+
+Prueba: `backend/tests/test_questions.py::test_the_facts_tell_the_offer_and_what_the_broker_answered`
+
 #### Scenario: Lo que solo está en un documento
 
 - **GIVEN** un documento que habla de una reparación que nadie ha anotado

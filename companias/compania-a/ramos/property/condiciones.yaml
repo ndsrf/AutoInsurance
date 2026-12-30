@@ -2,3 +2,6 @@ automatico_hasta: 3000000        # suma asegurada que se puede aprobar sin una p
 dos_firmas_por_encima_de: 10000000
 coberturas: [Incendio, Agua, Robo, Cristales]
 franquicia: 150
+# Las que el bróker puede elegir en su lugar, y por cuánto se multiplica la prima.
+otras_franquicias: {500: 0.93, 1000: 0.87}
+validez_oferta_dias: 30

@@ -29,6 +29,7 @@ from client import (
     complete_application,
     decide,
     http,
+    issued,
     launch,
     ok,
     opened,
@@ -101,22 +102,23 @@ def services() -> None:
 
 def underwriting() -> str:
     section("2. Underwriting multirramo por cuatro canales")
-    c = wait(launch("property_auto", "EMAIL", force_qa=True), "PENDING_SIGNATURE")
+    offered = wait(launch("property_auto", "EMAIL", force_qa=True), "OFFER_SENT")
+    check("Formato conocido: leído sin llamar al modelo", agents_used(offered) == [], agents_used(offered))
+    c = issued(offered["id"])
     check(
-        "Email: Property auto-aprobada y volcada al PAS",
+        "Email: Property auto-aprobada y, aceptada la oferta, volcada al PAS",
         c["route"] == "AUTO_APPROVE" and bool(c["policy_id"]),
         c["route"],
     )
     check("Marcada para QA Sampling", c["qa_sampled"])
     cited = [f for f in c["data"]["extraction"]["fields"].values() if f["verified"]]
     check("Cada dato lleva página y cita literal", all(f["page"] and f["quote"] for f in cited), cited)
-    check("Formato conocido: leído sin llamar al modelo", agents_used(c) == [], agents_used(c))
     signed_policy = c["policy_id"]
     qa_case = c["id"]
 
     c = wait(launch("property_reject", "SFTP"), "REJECTED")
     check("SFTP: actividad excluida auto-rechazada", c["route"] == "AUTO_REJECT", reasons(c))
-    c = wait(launch("life_auto", "API_JSON"), "PENDING_SIGNATURE")
+    c = wait(launch("life_auto", "API_JSON"), "OFFER_SENT")
     check("API JSON: Life aprobada sin leer nada con IA", agents_used(c) == [], agents_used(c))
 
     c = wait(launch("property_low_confidence", "API_DOC"), "PENDING_REVIEW")
@@ -127,10 +129,10 @@ def underwriting() -> str:
     r = decide(assignee(c["id"]), c["id"], adjusted_premium=15_500)
     check("Ajustar la prima exige justificación", r.status_code == 409, r.text)
     ok(decide(assignee(c["id"]), c["id"], adjusted_premium=15_500, justification="Recargo por panel PUR"))
-    c = wait(c["id"], "PENDING_SIGNATURE")
+    c = issued(c["id"])
     check("Aprobada por la suscriptora con prima ajustada", c["premium"] == 15_500, c["premium"])
 
-    c = wait(launch("property_rare_activity"), "PENDING_SIGNATURE")
+    c = wait(launch("property_rare_activity"), "OFFER_SENT")
     found = c["data"]["enrichment"]
     check(
         "Actividad fuera de la tarifa: el agente consulta y las reglas la clasifican",
@@ -159,8 +161,8 @@ def underwriting() -> str:
     r = decide(first, c["id"])
     check("Alta suma: la misma persona no firma dos veces", r.status_code == 409, r.text)
     ok(decide(second, c["id"]))
-    wait(c["id"], "PENDING_SIGNATURE")
-    check("Alta suma: emitida con dos firmas distintas", True)
+    issued(c["id"])
+    check("Alta suma: ofrecida y emitida con dos firmas distintas", True)
 
     r = api(
         "carlos.qa",
@@ -387,7 +389,7 @@ def unreferenced() -> None:
     check("La solicitud repetida no abre otro Expediente", again["status"] == "UNASSIGNED", again)
     ok(api("ana.underwriter", "POST", f"/mails/{again['mail_id']}/discard", json={"reason": "Repetida"}))
     ok(decide(assignee(first), first))
-    c = wait(first, "PENDING_SIGNATURE")
+    c = issued(first)
     policy = next(p for p in ok(api("ana.underwriter", "GET", "/pas/policies")) if p["id"] == c["policy_id"])
     internal = policy["internal_ref"]
     check("La póliza lleva también su referencia interna", internal.startswith("PAS-"), policy)
@@ -485,7 +487,7 @@ def premiums(policy: str) -> None:
     # Garantiza una prima con importe suficiente para simular el descuadre.
     big = wait(launch("property_low_confidence"), "PENDING_REVIEW")
     ok(decide(assignee(big["id"]), big["id"]))
-    big = wait(big["id"], "PENDING_SIGNATURE")
+    big = issued(big["id"])
     ok(api("ana.underwriter", "POST", f"/sim/sign/{big['policy_id']}", json={}))
     c = wait(launch("premium_mismatch"), "PENDING_REVIEW")
     check("Descuadre de -150 EUR a la cola de Finanzas", "-150,00" in reasons(c), reasons(c))
@@ -558,7 +560,7 @@ def security() -> None:
     first = ok(http.post(f"{GATEWAY}/ingest/submissions", json=body, headers=headers))
     again = ok(http.post(f"{GATEWAY}/ingest/submissions", json=body, headers=headers))
     check("Reenvío con la misma Idempotency-Key: un solo expediente", first["case_id"] == again["case_id"])
-    c = wait(first["case_id"], "PENDING_SIGNATURE")
+    c = issued(first["case_id"])
     proof = ok(api(READER, "GET", f"/governance/encryption/{c['id']}"))
     check("Event History cifrado y legible con clave", proof["readable"] and nif in proof["plaintext"], proof)
     proof = ok(api("admin.arch", "GET", f"/governance/encryption/{c['id']}"))
@@ -679,7 +681,7 @@ def golden_cases() -> None:
         return ok(api("admin.arch", "POST", f"{versions}/versions/{draft}/evaluate"))["evaluation"]
 
     check("Un borrador igual que la versión activa supera la evaluación", evaluate()["passed"])
-    c = wait(launch("property_auto"), "PENDING_SIGNATURE")
+    c = issued(launch("property_auto"))
     read = {k: f["value"] for k, f in c["data"]["extraction"]["fields"].items()}
     critical = [s["name"] for s in c["field_specs"] if s["critical"]]
     case_ = {
@@ -742,7 +744,7 @@ def company_rules() -> None:
         ok(approve("pablo.finance", name, **body))
 
     def policy_of(case_id: str) -> tuple[str, float]:
-        c = wait(case_id, "PENDING_SIGNATURE")
+        c = issued(case_id)
         row = http.get(f"{PAS}/policies/{c['policy_id']}").json()
         return row["rules_version"], row["deductible"]
 
@@ -817,7 +819,7 @@ def company_rules() -> None:
 def configurable_lines() -> None:
     """Todo lo de aquí se hace con datos: ni la plataforma ni sus workflows saben qué es un dron."""
     section("13. Ramos")
-    c = wait(launch("ciber_auto"), "PENDING_SIGNATURE")
+    c = issued(launch("ciber_auto"))
     asked = c["data"]["enrichment"]["lookups"]
     check(
         "Ciber: se consulta el dominio y la siniestralidad",
@@ -889,7 +891,7 @@ def configurable_lines() -> None:
         c = wait(ok(submit("DRONES"))["case_id"], "PENDING_REVIEW")
         check("Con límite, le llega a esa persona", assignee(c["id"]) == "marta.senior", c["assigned_to"])
         ok(decide("marta.senior", c["id"]))
-        check("...y se emite", wait(c["id"], "PENDING_SIGNATURE")["policy_id"] is not None)
+        check("...y se emite", issued(c["id"])["policy_id"] is not None)
     finally:
         publish(before, "Retirada de «Drones», creada por make demo")
     check("Retirado, ya no se acepta", submit("DRONES").status_code == 422)
@@ -970,7 +972,7 @@ def team() -> None:
     )
     ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Edad fuera de la suscripción"))
     wait(c["id"], "REJECTED")
-    c = wait(launch("property_auto"), "PENDING_SIGNATURE")
+    c = issued(launch("property_auto"))
     rules = c["data"]["automatic"]["rules"]
     check(
         "Una aprobación automática nombra al responsable de sus reglas",
@@ -1042,7 +1044,7 @@ def missing_data() -> None:
     check("...en el mismo expediente", len(ok(api(READER, "GET", "/cases?limit=500"))) == before)
     check("...con prima, a la espera de que alguien confirme", bool(c["premium"]), reasons(c))
     ok(decide(assignee(c["id"]), c["id"]))
-    wait(c["id"], "PENDING_SIGNATURE")
+    issued(c["id"])
 
     c = wait(launch("life_unanswered"), "WAITING_BROKER")
     ok(reply(c["id"], files=[("solicitud_completa.pdf", complete_application(c["id"]))]))
@@ -1057,6 +1059,70 @@ def missing_data() -> None:
     look = c["data"]["review"]["gaps"]["look"]
     check("El dato está con otras palabras: no se pide, lo mira una persona", look == ["fumador"], reasons(c))
     ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de dato sin entender"))
+
+
+def offers() -> None:
+    section("17. Oferta antes de emitir")
+    c = wait(launch("property_auto"), "OFFER_SENT")
+    first = c["data"]["offers"][-1]
+    check(
+        "Lo aprobado sale como oferta, sin póliza",
+        c["policy_id"] is None and not c["closed_at"],
+        c["policy_id"],
+    )
+    check("...con otras franquicias para elegir", len(first["options"]) >= 1, first)
+    r = decide(READER, c["id"])
+    check("...y nadie la emite desde la cola", r.status_code in (403, 409), r.text)
+    other = first["options"][0]
+    ok(reply(c["id"], f"Aceptamos con la franquicia de {other['deductible']:.0f} €."))
+    c = poll(
+        lambda: (x := case(c["id"]))["status"] == "OFFER_SENT" and len(x["data"]["offers"]) == 2 and x,
+        "oferta 2",
+    )
+    second = c["data"]["offers"][-1]
+    check(
+        "Pide otra franquicia: sale otra oferta con su precio",
+        (second["deductible"], second["premium"]) == (other["deductible"], other["premium"]),
+        second,
+    )
+    c = issued(c["id"])
+    row = http.get(f"{PAS}/policies/{c['policy_id']}").json()
+    check(
+        "Se emite justo lo que ha aceptado",
+        (row["deductible"], float(row["premium"])) == (second["deductible"], second["premium"]),
+        row,
+    )
+
+    c = wait(launch("ciber_auto"), "OFFER_SENT")
+    ok(reply(c["id"], "No aceptamos la oferta, gracias."))
+    c = wait(c["id"], "OFFER_DECLINED")
+    check(
+        "Si la rechaza, se cierra sin póliza", c["policy_id"] is None and bool(c["closed_at"]), c["policy_id"]
+    )
+
+    c = wait(launch("property_auto"), "OFFER_SENT")
+    ok(reply(c["id"], "Aceptamos, siempre que cubra el robo."))
+    c = wait(c["id"], "PENDING_REVIEW")
+    check("Un sí con condiciones lo ve una persona", "condición" in reasons(c), reasons(c))
+    said = {"offer": 1, "answer": "ACCEPTED", "justification": "Llamada: retira la condición"}
+    r = api("laura.claims", "POST", f"/cases/{c['id']}/offer", json=said)
+    check("Un rol ajeno no registra la respuesta", r.status_code == 403, r.text)
+    ok(api(assignee(c["id"]), "POST", f"/cases/{c['id']}/offer", json=said))
+    c = wait(c["id"], "PENDING_SIGNATURE")
+    recorded = next(e for e in c["audit"] if e["event"] == "OFFER_ANSWER_RECORDED")
+    check("...que registra su respuesta y consta quién", recorded["actor"] != "sistema", recorded)
+
+    try:
+        switch("offer-agent", True)
+        c = wait(launch("property_auto"), "OFFER_SENT")
+        ok(reply(c["id"], "Aceptamos la oferta."))
+        c = wait(c["id"], "PENDING_REVIEW")
+        check(
+            "Con el agente en pausa, la respuesta la lee una persona", "Kill Switch" in reasons(c), reasons(c)
+        )
+    finally:
+        switch("offer-agent", False)
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de la pausa"))
 
 
 def main() -> int:
@@ -1082,6 +1148,7 @@ def main() -> int:
         team()
         accounts()
         missing_data()
+        offers()
     except (RuntimeError, TimeoutError, httpx.HTTPError) as e:
         failures.append(str(e))
         print(f"\n\033[31mDemo interrumpida:\033[0m {e}")

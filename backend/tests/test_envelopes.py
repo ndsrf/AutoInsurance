@@ -431,7 +431,7 @@ async def test_what_no_field_collects_is_seen_by_a_person(harness, type_):
 async def test_a_document_without_data_changes_nothing(harness):
     reads = {"principal.pdf": from_structured("LIFE", data("life_auto"))}
     case = await begin(harness, "LIFE", reads, ("cg.pdf", DocType.NO_DATA))
-    await status(case, "PENDING_SIGNATURE")
+    await status(case, "OFFER_SENT")
     assert harness.world.opened == ["principal.pdf"]
 
 

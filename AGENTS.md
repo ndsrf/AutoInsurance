@@ -50,6 +50,8 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros reasignar SOL-2026-8800 --motivo "Vacaciones"   # a quien tenga menos carga
 ./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter   # sin --como, su Responsable
 ./seguros responder SOL-2026-8800 --texto "Fumador: No"   # contesta como bróker a una petición
+./seguros responder SOL-2026-8800 --texto "Aceptamos la oferta 1"   # o a su oferta; sin su sí no se emite la póliza
+./seguros oferta SOL-2026-8800 aceptada --motivo "Por teléfono"     # también rechazada, o retirar
 ./seguros correos                        # correos sin asignar, con el motivo y los expedientes posibles
 ./seguros asignar-correo MAIL-101 --a SOL-2026-8800   # o --nuevo LIFE, o --descartar "Motivo"
 ./seguros ver-correo MAIL-102            # sus documentos y el reparto propuesto si trae varias solicitudes
@@ -122,6 +124,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   referencias y YAML. Los patrones de `backend/aip/llm/mock_language.py` son solo la IA simulada: nada los usa con un modelo real.
 - **Las palabras de las reglas las entiende el Encaje** (`backend/aip/llm/matching.py`). El código compara su respuesta con lo escrito en `backend/aip/rules/fitting.py`, y si cambia algo decide una persona
   ([ADR 021](docs/adr/021-encaje-en-las-reglas.md)). Una regla nueva que mire un texto libre usa `fitting.says`, nunca `in`.
+- **Una póliza nueva se emite con lo que dice la última Oferta aceptada,** sin volver a calcular nada. Qué se hace con cada respuesta está en `backend/aip/rules/offers.py`; ante la duda, una persona. Otro proceso
+  que necesite un sí del bróker hereda de `OfferWorkflow` ([ADR 023](docs/adr/023-oferta-antes-de-emitir.md)).
 - **Preguntas solo sabe lo que escribe `backend/aip/dossier.py`** y lo que hay en los documentos. Un dato nuevo del Expediente que interese a quien decide se añade ahí, como una frase que se pueda citar
   ([ADR 025](docs/adr/025-preguntar-al-expediente.md)).
 - **Una acción nueva con IA es un agente nuevo** en `backend/aip/registry.py`, con su prompt, su Kill Switch y su Golden Dataset en `backend/aip/evals/`. Así cada Compañía elige su modelo

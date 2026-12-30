@@ -12,13 +12,14 @@ import {
   useFocus,
 } from "@/components/case";
 import { MissingData } from "@/components/broker-request";
+import { OfferPanel } from "@/components/offer";
 import { NewerRules } from "@/components/rules/newer";
 import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
 import { AskCase } from "@/components/questions";
 import { Assignment } from "@/components/team";
 import { Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
-import { ANSWER, KIND, LINE_LOOKUP, LOOKUP, RESEARCH_END, eur, eur0, show, timeLeft, when } from "@/lib/format";
+import { ANSWER, KIND, LINE_LOOKUP, LOOKUP, RESEARCH_END, STATUS, eur, eur0, show, timeLeft, when } from "@/lib/format";
 import { useApi, useSession } from "@/lib/session";
 import type { CaseDetail, CaseRow, Research, User } from "@/lib/types";
 
@@ -55,7 +56,7 @@ function Workbench() {
   const [kind, setKind] = useState("");
   const [picked, setPicked] = useState<string | null>(asked);
   const queue = useApi<CaseRow[]>("/cases?queue=UNDERWRITING");
-  const waiting = useApi<CaseRow[]>(`/cases?kind=${uw}&status=WAITING_BROKER`);
+  const waiting = useApi<CaseRow[]>(`/cases?kind=${uw}&status=WAITING_BROKER,OFFER_SENT`);
   const all = useApi<CaseRow[]>(view === "all" ? `/cases?kind=${uw}` : null);
   const source = { mine: queue, team: queue, waiting, all }[view];
   const own = queue.data?.filter((c) => isMine(c, user));
@@ -108,7 +109,7 @@ function Workbench() {
                 : pending
                 ? "No hay nada pendiente. Lanza «Property con confianza baja» desde el simulador."
                 : view === "waiting"
-                  ? "Ningún expediente espera al bróker. Lanza «Life con un dato sin contestar» desde el simulador."
+                  ? "Ningún expediente espera al bróker. Lanza «Property auto-aprobable» desde el simulador para enviar una oferta."
                   : "Todavía no hay expedientes."}
             </Empty>
           )}
@@ -146,7 +147,7 @@ function Workbench() {
                   ) : (
                     <span className="mt-1 block text-xs">
                       {view === "waiting" ? (
-                        `Hasta el ${when(c.waiting_until)}`
+                        `${STATUS[c.status][0]}, hasta el ${when(c.waiting_until)}`
                       ) : (
                         <StatusBadge status={c.status} />
                       )}
@@ -243,6 +244,7 @@ function Detail({ id }: { id: string }) {
         )}
         <MissingData key={c.id} c={c} onFocus={setFocus} reload={reload} />
         <NewerRules key={`rules-${c.id}`} c={c} reload={reload} />
+        <OfferPanel key={`offer-${c.id}`} c={c} reload={reload} />
         <DecisionForm c={c} reload={reload} />
         <Assignment key={`${c.id}-${c.assigned_to}`} c={c} reload={reload} />
         <Fields c={c} focus={focus} onFocus={setFocus} reload={reload} />
@@ -307,7 +309,7 @@ function Detail({ id }: { id: string }) {
         {rating && (
           <Panel
             title="Prima calculada por reglas"
-            aside={<span className="font-semibold">{eur(c.premium && !diff ? c.premium : rating.premium)}</span>}
+            aside={<span className="font-semibold">{eur(c.premium && !diff && !c.data.offers?.length ? c.premium : rating.premium)}</span>}
           >
             <dl className="py-2">
               {rating.breakdown.map((s) => (

@@ -25,6 +25,9 @@ STATUS = {
     "PROCESSING": "En proceso",
     "PENDING_REVIEW": "Pendiente de decisión",
     "WAITING_BROKER": "Esperando al bróker",
+    "OFFER_SENT": "Oferta enviada",
+    "OFFER_DECLINED": "Oferta rechazada",
+    "OFFER_EXPIRED": "Oferta caducada",
     "PENDING_SIGNATURE": "Pendiente de firma",
     "SIGNED": "Firmada",
     "REJECTED": "Rechazado",
@@ -35,6 +38,14 @@ STATUS = {
     "BLOCKED": "Bloqueado",
     "IN_TRANSIT": "Esperando fondos",
     "PREMIUM_PAID": "Prima cobrada",
+}
+OFFERS = {
+    "SENT": "enviada, sin aceptar",
+    "ACCEPTED": "aceptada",
+    "DECLINED": "rechazada por el bróker",
+    "EXPIRED": "caducada",
+    "REPLACED": "sustituida por otra",
+    "WITHDRAWN": "retirada",
 }
 ACTIONS = {"APPROVE": "aprobar", "REJECT": "rechazar", "SEND_TO_SIU": "derivar a SIU"}
 OPEN = ("PENDING_REVIEW", "WAITING_BROKER")
@@ -95,6 +106,7 @@ def facts(
     data, names, out = case.data or {}, names or {}, _Facts()
     _situation(out, case, line)
     _decision(out, case, data)
+    _offers(out, data)
     _turn(out, case, data, asker)
     _fields(out, data, specs)
     _money(out, case, data)
@@ -129,6 +141,19 @@ def _turn(out: _Facts, case: Case, data: dict[str, Any], asker: Identity | None)
         out.add("Plazo", f"El plazo para decidir vence el {moment(case.sla_due_at)}.")
     if data.get("sla_breached"):
         out.add("Plazo", "El plazo para decidir ha vencido.")
+
+
+def _offers(out: _Facts, data: dict[str, Any]) -> None:
+    for o in data.get("offers") or []:
+        n = o["number"]
+        text = (
+            f"Oferta {n} al bróker, enviada el {moment(o['sent_at'])}. Prima anual: {euros(o['premium'])}. "
+            f"Franquicia: {euros(o['deductible'])}. Vale hasta el {moment(o['valid_until'])}. "
+            f"Situación: {OFFERS.get(o['status'], o['status'])}."
+        )
+        out.add(f"Oferta {n}", text)
+        if quote := (o.get("answer") or {}).get("quote"):
+            out.add(f"Oferta {n}: respuesta del bróker", f"El bróker contesta a la oferta {n}: «{quote}».")
 
 
 def _decision(out: _Facts, case: Case, data: dict[str, Any]) -> None:
@@ -200,7 +225,9 @@ def _fields(out: _Facts, data: dict[str, Any], specs: Sequence[FieldSpec]) -> No
 
 def _money(out: _Facts, case: Case, data: dict[str, Any]) -> None:
     if rating := data.get("rating"):
-        premium = data.get("premium_delta") is None and case.premium or rating["premium"]
+        premium = (None if "premium_delta" in data or data.get("offers") else case.premium) or rating[
+            "premium"
+        ]
         steps = "; ".join(f"{b['label']}, por {shown(b['factor'])}" for b in rating.get("breakdown", []))
         out.add("Prima", f"Prima anual calculada por las reglas: {euros(float(premium))}. Cálculo: {steps}.")
         if rating.get("risk_profile"):

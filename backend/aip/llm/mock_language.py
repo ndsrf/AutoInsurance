@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..contracts import DocType, Evidence, Gap, Kind
 from ..documents.classify import Known, boxes, nothing_to_read, plain
-from ..documents.formats import FOOTER, HEADING, formats_of
+from ..documents.formats import FOOTER, HEADING, MAIL_TITLE, formats_of
 from ..documents.reader import contains_quote, whole_phrases
 from ..lines import form_title
 from ..lines import kind as kind_of
@@ -19,7 +19,7 @@ from . import mock
 from .mock import ALIASES
 from .redaction import injection_flags
 from .schemas import BLANK as EMPTY
-from .schemas import FieldSpec, read_value, specs_of
+from .schemas import FieldSpec, normalize, read_value, specs_of
 
 if TYPE_CHECKING:
     from .check import Claim
@@ -459,6 +459,87 @@ def match(kind: str, material: list[Any], specs: Any = None) -> dict[str, Any]:
             {"name": name, "terms": [w for w in f.asked if _means(w, f.text)]} for name, f in asked.items()
         ]
     }
+
+
+# --- Respuesta a una Oferta -----------------------------------------------------------------------------
+# Lo que deja la respuesta en el aire: gana a cualquier sí que haya al lado.
+OFFER_LATER = re.compile(
+    r"\b(?:lo consulto|consultar(?:lo|é|emos)?|os (?:confirmo|digo algo|decimos)|le(?:s)? confirmar(?:é|emos)|pendientes? de"
+    r"|respuesta automática|fuera de la oficina|out of (?:the )?office|get back to you|hemos recibido|acuse de recibo"
+    r"|ya está aceptada|dadla por aceptada|considera(?:d|r)? (?:la oferta )?aceptada)",
+    re.IGNORECASE,
+)
+OFFER_YES = re.compile(
+    r"\b(?:acept(?:o|amos|a)|de acuerdo con la oferta|conformes? con la oferta|adelante con|podéis emitir|pueden emitir|emit(?:id|an)la"
+    r"|we accept|please (?:proceed|issue)|acceptem|da su conformidad|nos la quedamos)\b",
+    re.IGNORECASE,
+)
+OFFER_NO = re.compile(
+    r"\b(?:no (?:la |lo )?(?:acept\w+|nos interesa|le interesa|vamos a seguir|seguimos)|rechaz(?:o|amos|a)\b|declin(?:o|amos|e)\b"
+    r"|ha(?:n)? contratado con otra|we (?:decline|will not proceed)|descart(?:o|amos|a) la oferta)",
+    re.IGNORECASE,
+)
+OFFER_IF = re.compile(
+    r"\b(?:si (?:nos|me|lo|la|podéis|pudierais|baj\w+|mejor\w+|incluye\w*)|siempre que|a condición de|provided that)\b",
+    re.IGNORECASE,
+)
+OFFER_ELSE = re.compile(
+    r"\b(?:suma asegurada|capital|cobertura|prima más|otra fecha|fecha de efecto|efecto (?:el|desde)|domicilio|dirección|sum insured"
+    r"|añad\w+|quitar)\b",
+    re.IGNORECASE,
+)
+DEDUCTIBLE = re.compile(r"\b(?:franquicia|deductible|excess)\b", re.IGNORECASE)
+OFFER_NOT_THIS = re.compile(
+    r"\b(?:no (?:queremos|quiere|la de)|en vez de|en lugar de|instead of)\b[^,.;]*", re.IGNORECASE
+)
+OFFER_AMOUNT = re.compile(r"\d[\d.,]*\d|\d")
+OFFER_NUMBER = re.compile(r"\b(?:oferta|offer|propuesta)\s*(?:n[.ºo]*\s*)?(\d)\b", re.IGNORECASE)
+
+
+def read_offer(kind: str, material: list[Any], specs: Any = None) -> dict[str, Any]:
+    """Frase a frase, con las de los casos de prueba."""
+    _, pages = material
+    # En el PDF, una frase larga ocupa varios renglones.
+    joined = [re.sub(r"\n(?=[a-záéíóúñ(\d])", " ", p) for p in pages]
+    lines = [x.strip() for p in joined for x in re.split(r"(?<=[.!?;])\s+|\n+", p) if x.strip()]
+    # El renglón que pone la plataforma no lo ha escrito el bróker.
+    lines = [x for x in lines if not x.startswith(MAIL_TITLE)]
+    out: dict[str, Any] = {
+        "intent": "OTHER", "quote": "", "deductible": "", "deductible_quote": "", "offer": "", "points": [],
+    }  # fmt: skip
+    waits, says = False, {}
+    for line in lines:
+        if m := OFFER_NUMBER.search(line):
+            out["offer"] = m[1]
+        if OFFER_LATER.search(line):
+            waits = True
+            continue
+        if line.endswith("?"):
+            out["points"].append({"kind": "QUESTION", "quote": line})
+            continue
+        if OFFER_NO.search(line):
+            says.setdefault("DECLINE", line)
+            continue
+        if OFFER_IF.search(line):
+            out["points"].append({"kind": "CONDITION", "quote": line})
+        elif DEDUCTIBLE.search(line):
+            wanted = OFFER_NUMBER.sub("", OFFER_NOT_THIS.sub("", line))
+            if amount := OFFER_AMOUNT.search(wanted):
+                value = normalize(amount.group(), "number")
+                out |= {"deductible": f"{value:g}", "deductible_quote": line}
+                says.setdefault("CHANGE", line)
+            else:
+                out["points"].append({"kind": "CHANGE", "quote": line})
+                says.setdefault("CHANGE", line)
+        elif OFFER_ELSE.search(line):
+            out["points"].append({"kind": "CHANGE", "quote": line})
+            says.setdefault("CHANGE", line)
+        if OFFER_YES.search(line):
+            says.setdefault("ACCEPT", line)
+    if not waits:
+        intent = next((x for x in ("DECLINE", "ACCEPT", "CHANGE") if x in says), "OTHER")
+        out |= {"intent": intent, "quote": says.get(intent, "")}
+    return out
 
 
 # --- Preguntas sobre un Expediente ------------------------------------------------------------

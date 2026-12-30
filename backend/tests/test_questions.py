@@ -106,6 +106,22 @@ def test_a_closed_case_is_not_said_to_be_waiting():
     assert not {"Motivo de la revisión", "Responsable", "Plazo", "Firmas"} & set(found)
 
 
+def test_the_facts_tell_the_offer_and_what_the_broker_answered():
+    offer = {
+        "number": 1, "premium": 654.53, "deductible": 500.0, "status": "SENT", "sent_at": NOW.isoformat(),
+        "valid_until": "2027-01-13T09:30:00+00:00", "answer": {"quote": "Aceptamos, siempre que cubra el robo."},
+    }  # fmt: skip
+    rating = {"premium": 703.8, "breakdown": []}
+    found = told(
+        dossier.facts(case(data=LIFE | {"offers": [offer], "rating": rating}, premium=654.53), SPECS)
+    )
+    assert "654,53" in found["Oferta 1"] and "13/01/2027" in found["Oferta 1"]
+    assert (
+        "sin aceptar" in found["Oferta 1"] and "siempre que cubra" in found["Oferta 1: respuesta del bróker"]
+    )
+    assert "703,80" in found["Prima"]  # el cálculo es el de las reglas, no el de la franquicia elegida
+
+
 def test_the_history_leaves_out_other_questions():
     def step(event: str, actor: str = "") -> dict:
         return {"event": event, "at": NOW, "actor": actor, "detail": "Campos: capital"}

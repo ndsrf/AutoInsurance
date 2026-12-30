@@ -108,7 +108,7 @@ async def test_another_name_finds_the_field_and_the_quote_is_still_checked():
 
 
 async def test_new_hints_go_through_the_golden_datasets():
-    assert (await report(content(ciber={"franquicia": 1234})))["reading"] is None
+    assert (await report(content(ciber={"franquicia": 750})))["reading"] is None
     found = (await report(hinted(**ALIAS)))["reading"]
     assert found["passed"] and found["cases"] == 5 and found["decision_cases"] == 5
     assert set(found["layouts"]) == {"Formato conocido", "Logo y tabla", "Escaneado", "Correo sin PDF"}

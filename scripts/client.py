@@ -85,7 +85,7 @@ def opened(sent: dict[str, Any]) -> str:
 
 
 def broker_request(case_id: str) -> dict[str, Any]:
-    """La petición sin contestar de un expediente, con el correo del bróker que debe responder."""
+    """La petición o la oferta sin contestar de un expediente, con el correo del bróker que debe responder."""
     found = ok(api(READER, "GET", "/sim/mailbox"))["requests"]
     if mine := next((r for r in found if r["case_id"] == case_id), None):
         return mine
@@ -102,12 +102,12 @@ def complete_application(case_id: str) -> bytes:
 def reply(
     case_id: str, text: str = "", files: Sequence[tuple[str, bytes]] = (), sender: str = ""
 ) -> httpx.Response:
-    """Contesta a la petición como lo haría el bróker: un correo con la referencia en el asunto."""
+    """Contesta como lo haría el bróker: un correo con la referencia en el asunto."""
     return send_email(
         sender or broker_request(case_id)["sender"],
         uuid.uuid4().hex,
         files,
-        subject=f"RE: {case_id}: necesitamos información",
+        subject=f"RE: {case_id}",
         body=text,
     )
 
@@ -140,6 +140,13 @@ def wait(case_id: str, *statuses: str, timeout: float = TIMEOUT) -> dict[str, An
         return poll(reached, f"{case_id} en {'/'.join(statuses)}", timeout)
     except TimeoutError as e:
         raise TimeoutError(f"{e}; quedó en {last.get('status')}") from None
+
+
+def issued(case_id: str) -> dict[str, Any]:
+    """Espera la oferta, la acepta por correo como el bróker y espera la póliza."""
+    wait(case_id, "OFFER_SENT")
+    ok(reply(case_id, "Aceptamos la oferta."))
+    return wait(case_id, "PENDING_SIGNATURE")
 
 
 def assignee(case_id: str, after: str | None = None) -> str:

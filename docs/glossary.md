@@ -36,13 +36,15 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Sin datos | `NO_DATA` en `backend/aip/contracts.py` | Documento que se guarda y no se lee, como un logotipo o unas condiciones generales. |
 | Correo sin asignar | `core.mails`, `backend/aip/services/gateway/mails.py` | Envío de un bróker que no se ha podido unir con seguridad a un Expediente, o que trae varias solicitudes. Una persona lo une, lo reparte, abre uno nuevo o lo descarta. |
 | Referencia del bróker | `broker_reference` en `core.cases` | La que usa el bróker para su operación. Es una pista entre sus Expedientes; no sustituye a la nuestra. |
+| Oferta | `Offer` en `backend/aip/contracts.py`, `backend/aip/workflows/offers.py` | Precio y condiciones que se envían al bróker cuando una solicitud está aprobada. Lleva número y caducidad. La póliza se emite con lo que dice la última, y solo si la acepta. |
+| Ofertas | `offer-agent`, `backend/aip/llm/offers.py`, `backend/aip/rules/offers.py` | Agente que dice qué contesta el bróker a una Oferta. No decide: si no es un sí claro a la última, el código la vuelve a ofrecer o la lleva a una persona. |
 | Esperando al bróker | Estado `WAITING_BROKER` | Expediente con una Petición al bróker sin contestar. Está fuera de la Cola humana hasta que llega la respuesta o vence el plazo. |
 | 4 ojos | `backend/aip/rules/finance.py` | Dos firmas de aprobación de personas distintas. |
 | Kill Switch | `core.kill_switches` | Interruptor por agente que detiene sus acciones automáticas. |
 | Referencia externa | `id` en `pas.policies` | Número `POL-…` de la póliza, el que ven el cliente y el bróker. |
 | Referencia interna | `internal_ref` en `pas.policies` | Número `PAS-…` que el PAS da a la póliza al emitirla. Solo para la aseguradora. |
 | Póliza sin firmar | `pas.policies`, sin `signed_at` | Póliza emitida que todavía no ha pasado la firma externa. No admite siniestros ni Suplementos. |
-| Franquicia | `deductible` en el PAS | Parte del importe de un siniestro que no se paga. La fija la Versión de reglas: 150 EUR en Property de la Compañía A. |
+| Franquicia | `deductible` en el PAS | Parte del importe de un siniestro que no se paga. La fija la Versión de reglas: 150 EUR en Property de la Compañía A. El Ramo puede admitir otras, que el bróker elige en su Oferta. |
 | Semáforo de fraude | `backend/aip/services/fraud.py` | Nivel GREEN, AMBER o RED que devuelve el motor de fraude simulado. |
 | SIU | Estado `SIU` | Unidad de investigación de fraude a la que se deriva un siniestro. |
 | Tope diario | `core.daily_payouts` | Suma máxima de pagos automáticos por día natural de Madrid, según las reglas de la Compañía (50.000 EUR en la A). |
@@ -51,7 +53,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Golden Dataset de lectura | `backend/aip/evals/reading_dataset/` | Documentos y correos con los datos que hay que sacar de cada uno. Una versión que los lea peor que la activa no se promociona. |
 | Golden Dataset de Investigación | `backend/aip/evals/research_dataset.json` | Once actividades raras, con lo que contesta cada fuente y las Consultas que hay que hacer. Una versión de la Investigación debe superarlo para promocionarse. |
 | Golden Dataset de Clasificación | `backend/aip/evals/classification_dataset.json` | Cuarenta y tres documentos ficticios con su tipo. Una versión que acierte menos que la activa en un tipo, o que falle un documento médico, no se promociona. |
-| Golden Dataset de los agentes de apoyo | `verification_dataset.json`, `pii_dataset.json`, `mail_dataset.json`, `matching_dataset.json` y `questions_dataset.json` en `backend/aip/evals/` | Ciento ochenta y ocho preguntas con su respuesta para la Comprobación, Privacidad, el Correo, el Encaje y Preguntas. Un visto bueno falso, un dato a la vista, un texto cortado o una palabra repetida sin entenderla bloquean la versión. |
+| Golden Dataset de los agentes de apoyo | `verification_dataset.json`, `pii_dataset.json`, `mail_dataset.json`, `matching_dataset.json`, `offer_dataset.json` y `questions_dataset.json` en `backend/aip/evals/` | Doscientas cuarenta y seis preguntas con su respuesta para la Comprobación, Privacidad, el Correo, el Encaje, las Ofertas y Preguntas. Un visto bueno falso, un dato a la vista, un texto cortado o una palabra repetida sin entenderla bloquean la versión. |
 | Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto: la decisión y los datos, o el tipo de un documento. Se suma al Golden Dataset de ese agente. |
 | Modelo simulado | `MODELS` en `backend/aip/llm/mock_models.py` | Sustituto de un modelo de IA que responde siempre igual. Los hay con defectos a propósito: `inventor`, `descuidado`… |
 | Modelo local | Proveedor `ollama` | Modelo de IA de verdad que se ejecuta con Ollama en una máquina propia, sin claves. |

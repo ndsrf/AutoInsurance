@@ -37,6 +37,8 @@ def without_cases(raw: dict) -> dict:
     for line in raw["ramos"]:
         for later in ("otras_franquicias", "validez_oferta_dias"):  # son de la Oferta (ADR 023)
             line["condiciones"].pop(later)
+        for later in ("duracion_meses", "formas_de_pago", "impuestos"):  # son del contrato (ADR 027)
+            line["condiciones"].pop(later, None)
     raw.pop("renovaciones")  # es una sección nueva (ADR 024)
     return raw | {"ramos": sorted(raw["ramos"], key=lambda x: x["id"])}
 

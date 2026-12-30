@@ -16,7 +16,7 @@ from ...contracts import Fit, Identity
 from ...db import Case, LlmCall, dump
 from ...lines import FIXED, is_line
 from ...llm.client import Attempt, Tracer
-from ...llm.schemas import SPECS, FieldSpec, is_read
+from ...llm.schemas import CONTRACT, SPECS, FieldSpec, is_read
 from ...rulebook import Package, kind_of, section_of
 from ...rules import authority, fitting
 from ...rules.form import fields
@@ -107,7 +107,9 @@ async def fields_of(s: AsyncSession, case: Case) -> tuple[FieldSpec, ...]:
     """Los de las reglas que el Expediente tiene fijadas. Lo que no se aplica a ese riesgo no es obligatorio."""
     read = ((case.data or {}).get("extraction") or {}).get("fields", {})
     values = {k: f["value"] for k, f in read.items() if f.get("value") is not None}
-    return fields(form_of(case), await rulebook_store.of_case(s, case), values, fits_of(case))
+    contract = not read or any(name in read for name in CONTRACT)
+    package = await rulebook_store.of_case(s, case)
+    return fields(form_of(case), package, values, fits_of(case), contract=contract)
 
 
 def counter(s: AsyncSession, source: str, digest: str | None, key_id: str | None = None) -> Tracer:

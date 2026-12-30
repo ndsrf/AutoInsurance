@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Collection
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from temporalio import workflow
@@ -34,13 +34,13 @@ with workflow.unsafe.imports_passed_through():
         Route,
         RulesConfig,
     )
-    from ..llm.schemas import SPECS
+    from ..llm.schemas import CONTRACT, SPECS
     from ..lookups import LINE_LOOKUPS, LOOKUPS, LineLookup
     from ..money import euros
     from ..products import INITIAL, INITIAL_VERSION, LABELS
     from ..registry import RESEARCH
     from ..rulebook import Line, LineTerms, Package, section_of
-    from ..rules import company, fitting
+    from ..rules import billing, company, contract, fitting
     from ..rules import offers as offer_rules
     from ..rules import research as research_rules
     from ..rules import underwriting as rules
@@ -122,7 +122,10 @@ class UnderwritingWorkflow(OfferWorkflow):
 
     def approval_blocker(self) -> str | None:
         no_price = None if self.rating else "No hay prima: falta un dato que solo da una Consulta"
-        return super().approval_blocker() or no_price
+        return super().approval_blocker() or self.contract_blocker() or no_price
+
+    def contract_blocker(self) -> str | None:
+        return contract.blocker(self.ex, self.line) if self.version >= 17 else None
 
     def signatures(self) -> int:
         limit = self.terms.dos_firmas_por_encima_de if self.rules else self.t["four_eyes_sum"]
@@ -245,6 +248,7 @@ class UnderwritingWorkflow(OfferWorkflow):
     def _proposal(self, automatic: bool) -> Proposal:
         assert self.rating and self.rules
         premium, t = self.adjusted_premium or self.rating.premium, self.terms
+        start = self._effective(self.ex.val("efecto"))
         return Proposal(
             title="Oferta para su solicitud",
             premium=premium,
@@ -254,18 +258,36 @@ class UnderwritingWorkflow(OfferWorkflow):
             lines=[
                 (self.line.suma.etiqueta, euros(self.sum_insured())),
                 *((f"Límite de {x.cobertura}", euros(x.hasta)) for x in t.sublimites),
+                *self._parties(),
             ],
-            effective_from=self._effective(self.ex.val("efecto")),
+            effective_from=start,
             valid_days=t.validez_oferta_dias,
             automatic=automatic,
+            **self._contract(date.fromisoformat(start)),
         )
+
+    def _parties(self, account: str | None = None) -> list[tuple[str, str]]:
+        return contract.described(self.ex, self.line, account) if self.version >= 17 else []
+
+    def _contract(self, start: date) -> dict[str, Any]:
+        """Hasta cuándo dura y cómo se paga."""
+        if self.version < 17:
+            return {}
+        return {
+            "effective_to": contract.period(self.ex, start).isoformat(),
+            "sum_insured": self.sum_insured(),
+            "payment": contract.payment(self.ex, self.line),
+        }
 
     def _review_view(self) -> dict[str, Any]:
         """Quien aprueba firma también los precios de las demás Franquicias: los ve antes."""
         view = super()._review_view()
-        if self.version >= 15 and self.rating:
+        if self.version >= 15 and self.rating and not self.contract_blocker():
             p = self._proposal(automatic=False)
-            view["proposal"] = p.model_dump(mode="json", include={"deductible", "options", "valid_days"})
+            shown = {"deductible", "options", "valid_days", "effective_from", "effective_to"}
+            view["proposal"] = p.model_dump(mode="json", include=shown)
+            if bills := offer_rules.billing(p, p.premium):
+                view["proposal"]["billing"] = bills.model_dump(mode="json")
         return view
 
     async def _research(self, risk: dict[str, Any]) -> dict[str, Any]:
@@ -309,7 +331,7 @@ class UnderwritingWorkflow(OfferWorkflow):
         risk = rules.risk_values(self.ex)
         assert self.rating
         premium = self.adjusted_premium or self.rating.premium
-        skip = {"tomador", "nif", "efecto"}
+        skip = {"tomador", "nif", "efecto", *(CONTRACT if self.version >= 17 else ())}
         terms = {k: v for k, v in risk.items() if k not in skip}
         if self.rules:
             coverages, deductible = self.terms.coberturas, self.terms.franquicia
@@ -323,6 +345,15 @@ class UnderwritingWorkflow(OfferWorkflow):
             offer = self.current
             premium, coverages, deductible = offer.premium, offer.coverages, offer.deductible
             effective = self._effective(offer.effective_from)
+            if offer.billing and offer.effective_to:
+                # Los mismos importes y la misma duración, desde el día en que empieza de verdad.
+                was, start = date.fromisoformat(offer.effective_from), date.fromisoformat(effective)
+                ends = billing.moved(was, date.fromisoformat(offer.effective_to), start)
+                pinned |= {
+                    "effective_to": ends.isoformat(),
+                    "billing": billing.starting(offer.billing, start).model_dump(mode="json"),
+                    **contract.parties(self.ex),
+                }
         terms["coberturas"] = coverages
         if self.rules and self.terms.sublimites:
             # Van en el contrato: el siniestro paga con ellos aunque el ramo cambie después.
@@ -348,7 +379,8 @@ class UnderwritingWorkflow(OfferWorkflow):
             f"Solicitud {self.case_id}: póliza emitida"
             if self.current
             else f"Solicitud {self.case_id} aprobada",
-            f"Póliza {policy['id']} emitida, pendiente de firma. Prima anual: {euros(premium)}.",
+            f"Póliza {policy['id']} emitida, pendiente de firma. Prima anual: {euros(premium)}."
+            + self._to_pay(),
         )
         await self.project(
             "POLICY_SENT_TO_PAS",
@@ -361,6 +393,11 @@ class UnderwritingWorkflow(OfferWorkflow):
             details={"policy_id": policy["id"], "automatic": automatic},
         )
         return await self.finish("PENDING_SIGNATURE", policy["id"])
+
+    def _to_pay(self) -> str:
+        if not (self.current and (bills := self.current.billing)):
+            return ""
+        return f" Primer recibo: {euros(bills.receipts[0].total)}, con impuestos y recargos."
 
     async def _reject(self, reasons: list[str], automatic: bool) -> CaseResult:
         self.decision = Decision(route=Route.AUTO_REJECT, reasons=reasons)

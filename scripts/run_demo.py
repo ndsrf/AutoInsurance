@@ -350,6 +350,7 @@ def unreferenced() -> None:
     reference = f"NB-{random.randrange(10**6)}"
     text = (
         f"Seguro de vida\nNuestra referencia: {reference}\nTomador: Persona De Prueba\nNIF/CIF: {nif}\nEdad: 40\n"
+        "Persona asegurada: Persona De Prueba\n"
         "Profesión: Docente\nÍndice de masa corporal: 22\nAntecedentes médicos: Ninguno\nCapital asegurado: 100.000 EUR"
     )
 
@@ -553,6 +554,7 @@ def security() -> None:
         "data": {
             "tomador": "Persona De Prueba", "nif": nif, "edad": 40, "profesion": "Docente",
             "fumador": False, "imc": 22.0, "antecedentes": "Ninguno", "capital": 100000,
+            "persona_asegurada": "Persona De Prueba",
         },
     }  # fmt: skip
     key = {"Idempotency-Key": f"demo-{nif}"}
@@ -1125,6 +1127,33 @@ def offers() -> None:
     ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de la pausa"))
 
 
+def contract() -> None:
+    section("18. Vencimiento, recibos e impuestos")
+    c = wait(launch("property_quarterly"), "OFFER_SENT")
+    offer = c["data"]["offers"][-1]
+    bill = offer["billing"]
+    check(
+        "La oferta trae cuatro recibos con sus impuestos", len(bill["receipts"]) == 4 and bill["taxes"], bill
+    )
+    policy = issued(c["id"])["policy_id"]
+    ok(api("ana.underwriter", "POST", f"/sim/sign/{policy}", json={}))
+    row = http.get(f"{PAS}/policies/{policy}").json()
+    due = [r["total"] for r in row["billing"]["receipts"]]
+    check("El PAS guarda los mismos recibos", due == [r["total"] for r in bill["receipts"]], due)
+    check("...y no enseña la cuenta entera", len(row["iban"]) < 16, row["iban"])
+    second = http.get(f"{PAS}/receivables/{policy}-R2").json()
+    check("Cada recibo se cobra por separado", second["receipt"] == 2 and not second["paid"], second)
+
+    c = wait(launch("property_temporary"), "PENDING_REVIEW")
+    check("Una póliza de dos meses la ve una persona", "2 meses" in reasons(c), reasons(c))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de póliza temporal"))
+    c = wait(launch("life_other_insured"), "PENDING_REVIEW")
+    check(
+        "Otra persona asegurada: se comprueba su consentimiento", "consentimiento" in reasons(c), reasons(c)
+    )
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de otra persona asegurada"))
+
+
 def main() -> int:
     started = time.monotonic()
     try:
@@ -1149,6 +1178,7 @@ def main() -> int:
         accounts()
         missing_data()
         offers()
+        contract()
     except (RuntimeError, TimeoutError, httpx.HTTPError) as e:
         failures.append(str(e))
         print(f"\n\033[31mDemo interrumpida:\033[0m {e}")

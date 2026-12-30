@@ -21,6 +21,7 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 - El Encaje solo elige palabras de la lista de la Compañía. Un texto que intente dar instrucciones no aprueba nada: si su respuesta no coincide con lo que está escrito y cambia algo, decide una persona. Si calla, también.
 - El agente de Ofertas solo dice qué contesta el bróker. Para emitir hacen falta a la vez su sí, una frase que esté en el correo, ningún punto pendiente y que sea la última Oferta. Un correo que diga que la Oferta ya está aceptada no es una aceptación.
   Solo contesta el bróker de la solicitud, con los mismos controles de remitente. Quien pueda escribir desde su buzón puede aceptar, igual que podía enviar la solicitud.
+- La cuenta del tomador se guarda cifrada en el PAS y solo sale enmascarada, también en la Oferta. Quien puede abrir el Expediente la ve entera entre los datos leídos. Ni ella, ni la persona asegurada, ni los beneficiarios llegan a los agentes de apoyo ni a un caso guardado.
 - La decisión la toma el Motor de reglas. El Agente de extracción no tiene claves del PAS ni del banco.
 
 ## Redacción de datos personales

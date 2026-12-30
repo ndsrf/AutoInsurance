@@ -237,6 +237,26 @@ Lo que contesta lo entiende un agente aparte, **Ofertas**. No decide ni calcula 
 - **Las franquicias, su precio y el plazo** los fija cada compañía en **Reglas**, en cada ramo. En la compañía A, Property admite 500 € y 1.000 €, y la oferta vale 30 días. Las cifras son ficticias.
 - En una instalación que ya funcionaba, las reglas aprobadas no traen otras franquicias. Hasta que se añadan, la oferta sale solo con la del ramo y vale 30 días.
 
+### Cuánto dura, cómo se paga y a quién se asegura
+
+La oferta dice también el vencimiento, la prima neta, el recargo por fraccionar, cada impuesto, el total y los recibos. Si la solicitud no lo dice, la póliza dura un año y se paga de una vez.
+
+| En la solicitud | Qué pasa |
+| --- | --- |
+| Una fecha de vencimiento | Se cobra la parte del año que cubre. Fuera de lo que admite el ramo, lo decide una persona: en la compañía A, menos de 3 meses o más de 12 en Property |
+| Pago semestral, trimestral o mensual | Salen varios recibos, con el recargo de la compañía. Si no lo ofrece, hay que elegir otro |
+| Un IBAN para domiciliar | Se guarda cifrado y se ve enmascarado. Si no es válido, no se puede aprobar |
+| En Life, otra persona asegurada | Hace falta su NIF, y una persona comprueba que ha dado su consentimiento |
+| Beneficiarios | Salen en la oferta y en la póliza, tal como se escribieron |
+
+- **Cada recibo se cobra por separado.** El número de la póliza es el primero; `POL-2026-8801-R2`, el segundo. En **Pólizas** se ve cuáles están cobrados.
+- **Los meses, los recargos y los impuestos** se cambian en **Reglas**, en cada ramo. Los de la demo son de ejemplo: compruébalos con una asesoría fiscal.
+- **En una instalación que ya funcionaba,** todo sigue a un año, con pago anual y sin impuestos hasta que se añadan esas condiciones.
+- **Al renovar** se conservan la forma de pago, las personas y la cuenta. Una póliza de menos de un año no se renueva.
+- No se envían recibos al banco ni se reclama un impago: se concilia lo que llega.
+
+Para verlo, lanza `property_quarterly`, `property_temporary` y `life_other_insured`. Ver [ADR 027](adr/027-datos-del-contrato.md).
+
 Mientras se espera, el expediente está en **Esperando** y no cuenta como retraso. No hay recordatorio antes de que caduque, y los suplementos no llevan oferta.
 
 ```bash
@@ -526,7 +546,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent
 
-# Comprobar los 36 casos contra su resultado esperado
+# Comprobar los 39 casos contra su resultado esperado
 ./seguros verificar
 ```
 

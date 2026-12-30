@@ -41,6 +41,7 @@ ALIASES = {
     "descripcion": ("Relato",),
     "factura": ("Factura n.º",),
     "importe": ("Total reclamado", "Total abonado", "Total a pagar"),
+    "persona_asegurada": ("Asegurado",),
     "beneficiario": ("Pagar a",),
     "iban": ("Cuenta de abono",),
     "referencia": ("Contrato n.º",),
@@ -82,7 +83,7 @@ PROSE = {
     "antecedentes": (r"(?P<q>\bantecedentes médicos,? (?P<v>ninguno|[^,.;]+))",),
     "capital": (rf"(?P<q>\bcapital[^.;]{{0,40}}? (?P<v>{_MONEY}))",),
     "poliza": (r"(?P<q>\b(?P<v>POL-\d{4}-\d+))",),
-    "referencia": (r"(?P<q>\b(?P<v>(?:POL|END)-\d{4}-\d+))",),
+    "referencia": (r"(?P<q>\b(?P<v>(?:POL|END)-\d{4}-\d+(?:-R\d+)?))",),
     "cobertura": (
         r"(?P<q>\b(?:añadir|incluir) la (?:cobertura|garantía) de (?P<v>[^,.;]+?))(?=[,.;]| y |$)",
     ),

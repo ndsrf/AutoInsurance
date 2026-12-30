@@ -6,7 +6,15 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
-from .reference import BENEFICIARIES, FRAUD_BENEFICIARY, KNOWN_INVOICE, SEED_POLICIES, SITES
+from .reference import (
+    BENEFICIARIES,
+    FRAUD_BENEFICIARY,
+    HOLDER_ACCOUNT,
+    KNOWN_INVOICE,
+    SEED_POLICIES,
+    SITES,
+)
+from .rules.billing import add_months
 
 COMPANIES = [
     ("Distribuciones Alameda SL", "B29110017"),
@@ -88,6 +96,8 @@ def _life(r: random.Random, **over: Any) -> dict[str, Any]:
         "imc": 23.4,
         "antecedentes": "Ninguno",
         "capital": 180_000,
+        "persona_asegurada": over.get("tomador", name),
+        "beneficiarios": "Cónyuge y, en su defecto, hijos a partes iguales",
         **over,
     }
 
@@ -193,6 +203,15 @@ SCENARIOS = {
         Scenario("property_scanned", "PROPERTY", "Property escaneada", "PENDING_REVIEW", _property, "scanned"),
         Scenario("property_logo_table", "PROPERTY", "Property con logo y tabla", "PENDING_REVIEW",
                  _property, "logo_table"),
+        Scenario("property_quarterly", "PROPERTY", "Property con pago trimestral domiciliado", "OFFER_SENT",
+                 lambda r: _property(r, tomador="Imprenta Triana SL", nif="B41220019", forma_pago="trimestral",
+                                     iban_tomador=HOLDER_ACCOUNT)),
+        Scenario("property_temporary", "PROPERTY", "Property temporal de dos meses", "PENDING_REVIEW",
+                 lambda r: _property(r, tomador="Ferias Aljarafe SL", nif="B41330024",
+                                     vencimiento=add_months(date.today() + timedelta(days=15), 2).isoformat())),
+        Scenario("life_other_insured", "LIFE", "Life con otra persona asegurada", "PENDING_REVIEW",
+                 lambda r: _life(r, tomador="Talleres Moncloa SL", nif="B28770035",
+                                 persona_asegurada="Nuria Campos Rey", nif_asegurado="45678901G")),
         Scenario("life_auto", "LIFE", "Life auto-aprobable", "OFFER_SENT", _life),
         Scenario("life_review", "LIFE", "Life con antecedentes médicos", "PENDING_REVIEW",
                  lambda r: _life(r, edad=52, fumador=True, imc=31.2, capital=260_000,
@@ -273,6 +292,8 @@ SAMPLE_FILES = {
     "21_ciber_auto_aprobable.pdf": "ciber_auto",
     "22_ciber_sin_contestar.pdf": "ciber_unanswered",
     "23_ciber_siniestro.pdf": "ciber_claim",
+    "25_property_pago_trimestral.pdf": "property_quarterly",
+    "26_life_otra_persona_asegurada.pdf": "life_other_insured",
 }
 
 # Documentos que acompañan a una solicitud: de qué ejemplo sale cada uno y cuál es.

@@ -5,19 +5,45 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import config, lines
+from ..contracts import Billing, BillingTerms
 from ..db import Endorsement, PasIdempotency, Policy, PolicySequence, Renewal, dump, idempotent
+from ..rules import billing
+from ..rules.finance import mask_iban
+from ..rules.underwriting import sum_key
 from .common import Db, IdempotencyKey, api_key, make_app
 
 app = make_app("Mock PAS", "Pólizas y suplementos. Las escrituras exigen X-Api-Key e Idempotency-Key.")
 write = [Depends(api_key(config.PAS_API_KEY))]
 
 
-class NewPolicy(BaseModel):
+class Contract(BaseModel):
+    """Quiénes son y cómo se paga. Quien no lo envía cobra la prima de una vez."""
+
+    insured_name: str | None = None
+    insured_nif: str | None = None
+    beneficiaries: str | None = None
+    iban: str | None = None
+    billing: Billing | None = None
+
+    def columns(self) -> dict[str, Any]:
+        return self.model_dump(include={"insured_name", "insured_nif", "beneficiaries", "billing"}) | {
+            "iban": {"iban": self.iban} if self.iban else None
+        }
+
+    @model_validator(mode="after")
+    def _adds_up(self) -> "Contract":
+        b = self.billing
+        if b and (not b.receipts or round(sum(r.total for r in b.receipts), 2) != b.total):
+            raise ValueError("Los recibos no suman el total")
+        return self
+
+
+class NewPolicy(Contract):
     lob: str = Field(pattern=lines.KIND)
     broker_id: str
     holder_name: str
@@ -26,6 +52,7 @@ class NewPolicy(BaseModel):
     premium: float = Field(gt=0)
     deductible: float = Field(default=0, ge=0)
     effective_from: date
+    effective_to: date | None = None  # sin él, un año
     source_case: str
     product_version: str | None = None
     rules_version: str | None = None
@@ -37,7 +64,7 @@ class NewEndorsement(BaseModel):
     source_case: str
 
 
-class NewRenewal(BaseModel):
+class NewRenewal(Contract):
     terms: dict[str, Any]
     premium: float = Field(gt=0)
     deductible: float = Field(ge=0)
@@ -57,13 +84,34 @@ class Signature(BaseModel):
     action: Literal["SIGN", "REJECT"] = "SIGN"
 
 
+Row = Policy | Endorsement | Renewal
+
+
+def _receipts(row: Row) -> list[dict[str, Any]]:
+    found = None if isinstance(row, Endorsement) else row.billing
+    return found["receipts"] if found else []
+
+
+def view(row: Row) -> dict[str, Any]:
+    """La cuenta del tomador no sale entera del PAS."""
+    out = dump(row)
+    if out.get("iban"):
+        out["iban"] = mask_iban(out["iban"]["iban"])
+    return out
+
+
 def policy_view(p: Policy) -> dict[str, Any]:
     signed = p.signed_at is not None and p.status != "REJECTED"
-    return dump(p) | {"in_force": signed and date.today() <= p.effective_to}
+    receipts = _receipts(p)
+    paid = not billing.overdue(receipts, date.today()) if receipts else p.premium_paid_at is not None
+    return view(p) | {"in_force": signed and date.today() <= p.effective_to, "up_to_date": paid}
 
 
+# Las personas y la cuenta: si la renovación no las trae, siguen las de la póliza.
+PEOPLE = ("insured_name", "insured_nif", "beneficiaries", "iban")
 # Lo que cambia de un periodo a otro.
 PERIOD = (
+    "billing",
     "terms",
     "premium",
     "deductible",
@@ -89,10 +137,13 @@ async def _roll(s: AsyncSession, policy_id: str | None = None) -> bool:
     rolled = False
     for r in list(await s.scalars(due)):
         p = await s.get(Policy, r.policy_id, with_for_update=True)
-        before = dump(p)
-        r.previous = {k: before[k] for k in (*PERIOD, "product_version")}
+        before = view(p)
+        r.previous = {k: before[k] for k in (*PERIOD, *PEOPLE, "product_version")}
         for name in PERIOD:
             setattr(p, name, getattr(r, name))
+        for name in PEOPLE:
+            if (new := getattr(r, name)) is not None:
+                setattr(p, name, new)
         p.product_version = None
         r.applied_at = datetime.now(UTC)
         _settle(p)
@@ -117,9 +168,6 @@ async def _on(s: AsyncSession, p: Policy, day: date) -> dict[str, Any]:
     return view
 
 
-Row = Policy | Endorsement | Renewal
-
-
 def _settle(row: Row) -> None:
     """Firma y cobro son independientes; PREMIUM_PAID exige ambas."""
     if row.signed_at:
@@ -142,6 +190,7 @@ async def _paid_twin(s: AsyncSession, row: Row) -> None:
         twin = await s.scalar(same.with_for_update())
     if twin:
         twin.premium_paid_at = row.premium_paid_at
+        twin.billing = row.billing
         _settle(twin)
 
 
@@ -153,6 +202,20 @@ async def _find(s: AsyncSession, reference: str) -> Row:
     if row is None:
         raise HTTPException(404, f"{reference} no existe en el PAS")
     return row
+
+
+async def _due(s: AsyncSession, reference: str) -> tuple[Row, dict[str, Any] | None]:
+    """Lo que se cobra con esa referencia: una prima entera o, si está fraccionada, uno de sus recibos.
+
+    El número de la póliza, sin más, es el primero: un aviso repetido nunca paga el recibo siguiente."""
+    base, number = billing.split_reference(reference)
+    row = await _find(s, base)
+    receipts = _receipts(row)
+    if not receipts and number is None:
+        return row, None
+    if not 1 <= (number or 1) <= len(receipts):
+        raise HTTPException(404, f"{reference} no existe en el PAS")
+    return row, receipts[(number or 1) - 1]
 
 
 @app.get("/policies", tags=["Consulta"])
@@ -183,38 +246,48 @@ async def list_endorsements(s: Db, policy_id: str | None = None) -> list[dict[st
 async def list_renewals(s: Db, policy_id: str | None = None) -> list[dict[str, Any]]:
     await _fresh(s, policy_id)
     q = select(Renewal).order_by(Renewal.created_at.desc())
-    return [dump(r) for r in await s.scalars(q.where(Renewal.policy_id == policy_id) if policy_id else q)]
+    return [view(r) for r in await s.scalars(q.where(Renewal.policy_id == policy_id) if policy_id else q)]
 
 
 @app.get("/receivables/{reference}", tags=["Consulta"])
 async def receivable(reference: str, s: Db) -> dict[str, Any]:
-    """Prima pendiente de una póliza, un suplemento o una renovación."""
-    row = await _find(s, reference)
-    end = isinstance(row, Endorsement)
+    """Prima pendiente de una póliza, un suplemento o una renovación. `POL-2026-8801-R2` es su segundo recibo."""
+    row, receipt = await _due(s, reference)
     parent = row if isinstance(row, Policy) else await s.get(Policy, row.policy_id)
+    if isinstance(row, Endorsement):
+        charged = row.receipt or {"total": float(row.premium_delta), "taxes": 0}
+    else:
+        charged = receipt or {"total": float(row.premium), "taxes": 0}
+    paid = receipt["paid_at"] if receipt else row.premium_paid_at
     return {
         "reference": reference,
         "policy_id": parent.id,
-        "expected": float(row.premium_delta if end else row.premium),
-        "paid": row.premium_paid_at is not None,
+        "expected": charged["total"],
+        "taxes": charged["taxes"],
+        "paid": paid is not None,
         "status": row.status,
         "holder_name": parent.holder_name,
         "holder_nif": parent.holder_nif,
+        **({"receipt": receipt["number"], "receipts": len(_receipts(row))} if receipt else {}),
     }
 
 
 @app.post("/policies", tags=["Escritura"], status_code=201, dependencies=write)
 async def create_policy(body: NewPolicy, s: Db, key: IdempotencyKey) -> dict[str, Any]:
+    if body.effective_to and body.effective_to <= body.effective_from:
+        raise HTTPException(422, "El vencimiento tiene que ser posterior al efecto")
+
     async def execute() -> dict[str, Any]:
         seq = PolicySequence()
         s.add(seq)
         await s.flush()
         p = Policy(
-            **body.model_dump(exclude={"premium", "deductible"}),
+            **body.model_dump(exclude={"premium", "deductible", "effective_to", *Contract.model_fields}),
+            **body.columns(),
             id=f"POL-{date.today().year}-{seq.id}",
             premium=Decimal(str(body.premium)),
             deductible=Decimal(str(body.deductible)),
-            effective_to=body.effective_from + timedelta(days=365),
+            effective_to=body.effective_to or body.effective_from + timedelta(days=365),
             status="PENDING_SIGNATURE",
         )
         s.add(p)
@@ -226,6 +299,17 @@ async def create_policy(body: NewPolicy, s: Db, key: IdempotencyKey) -> dict[str
     payload = body.model_dump(mode="json", exclude_none=True)
     result, replay = await idempotent(s, PasIdempotency, key, payload, execute)
     return result | {"replayed": replay}
+
+
+def _supplement(p: Policy, body: NewEndorsement) -> dict[str, Any] | None:
+    """El recibo de un Suplemento lleva los impuestos de su póliza."""
+    if not p.billing:
+        return None
+    key = sum_key(p.terms)
+    grows = float(body.changes.get(key, p.terms.get(key)) or 0) - float(p.terms.get(key) or 0)
+    terms = BillingTerms.model_validate(p.billing)
+    total, taxes = billing.supplement(body.premium_delta, grows, terms.charges)
+    return {"total": total, "taxes": taxes}
 
 
 @app.post("/policies/{policy_id}/endorsements", tags=["Escritura"], status_code=201, dependencies=write)
@@ -245,6 +329,7 @@ async def create_endorsement(
             status="PENDING_SIGNATURE",
             changes=body.changes,
             premium_delta=Decimal(str(body.premium_delta)),
+            receipt=_supplement(p, body),
             source_case=body.source_case,
         )
         s.add(e)
@@ -274,7 +359,8 @@ async def create_renewal(policy_id: str, body: NewRenewal, s: Db, key: Idempoten
         s.add(seq)
         await s.flush()
         r = Renewal(
-            **body.model_dump(exclude={"premium", "deductible"}),
+            **body.model_dump(exclude={"premium", "deductible", *Contract.model_fields}),
+            **body.columns(),
             id=f"RNV-{date.today().year}-{seq.id}",
             policy_id=policy_id,
             status="PENDING_SIGNATURE",
@@ -284,9 +370,9 @@ async def create_renewal(policy_id: str, body: NewRenewal, s: Db, key: Idempoten
         s.add(r)
         await s.flush()
         await s.refresh(r)
-        return dump(r)
+        return view(r)
 
-    payload = {"policy_id": policy_id, **body.model_dump(mode="json")}
+    payload = {"policy_id": policy_id, **body.model_dump(mode="json", exclude_none=True)}
     result, replay = await idempotent(s, PasIdempotency, key, payload, execute)
     return result | {"replayed": replay}
 
@@ -296,20 +382,35 @@ async def register_payment(
     reference: str, body: PremiumPayment, s: Db, key: IdempotencyKey
 ) -> dict[str, Any]:
     async def execute() -> dict[str, Any]:
-        row = await _find(s, reference)
+        row, receipt = await _due(s, reference)
         if row.status == "REJECTED":
             raise HTTPException(409, f"{reference} está rechazada")
-        if row.premium_paid_at:
+        if receipt["paid_at"] if receipt else row.premium_paid_at:
             raise HTTPException(409, f"La prima de {reference} ya consta cobrada")
-        row.premium_paid_at = datetime.now(UTC)
+        now = datetime.now(UTC)
+        if receipt:
+            marked = [r | ({"paid_at": now.isoformat()} if r is receipt else {}) for r in _receipts(row)]
+            row.billing = {**row.billing, "receipts": marked}
+        if all(r["paid_at"] for r in _receipts(row)):
+            row.premium_paid_at = now
         _settle(row)
         await _paid_twin(s, row)
         await s.flush()
-        return {"reference": reference, "status": row.status, "premium_paid": True}
+        return {"reference": reference, "status": row.status, "premium_paid": row.premium_paid_at is not None}
 
     payload = {"reference": reference, **body.model_dump(mode="json")}
     result, replay = await idempotent(s, PasIdempotency, key, payload, execute)
     return result | {"replayed": replay}
+
+
+def _rebilled(r: Renewal) -> dict[str, Any]:
+    """Los recibos de un periodo que no ha empezado, con la prima que ha dejado un Suplemento."""
+    total = float(r.terms.get(sum_key(r.terms)) or 0)
+    terms = BillingTerms.model_validate(r.billing)
+    new = billing.bill(float(r.premium), total, terms, r.effective_from, r.effective_to)
+    old = {x["number"]: x["paid_at"] for x in r.billing["receipts"]}
+    receipts = [x.model_copy(update={"paid_at": old.get(x.number)}) for x in new.receipts]
+    return new.model_copy(update={"receipts": receipts}).model_dump(mode="json")
 
 
 @app.post("/demo/sign/{reference}", tags=["Demo"])
@@ -335,6 +436,8 @@ async def simulate_signature(reference: str, body: Signature, s: Db) -> dict[str
             for r in await s.scalars(coming.with_for_update()):
                 r.terms = {**r.terms, **row.changes}
                 r.premium += row.premium_delta
+                if r.billing:
+                    r.billing = _rebilled(r)
     if isinstance(row, Renewal):
         await s.flush()
         await _roll(s, row.policy_id)

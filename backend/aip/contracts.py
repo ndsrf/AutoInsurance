@@ -460,11 +460,48 @@ class BrokerReply(BaseModel):
     offer: int | None = None  # la última Oferta que había salido al llegar. Lo anota el workflow
 
 
+class Charge(BaseModel):
+    """Un impuesto o recargo que se cobra con la prima. `rate`, en proporción a su base y por año."""
+
+    name: str
+    base: Literal["prima", "suma"]
+    rate: float
+
+
+class BillingTerms(BaseModel):
+    """Cómo se paga: de aquí salen los recibos (`rules/billing.py`)."""
+
+    frequency: Literal["anual", "semestral", "trimestral", "mensual"] = "anual"
+    surcharge: float = 0  # recargo por fraccionar, en proporción a la prima neta
+    charges: list[Charge] = []
+
+
+class Receipt(BaseModel):
+    number: int
+    due: str
+    net: float
+    surcharge: float
+    taxes: float
+    total: float
+    paid_at: str | None = None  # lo anota el PAS
+
+
+class Billing(BillingTerms):
+    """Los recibos de todo el contrato y lo que suman."""
+
+    net: float
+    fractioning: float
+    taxes: list[tuple[str, float]]
+    total: float
+    receipts: list[Receipt]
+
+
 class Quote(BaseModel):
     """Lo que cuesta la póliza con una Franquicia."""
 
     deductible: float
     premium: float
+    total: float | None = None  # con recargos e impuestos, durante todo el contrato. Desde la versión 17
 
 
 class Proposal(BaseModel):
@@ -477,6 +514,9 @@ class Proposal(BaseModel):
     coverages: list[str] = []
     lines: list[tuple[str, str]] = []  # el resto de las condiciones, ya escritas
     effective_from: str
+    effective_to: str | None = None  # desde la versión 17, con lo que hace falta para calcular los recibos
+    sum_insured: float = 0
+    payment: BillingTerms | None = None
     valid_days: int = 30
     valid_to: str | None = None  # nunca más allá de este momento, en ISO y con zona horaria
     automatic: bool = False  # la aprueban las reglas, sin una persona
@@ -524,6 +564,8 @@ class Offer(BaseModel):
     coverages: list[str] = []
     lines: list[tuple[str, str]] = []
     effective_from: str
+    effective_to: str | None = None
+    billing: Billing | None = None
     automatic: bool
     text: str
     sent_at: str

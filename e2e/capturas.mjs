@@ -270,7 +270,7 @@ await step("sin-asignar", async () => {
     await simulator.getByRole("button", { name: "Enviar correo" }).click();
   };
   await write(
-    `Seguro de vida\nNuestra referencia: AT-${dni.slice(2, 7)}\nTomador: Marina Soler\nNIF/CIF: ${dni}\nEdad: 40\nProfesión: Docente\n` +
+    `Seguro de vida\nNuestra referencia: AT-${dni.slice(2, 7)}\nTomador: Marina Soler\nPersona asegurada: Marina Soler\nNIF/CIF: ${dni}\nEdad: 40\nProfesión: Docente\n` +
       "Índice de masa corporal: 22\nAntecedentes médicos: Ninguno\nCapital asegurado: 100.000 EUR",
   );
   const id = await caseId("Correo aceptado");

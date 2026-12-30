@@ -89,12 +89,14 @@ def prose(kind: str, d: dict[str, Any]) -> tuple[str, str]:
             f"{p['suma_asegurada']}, con efecto desde el {p['efecto']}.\n\nUn saludo."
         )
     if kind == "LIFE":
+        more = "".join(f"{label}: {value}\n" for label, value in d.get("own", []))
+        more += "\n" if more else ""
         smokes = "Sí, fuma" if d["fumador"] else "No fuma"
         return "Alta de un seguro de vida", (
             f"Hola:\n\nOs paso los datos para un seguro de vida a nombre de {p['tomador']}, DNI {p['nif']}. Tiene "
             f"{p['edad']} años y trabaja como {p['profesion'].lower()}. {smokes}, su índice de masa corporal es "
             f"{p['imc']} y, en cuanto a antecedentes médicos, {p['antecedentes'].lower()}.\n\nEl capital que necesita "
-            f"es de {p['capital']}, a partir del {p['efecto']}.\n\nGracias."
+            f"es de {p['capital']}, a partir del {p['efecto']}.\n\n{more}Gracias."
         )
     if is_line(kind):
         rows = [(s.label, p[s.name]) for s in specs_of(kind) if s.name in p]

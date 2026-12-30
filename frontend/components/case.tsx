@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CHANNEL, DOCUMENT, FORMAT, KIND, RIGHT_TYPE, ROUTE, STEP, eur, isLine, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
+import { CHANNEL, DOCUMENT, FORMAT, KIND, RIGHT_TYPE, ROUTE, STEP, day, eur, isLine, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
 import type { CaseDetail, Enclosure, Evidence, FieldSpec, Sorting, StepUse, User } from "@/lib/types";
 import { useSharedQueue } from "./team";
@@ -506,6 +506,13 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
                 <p>
                   Al aprobar sale una oferta al bróker, válida {review.proposal.valid_days} días. {renewal ? "La póliza se renueva" : "La póliza se emite"} solo si la acepta.
                 </p>
+                {review.proposal.billing && review.proposal.effective_from && review.proposal.effective_to && (
+                  <p className="mt-1">
+                    Cubre del {day(review.proposal.effective_from)} al {day(review.proposal.effective_to)}. En total son{" "}
+                    {eur(review.proposal.billing.total)} con impuestos y recargos, en{" "}
+                    {review.proposal.billing.receipts.length === 1 ? "un recibo" : `${review.proposal.billing.receipts.length} recibos`}.
+                  </p>
+                )}
                 {review.proposal.options.length > 0 && (
                   <p className="mt-1">
                     Podrá cambiar la franquicia de {eur(review.proposal.deductible)} por{" "}

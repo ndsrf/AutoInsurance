@@ -14,9 +14,10 @@ from ... import config
 from ...contracts import Channel, Identity
 from ...db import Case, Endorsement, IncomingTransfer, Policy, Renewal
 from ...documents.variants import extras, prose, render, sample_pdf, with_own
-from ...llm.schemas import specs_of
+from ...llm.schemas import CONTRACT, FieldSpec, specs_of
 from ...reference import BLOCKED_BROKER, BROKERS
 from ...rulebook import Package
+from ...rules.billing import receipt_reference, split_reference
 from ...samples import EXTRA_FILES, SAMPLE_FILES, SCENARIOS, Scenario
 from ...temporal import connect
 from ..common import Db
@@ -117,6 +118,17 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
     return {"senders": senders, "samples": samples, "extras": more, "emails": emails, "requests": requests}
 
 
+def completed(kind: str, seed: str, known: dict[str, Any], own: list[FieldSpec]) -> dict[str, Any]:
+    """Lo que se sabe manda. Lo que falta sale del ejemplo; del contrato, solo a quién se asegura."""
+    data = SCENARIOS[COMPLETE[kind]].build(random.Random(seed)) | known
+    if "persona_asegurada" in data:
+        data["persona_asegurada"] = known.get("persona_asegurada", data["tomador"])
+    for f in own:
+        if f.name not in CONTRACT:
+            data.setdefault(f.name, f.options[0] if f.options else EXAMPLE[f.type])
+    return data
+
+
 @router.get("/complete/{case_id}.pdf")
 async def complete(case_id: str, s: Db, ident: Identity = Depends(simulating)) -> Response:
     """La solicitud entera, como la reenviaría el bróker: lo que ya se sabe y, en lo que falta, un ejemplo."""
@@ -125,10 +137,8 @@ async def complete(case_id: str, s: Db, ident: Identity = Depends(simulating)) -
         raise HTTPException(404, "No hay solicitud que completar")
     known = {k: f["value"] for k, f in case.data["extraction"]["fields"].items() if f["value"] is not None}
     known = {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in known.items()}
-    data = SCENARIOS[COMPLETE[case.kind]].build(random.Random(case_id)) | known
     own = [f for f in await fields_of(s, case) if f.name not in {x.name for x in specs_of(case.kind)}]
-    for f in own:
-        data.setdefault(f.name, f.options[0] if f.options else EXAMPLE[f.type])
+    data = completed(case.kind, case_id, known, own)
     return Response(render("standard", case.kind, data, own), media_type="application/pdf")
 
 
@@ -156,7 +166,12 @@ async def _pick_premium(s: AsyncSession) -> dict[str, Any]:
     )
     if p is None:
         raise HTTPException(409, "No quedan primas pendientes: emite antes una póliza nueva")
-    return {"referencia": p.id, "ordenante": p.holder_name, "importe": float(p.premium)}
+    due = next((r for r in (p.billing or {}).get("receipts", []) if not r["paid_at"]), None)
+    return {
+        "referencia": receipt_reference(p.id, due["number"]) if due else p.id,
+        "ordenante": p.holder_name,
+        "importe": due["total"] if due else float(p.premium),
+    }
 
 
 async def build(s: AsyncSession, scenario_id: str) -> tuple[str, dict[str, Any]]:
@@ -302,8 +317,9 @@ async def sign(reference: str, body: Sign) -> dict[str, Any]:
 @router.post("/confirm-transfer/{reference}")
 async def confirm(reference: str, s: Db) -> dict[str, Any]:
     result = await http("POST", f"{config.BANK_URL}/demo/incoming/{reference}/confirm")
+    policy_id, _ = split_reference(reference)
     waiting = await s.scalars(
-        select(Case).where(Case.kind == "PREMIUM", Case.closed_at.is_(None), Case.policy_id == reference)
+        select(Case).where(Case.kind == "PREMIUM", Case.closed_at.is_(None), Case.policy_id == policy_id)
     )
     for case in waiting:
         client = await connect(case.namespace)

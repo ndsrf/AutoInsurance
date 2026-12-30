@@ -89,12 +89,13 @@ async def execute_transfer(order: PayoutInput, automatic: bool, agent_id: str) -
 
 
 @activity.defn
-async def post_erp_entry(account: str, reference: str, amount: float) -> dict[str, Any]:
+async def post_erp_entry(account: str, reference: str, amount: float, step: str = "erp") -> dict[str, Any]:
+    """`step`: distingue los asientos de un mismo Expediente."""
     return await call(
         "POST",
         f"{config.BANK_URL}/erp/entries",
         json={"account": account, "reference": reference, "amount": amount},
-        headers=_headers(f"{activity.info().workflow_id}:erp"),
+        headers=_headers(f"{activity.info().workflow_id}:{step}"),
     )
 
 

@@ -371,6 +371,27 @@ async def offer_open(h):
     return handle
 
 
+async def contract_accepted(h):
+    """Pago trimestral con impuestos y cuenta de cobro: la póliza lleva los recibos de la Oferta."""
+    handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_quarterly")
+    await result(handle)
+    return handle
+
+
+async def contract_other_insured_open(h):
+    handle = await start_case(h, "LineUnderwritingWorkflow", "LIFE", "SOL", "life_other_insured")
+    await reviewing(h, handle)
+    return handle
+
+
+async def premium_with_taxes(h):
+    """Los impuestos cobrados van en su propio asiento."""
+    h.world.receivable = {"taxes": 200.0}
+    handle = await start_premium(h)
+    await result(handle)
+    return handle
+
+
 async def answer(h, handle, text: str) -> None:
     name = f"{len(h.world.said)}.pdf"
     h.world.said[name] = text
@@ -497,6 +518,9 @@ async def renewal_lapsed(h):
 
 
 SITUATIONS = [
+    contract_accepted,
+    contract_other_insured_open,
+    premium_with_taxes,
     renewal_accepted,
     renewal_silent_open,
     renewal_policy_changed_open,

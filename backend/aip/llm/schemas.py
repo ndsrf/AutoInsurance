@@ -123,6 +123,28 @@ def line_specs(total: str = "suma_asegurada", label: str = "Suma asegurada") -> 
 
 LINE_SPECS = line_specs()
 
+FREQUENCIES = ("anual", "semestral", "trimestral", "mensual")
+
+
+def contract_specs(on_people: bool) -> list[FieldSpec]:
+    """Lo que el contrato necesita y no depende del riesgo, desde la versión 17 del workflow (ADR 027).
+
+    Solo la persona asegurada de un seguro de personas es imprescindible. Lo demás tiene un valor pactado que el
+    bróker ve escrito en la Oferta antes de aceptar."""
+    return [
+        F("vencimiento", "Fecha de vencimiento", "date", False),
+        F("forma_pago", "Forma de pago", "option", False, options=FREQUENCIES),
+        F("iban_tomador", "IBAN para domiciliar la prima", "iban", False),
+        F("persona_asegurada", "Persona asegurada", "text", on_people),
+        F("nif_asegurado", "NIF de la persona asegurada", "nif", False),
+        *([F("beneficiarios", "Beneficiarios", "text", False)] if on_people else []),
+    ]
+
+
+CONTRACT = tuple(s.name for s in contract_specs(True))
+# Los que identifican a alguien: ni los agentes de apoyo ni un caso guardado los ven.
+CONTRACT_PERSONAL = ("iban_tomador", "persona_asegurada", "nif_asegurado", "beneficiarios")
+
 
 def specs_of(kind: str) -> list[FieldSpec]:
     """Los campos que el producto conoce de un trámite. Vacío si no se lee ningún documento.

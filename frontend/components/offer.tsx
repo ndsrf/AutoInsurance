@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { OFFER, eur, when } from "@/lib/format";
+import { OFFER, day, eur, when } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
 import type { CaseDetail, Offer } from "@/lib/types";
 import { useCanReview } from "./case";
+import { Receipts, billingRows } from "./billing";
 import { Badge, Button, Panel } from "./ui";
 
 const MISSING = { CHANGE: "Pide otro cambio", CONDITION: "Pone una condición", QUESTION: "Pregunta" };
@@ -26,7 +27,9 @@ function Terms({ o }: { o: Offer }) {
         ["Prima anual", eur(o.premium)],
         ["Franquicia", eur(o.deductible)],
         ...o.lines.map(([label, value]) => [label, value.replace(/ EUR$/, " €")]),
-        ["Fecha de efecto", new Date(o.effective_from).toLocaleDateString("es-ES")],
+        ["Fecha de efecto", day(o.effective_from)],
+        ...(o.effective_to ? [["Vencimiento", day(o.effective_to)]] : []),
+        ...(o.billing ? billingRows(o.billing) : []),
         ["Válida hasta", when(o.valid_until)],
       ].map(([label, value]) => (
         <div key={label} className="contents">
@@ -84,6 +87,14 @@ export function OfferPanel({ c, reload }: { c: CaseDetail; reload: () => void })
     <Panel title={`Oferta ${last.number}`} aside={<Badge tone={tone}>{label}</Badge>}>
       <div className="space-y-3 p-4 text-sm">
         <Terms o={last} />
+        {last.billing && last.billing.receipts.length > 1 && (
+          <details>
+            <summary className="cursor-pointer font-medium text-brand">Ver los recibos</summary>
+            <div className="mt-1">
+              <Receipts b={last.billing} />
+            </div>
+          </details>
+        )}
         {last.status === "SENT" && last.options.length > 0 && (
           <div>
             <p className="text-muted">El bróker también puede elegir</p>
@@ -91,7 +102,9 @@ export function OfferPanel({ c, reload }: { c: CaseDetail; reload: () => void })
               {last.options.map((q) => (
                 <li key={q.deductible} className="flex justify-between gap-4">
                   <span>Franquicia de {eur(q.deductible)}</span>
-                  <span>{eur(q.premium)} al año</span>
+                  <span className="text-right">
+                    {eur(q.premium)} al año{q.total != null && `, ${eur(q.total)} en total`}
+                  </span>
                 </li>
               ))}
             </ul>

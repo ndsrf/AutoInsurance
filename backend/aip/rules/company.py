@@ -13,10 +13,10 @@ from .. import lines
 from ..contracts import Decision, DocType, Evidence, Extraction, Fit, Gap, ProductTerms, Rating, Route
 from ..lookups import LINE_LOOKUPS
 from ..rulebook import LOOKUP_FACTS, Line, Package, line_of, section_of
-from . import claims, engine, fitting
+from . import claims, contract, engine, fitting
 from .engine import Data, Fired, judge
 from .fitting import says
-from .form import fields
+from .form import fields, has_contract
 from .underwriting import (
     activity_rate,
     critical_doubts,
@@ -132,7 +132,7 @@ def doubts(
     fits: fitting.Fits | None = None,
 ) -> list[str]:
     """Lo crítico y lo que usan las reglas de esta Compañía: ninguna decide con un dato sin verificar."""
-    specs = fields(kind, package, risk_values(ex), fits)
+    specs = fields(kind, package, risk_values(ex), fits, contract=has_contract(ex))
     out = critical_doubts(kind, ex, minimum, specs)
     used = engine.used_fields(section or section_of(kind), package)
     for spec in specs:
@@ -181,6 +181,7 @@ def _underwrite(
     reasons = [f"{REJECTION}{r}" for r in rejects]
     reasons += [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]
     reasons += doubts(kind, ex, package, minimum, fits=fits)
+    reasons += contract.reviews(ex, package.section(section), minimum)
     researched = (enrichment.get("research") or {}).get("reasons", [])
     reasons += researched
     reviews = verdict.reviews()

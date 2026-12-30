@@ -3,3 +3,6 @@ dos_firmas_por_encima_de: 600000
 coberturas: [Fallecimiento]
 franquicia: 0
 validez_oferta_dias: 30
+duracion_meses: {minimo: 12, maximo: 12}
+formas_de_pago: {semestral: 0.015}
+# Un seguro de vida está exento del Impuesto sobre las Primas de Seguros.

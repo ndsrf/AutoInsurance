@@ -135,6 +135,9 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
                 "estado": o["status"],
                 "prima": o["premium"],
                 "franquicia": o["deductible"],
+                "vence": o.get("effective_to"),
+                "total_a_pagar": (o.get("billing") or {}).get("total"),
+                "recibos": {r["due"]: r["total"] for r in (o.get("billing") or {}).get("receipts", [])},
                 "otras_franquicias": {f"{q['deductible']:g}": q["premium"] for q in o["options"]},
                 "hasta": o["valid_until"],
                 "contesta": {k: o["answer"][k] for k in ("intent", "quote", "deductible", "points")}

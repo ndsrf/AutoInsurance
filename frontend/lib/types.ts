@@ -47,12 +47,42 @@ export interface Review {
   /** La oferta que el bróker todavía puede aceptar tal como salió. */
   offer?: number;
   /** Desde la versión 15: con qué franquicias saldría la oferta al aprobar. */
-  proposal?: { deductible: number; options: Quote[]; valid_days: number };
+  proposal?: {
+    deductible: number;
+    options: Quote[];
+    valid_days: number;
+    /** Desde la versión 17, con los recibos que saldrían. */
+    effective_from?: string;
+    effective_to?: string | null;
+    billing?: Billing;
+  };
 }
 
 export interface Quote {
   deductible: number;
   premium: number;
+  /** Con recargos e impuestos, durante todo el contrato. */
+  total?: number | null;
+}
+
+export interface Receipt {
+  number: number;
+  due: string;
+  net: number;
+  surcharge: number;
+  taxes: number;
+  total: number;
+  paid_at: string | null;
+}
+
+/** Los recibos de un contrato y lo que suman. */
+export interface Billing {
+  frequency: "anual" | "semestral" | "trimestral" | "mensual";
+  net: number;
+  fractioning: number;
+  taxes: [string, number][];
+  total: number;
+  receipts: Receipt[];
 }
 
 export interface Offer extends Quote {
@@ -61,6 +91,8 @@ export interface Offer extends Quote {
   coverages: string[];
   lines: [string, string][];
   effective_from: string;
+  effective_to?: string | null;
+  billing?: Billing | null;
   text: string;
   sent_at: string;
   valid_until: string;
@@ -324,6 +356,11 @@ export interface Policy {
   effective_from: string;
   effective_to: string;
   signed_at: string | null;
+  insured_name: string | null;
+  beneficiaries: string | null;
+  /** Enmascarada: entera no sale del PAS. */
+  iban: string | null;
+  billing: Billing | null;
 }
 
 export interface PolicyHistory extends History {

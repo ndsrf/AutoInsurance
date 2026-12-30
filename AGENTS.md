@@ -37,7 +37,7 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el comando está mal escrito.
 
 ```bash
-./seguros verificar                      # los 36 escenarios contra su estado esperado
+./seguros verificar                      # los 39 escenarios contra su estado esperado
 ./seguros lanzar property_low_confidence # un caso, con motivos, citas y eventos
 ./seguros correo data/samples/06_claim_normal.pdf --de produccion@nortebrokers.example
 ./seguros correo data/samples/19_life_con_cuestionario.pdf data/samples/19b_cuestionario_medico.pdf   # varios documentos
@@ -127,6 +127,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   ([ADR 021](docs/adr/021-encaje-en-las-reglas.md)). Una regla nueva que mire un texto libre usa `fitting.says`, nunca `in`.
 - **Una póliza nueva se emite con lo que dice la última Oferta aceptada,** sin volver a calcular nada. Qué se hace con cada respuesta está en `backend/aip/rules/offers.py`; ante la duda, una persona. Otro proceso
   que necesite un sí del bróker hereda de `OfferWorkflow` ([ADR 023](docs/adr/023-oferta-antes-de-emitir.md)).
+- **Vencimiento, pago, impuestos y personas son datos del contrato,** iguales en todos los ramos: se leen con `contract_specs`, los revisa `backend/aip/rules/contract.py` y los recibos salen de
+  `backend/aip/rules/billing.py`. `premium` es siempre la prima neta de un año ([ADR 027](docs/adr/027-datos-del-contrato.md)).
 - **Preguntas solo sabe lo que escribe `backend/aip/dossier.py`** y lo que hay en los documentos. Un dato nuevo del Expediente que interese a quien decide se añade ahí, como una frase que se pueda citar
   ([ADR 025](docs/adr/025-preguntar-al-expediente.md)).
 - **Una acción nueva con IA es un agente nuevo** en `backend/aip/registry.py`, con su prompt, su Kill Switch y su Golden Dataset en `backend/aip/evals/`. Así cada Compañía elige su modelo

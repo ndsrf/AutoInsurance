@@ -26,6 +26,9 @@
 | Pedir siempre lo justo | Si un dato está en el documento lo dice la Comprobación. Si no lo ve, puede acabar en una petición innecesaria. |
 | Avisar antes de que caduque una Oferta, o reabrirla después | Al vencer se cierra el Expediente y se dice al bróker. Hace falta una solicitud nueva ([ADR 023](adr/023-oferta-antes-de-emitir.md)). |
 | Emitir sin Oferta | Toda solicitud nueva la lleva. Los Suplementos, no. |
+| Domiciliar recibos o reclamar impagos | Se guarda la cuenta y se concilia lo que llega. No hay remesas SEPA ni se suspende una póliza por un recibo vencido ([ADR 027](adr/027-datos-del-contrato.md)). |
+| Impuestos de cada caso | Los escribe la Compañía como una proporción de la prima o de la suma asegurada, por Ramo. No distinguen comunidad autónoma ni clase de riesgo. |
+| Repartir la prestación entre beneficiarios | Son un texto, tal como se designaron. |
 | Ofrecer una franquicia que no está en las reglas | Lo que pida fuera de la lista del Ramo lo atiende una persona. |
 | Decidir solo con lo que entiende la IA | Si el Encaje no coincide con lo que está escrito y eso cambia algo, decide una persona. Los casos de prueba de las reglas comparan solo las palabras ([ADR 021](adr/021-encaje-en-las-reglas.md)). |
 | Que la IA recomiende una decisión | Preguntas contesta con lo que consta y su cita. Si se le pide consejo, dice que decide la persona ([ADR 025](adr/025-preguntar-al-expediente.md)). |

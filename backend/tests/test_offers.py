@@ -269,7 +269,12 @@ async def test_another_deductible_is_a_new_offer_with_its_price(harness):
     assert (first["status"], second["status"], second["deductible"]) == ("REPLACED", "SENT", 500)
     assert second["premium"] < first["premium"] and not harness.world.pas
     # Puede volver a la primera: los precios no cambian por pedirlos.
-    assert {"deductible": first["deductible"], "premium": first["premium"]} in second["options"]
+    back = {
+        "deductible": first["deductible"],
+        "premium": first["premium"],
+        "total": first["billing"]["total"],
+    }
+    assert back in second["options"]
     await answers(harness, handle, "Aceptamos la oferta 2.")
     assert await ended(handle) == "PENDING_SIGNATURE"
     policy = harness.world.pas["policy"]

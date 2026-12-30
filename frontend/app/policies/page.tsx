@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Row } from "@/components/case";
 import { Timeline } from "@/components/history";
+import { Receipts, billingRows } from "@/components/billing";
 import { Cell, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Table } from "@/components/ui";
 import { KIND, eur, show, when } from "@/lib/format";
 import { useApi } from "@/lib/session";
@@ -96,9 +97,26 @@ function Detail({ id }: { id: string }) {
           </Row>
           <Row label="Prima anual">{eur(p.premium)}</Row>
           <Row label="Franquicia">{eur(p.deductible)}</Row>
+          {p.insured_name && <Row label="Persona asegurada">{p.insured_name}</Row>}
+          {p.beneficiaries && <Row label="Beneficiarios">{p.beneficiaries}</Row>}
+          {p.iban && <Row label="Domiciliación">{p.iban}</Row>}
           <Row label="Firmada">{p.signed_at ? when(p.signed_at) : "Sin firmar"}</Row>
         </dl>
       </Panel>
+      {p.billing && (
+        <Panel title="Recibos del periodo">
+          <dl className="py-2">
+            {billingRows(p.billing).map(([label, value]) => (
+              <Row key={label} label={label}>
+                {value}
+              </Row>
+            ))}
+          </dl>
+          <div className="border-t border-line px-4 py-3 text-sm">
+            <Receipts b={p.billing} paid />
+          </div>
+        </Panel>
+      )}
       <Timeline history={data} across />
       <Panel title="Expedientes de la póliza">
         {cases.length === 0 ? (

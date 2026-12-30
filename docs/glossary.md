@@ -69,6 +69,9 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Crypto-shredding | `backend/aip/services/codec_server.py` | Destrucción de las claves de un cliente para que sus datos cifrados sean irrecuperables. |
 | WORM | Bucket `audit-worm` | Almacenamiento de escritura única con Object Lock en modo COMPLIANCE. |
 | Suplemento | `pas.endorsements` | Modificación de una póliza vigente, pendiente de firma hasta que se aplica. |
+| Prima neta | `premium` en el PAS, `net` de `Billing` | Precio de un año de seguro, sin recargo por fraccionar ni impuestos. Es la que miran las reglas. |
+| Recibo | `Receipt` y `Billing` en `backend/aip/contracts.py`, `backend/aip/rules/billing.py` | Cada uno de los cobros de una póliza, con su parte de prima, recargo e impuestos. El segundo de POL-2026-8801 es POL-2026-8801-R2. |
+| Persona asegurada | `insured_name` en `pas.policies`, `backend/aip/rules/contract.py` | De quién es la vida o la salud que se asegura. Puede no ser el tomador, que es quien contrata y paga. |
 | Renovación | Expediente `REN-…`, `backend/aip/workflows/renewal.py`, `pas.renewals` | Revisión de una póliza que vence: siniestros, prima y una propuesta de renovar igual, cambiar condiciones o no renovar. Si el bróker acepta, el PAS guarda el periodo siguiente. |
 | Vencimiento | `effective_to` en `pas.policies`, `backend/aip/renewals.py` | Último día del periodo de una póliza. |
 | Siniestralidad | `ratio` de `ClaimsRecord` en `backend/aip/contracts.py` | Importe de los siniestros del periodo dividido entre la prima. Con 3, los siniestros han costado tres primas. |

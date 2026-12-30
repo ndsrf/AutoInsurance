@@ -413,6 +413,12 @@ class Policy(Base):
     source_case: Mapped[str | None]
     product_version: Mapped[str | None]  # solo en las del Registro de producto, anterior a los paquetes
     rules_version: Mapped[str | None]  # con la que se calculó su prima
+    # Desde el ADR 027. En las anteriores no constan: la prima se cobra de una vez y sin impuestos aparte.
+    insured_name: Mapped[str | None]
+    insured_nif: Mapped[str | None]
+    beneficiaries: Mapped[str | None]
+    iban: Mapped[dict[str, Any] | None] = mapped_column(EncryptedJson(none_as_null=True))  # del tomador
+    billing: Mapped[dict[str, Any] | None]
     created_at: Mapped[datetime] = created()
 
 
@@ -431,6 +437,7 @@ class Endorsement(Base):
     status: Mapped[str]
     changes: Mapped[dict[str, Any]]
     premium_delta: Mapped[Decimal]
+    receipt: Mapped[dict[str, Any] | None]  # lo que se cobra, con los impuestos de su póliza
     signed_at: Mapped[datetime | None]
     premium_paid_at: Mapped[datetime | None]
     source_case: Mapped[str | None]
@@ -458,6 +465,11 @@ class Renewal(Base):
     applied_at: Mapped[datetime | None]
     # El periodo al que sustituyó: un siniestro de entonces se paga con aquellas condiciones.
     previous: Mapped[dict[str, Any] | None]
+    insured_name: Mapped[str | None]
+    insured_nif: Mapped[str | None]
+    beneficiaries: Mapped[str | None]
+    iban: Mapped[dict[str, Any] | None] = mapped_column(EncryptedJson(none_as_null=True))  # del tomador
+    billing: Mapped[dict[str, Any] | None]
 
 
 class PasIdempotency(Base):

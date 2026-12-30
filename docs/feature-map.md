@@ -130,6 +130,12 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Pantalla:** `/dashboard`  
 **Código:** `backend/aip/dashboard.py`, `backend/aip/services/gateway/dashboard.py`, `backend/aip/security/access.py`, `backend/tests/test_dashboard.py`, `scripts/cli.py`, `frontend/app/dashboard/page.tsx`, `frontend/components/closed-by-day.tsx`
 
+## `case-questions` · Preguntas a un Expediente
+
+**Especificación:** [openspec/specs/case-questions/spec.md](../openspec/specs/case-questions/spec.md)  
+**Pantalla:** panel «Pregunta a la IA sobre este expediente» en `/underwriting` y `/operations`  
+**Código:** `backend/aip/dossier.py`, `backend/aip/llm/questions.py`, `backend/aip/services/gateway/questions.py`, `backend/aip/evals/language.py`, `backend/tests/test_questions.py`, `frontend/components/questions.tsx`, `scripts/cli.py`
+
 ## `qa-sampling` · QA Sampling
 
 **Especificación:** [openspec/specs/qa-sampling/spec.md](../openspec/specs/qa-sampling/spec.md)  

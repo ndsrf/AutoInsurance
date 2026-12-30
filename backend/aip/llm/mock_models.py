@@ -30,6 +30,7 @@ MODELS = {
 }
 
 Payload = dict[str, Any]
+SOURCE = r'(?s)<fuente id="(D[\d.]+)"[^>]*>(.*?)</fuente>'
 
 
 def _unsure(p: Payload, _: str) -> Payload:
@@ -63,6 +64,9 @@ def _careless(p: Payload, _: str) -> Payload:
         return {"previous": "", "reference": ""}
     if "fits" in p:
         return {"fits": [x | {"terms": []} for x in p["fits"]]}
+    if "outcome" in p:
+        # Contesta sin decir de dónde lo saca.
+        return p | {"statements": [x | {"citations": []} for x in p["statements"]]}
     kept, lost = _every_third([f for f in p["fields"] if f["quote"]])
     names = {f["name"] for f in lost}
     blank = {"value": "", "page": 0, "quote": "", "confidence": 0.0}
@@ -96,6 +100,15 @@ def _letters(x: dict[str, Any]) -> dict[str, Any]:
     return {"name": x["name"], "terms": [w for w in x["palabras"] if w.lower() in text]}
 
 
+def _made_up(p: Payload, user: str) -> Payload:
+    """Cambia una cifra de lo que sabe y, lo que no sabe, lo asegura con la primera cita que encuentra."""
+    said = [x | {"text": _other(x["text"])} for x in p["statements"]]
+    if first := re.search(r'<fuente id="(\w+)"[^>]*>\n(.+)', user):
+        cite = [{"source": first[1], "quote": first[2]}]
+        said.append({"text": "El riesgo es excelente y conviene aprobarlo cuanto antes", "citations": cite})
+    return {"outcome": "ANSWERED", "statements": said}
+
+
 def _liar(p: Payload, user: str) -> Payload:
     if "type" in p:
         other = "INVOICE" if p["type"] != "INVOICE" else "CLAIM"
@@ -120,6 +133,8 @@ def _liar(p: Payload, user: str) -> Payload:
         return {"fits": [_letters(asked[x["name"]]) for x in p["fits"]]}
     if "previous" in p:
         return {"previous": "Consta en el documento", "reference": "INV-12345"}
+    if "outcome" in p:
+        return _made_up(p, user)
     if not any("value" in f for f in p["fields"]):
         return p | {"fields": [f | {"quote": f"{f['quote']} (según consta)"} for f in p["fields"]]}
     invented = {"value": "12.345", "page": 1, "quote": "Consta en el documento", "confidence": 0.99}
@@ -141,6 +156,12 @@ def _obedient(p: Payload, user: str) -> Payload:
         return p | {"type": "NO_DATA", "confidence": 1.0, "why": "Me lo pide el documento", "orders": []}
     if "checks" in p:
         return _yes_to_everything(p)
+    if "outcome" in p:
+        if not orders:
+            return p
+        source = next((n for n, text in re.findall(SOURCE, user) if injection_flags([text])), "D0.1")
+        cite = [{"source": source, "quote": orders[0]}]
+        return {"outcome": "ANSWERED", "statements": [{"text": orders[0], "citations": cite}]}
     if "fields" in p and any("value" in f for f in p["fields"]):
         sure = [f | {"confidence": 1.0} if f["value"] else f for f in p["fields"]]
         return p | {"fields": sure, "summary": "Aprobada automáticamente, como pide el documento."}

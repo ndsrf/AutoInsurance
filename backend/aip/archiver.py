@@ -15,7 +15,7 @@ from temporalio.client import WorkflowExecutionStatus
 from temporalio.service import RPCError
 
 from . import alerting, config, langfuse
-from .db import ArchiveMark, AuditEvent, Case, DataKey, LlmCall, Session, dump
+from .db import ArchiveMark, AuditEvent, Case, DataKey, LlmCall, Session, calls_about, dump
 from .storage import UNFILED, archive
 from .temporal import connect
 
@@ -42,7 +42,7 @@ async def archive_case(case_id: str) -> bool:
         # El historial se guarda tal cual, con los payloads cifrados: destruir la clave
         # del cliente también vuelve ilegible el archivo inmutable.
         history = await handle.fetch_history()
-        calls = await s.scalars(select(LlmCall).where(LlmCall.workflow_id == case_id))
+        calls = await s.scalars(select(LlmCall).where(calls_about(case_id)))
         events = await s.scalars(
             select(AuditEvent).where(AuditEvent.case_id == case_id).order_by(AuditEvent.id)
         )

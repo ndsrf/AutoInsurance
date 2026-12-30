@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 
 from ... import config, rulebook_store, workflow_versions
 from ...contracts import Action, ChangeRules, DocumentRef, Identity, ReassignRequest, ReviewAck, ReviewRequest
-from ...db import AuditEvent, Case, LlmCall, Notification, dump
+from ...db import AuditEvent, Case, LlmCall, Notification, calls_about, dump
 from ...documents.reader import InvalidDocument, render_page
 from ...llm.client import ProviderError, repeat
 from ...rulebook import kind_of
@@ -95,9 +95,7 @@ async def get_case(case_id: str, s: Db, ident: Identity = Depends(caseworker)) -
     out["audit"] = [dump(e, "dedupe_key", "case_id") for e in events]
     out["llm_calls"] = [
         dump(c)
-        for c in await s.scalars(
-            select(LlmCall).where(LlmCall.workflow_id == case_id).order_by(LlmCall.at, LlmCall.id)
-        )
+        for c in await s.scalars(select(LlmCall).where(calls_about(case_id)).order_by(LlmCall.at, LlmCall.id))
     ]
     out["notifications"] = [
         dump(n) for n in await s.scalars(select(Notification).where(Notification.case_id == case_id))
@@ -111,7 +109,7 @@ async def llm_trace(
 ) -> dict[str, Any]:
     """Lo que se envió al modelo y lo que contestó. Lo ve Gobierno IA y queda anotado."""
     call = await s.get(LlmCall, call_id)
-    if not call or call.workflow_id != case_id or not call.trace_uri:
+    if not call or call.workflow_id.split("/")[0] != case_id or not call.trace_uri:
         raise HTTPException(404, "Esa llamada no tiene traza")
     try:
         data = await load_sealed(call.trace_uri, call.trace_sha256)

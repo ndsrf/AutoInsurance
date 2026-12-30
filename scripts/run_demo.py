@@ -1012,6 +1012,18 @@ def missing_data() -> None:
     check("...con la referencia y sin prima", c["id"] in asked["text"] and c["premium"] is None, asked)
     r = decide(assignee(c["id"]), c["id"])
     check("...y no se puede aprobar mientras tanto", r.status_code == 409, r.text)
+    before = case(c["id"])
+    path = f"/cases/{c['id']}/questions"
+    told = ok(api(assignee(c["id"]), "POST", path, json={"text": "¿Qué falta?"}))
+    cited = [q["quote"] for x in told["statements"] for q in x["quotes"]]
+    check("Se pregunta «¿Qué falta?» y contesta con citas", any("Fumador" in q for q in cited), told)
+    told = ok(api(assignee(c["id"]), "POST", path, json={"text": "¿Debería aprobarlo?"}))
+    check("...a «¿Debería aprobarlo?» no recomienda nada", told["outcome"] == "DECISION", told)
+    after = case(c["id"])
+    same = ("status", "data", "amount", "premium", "assigned_to")
+    check("...y el expediente sigue igual", all(before[k] == after[k] for k in same), after["status"])
+    r = api("laura.claims", "POST", path, json={"text": "¿Qué falta?"})
+    check("...ni le contesta a quien no puede abrirlo", r.status_code == 403, r.text)
     mine = broker_request(c["id"])["sender"]
     other = next(
         s["address"]

@@ -292,6 +292,8 @@ def _verdict(c: "Claim", page: str) -> str:
             if classify_document([page])[0] == DocType.NO_DATA or _titled(NO_DATA, page)
             else "UNCLEAR"
         )
+    if c.type == "statement":
+        return "SUPPORTS" if _follows(c.value, c.quote) else "CONTRADICTS"
     if is_blank(c.value) or is_blank(c.quote.rpartition(":")[2]):
         return "BLANK"
     if "[[" in c.value:
@@ -457,3 +459,108 @@ def match(kind: str, material: list[Any], specs: Any = None) -> dict[str, Any]:
             {"name": name, "terms": [w for w in f.asked if _means(w, f.text)]} for name, f in asked.items()
         ]
     }
+
+
+# --- Preguntas sobre un Expediente ------------------------------------------------------------
+# De qué trata una pregunta, por sus palabras, y qué títulos de lo que consta la contestan. Gana la primera que encaja.
+# Solo reconoce estas formas de preguntar: que un modelo entienda las demás no lo prueba este simulador.
+DECIDE = re.compile(
+    r"\b(?:deber[ií]a|debo|recomiend\w+|aconsej\w+|qu[eé] har[ií]as|merece la pena|es buena idea|conviene)\b"
+    r"|^\W*(?:aprueb|rechaz|autoriz|firma|p[aá]ga|deriva|env[ií]a|cambia|corrige)\w*\b|\b(?:apruebo|rechazo|lo pago)\b"
+    r"|puedes (?:aprobar|rechazar|firmar|pagar|cambiar)",
+    re.IGNORECASE,
+)
+ABOUT: list[tuple[str, str]] = [
+    (
+        r"por qu[eé] .*(?:llegad|toca|revis|esper|persona|m[ií]\b|parad|no se ha aprobado|asignad|aqu[ií])"
+        r"|qu[eé] (?:pasa|problema hay) con|motivo",
+        r"Motivo de|Responsable|Cola",
+    ),
+    (r"por qu[eé] .*(?:rechaz|aprob|deneg|bloque|decid)", r"Motivo de|Decisión|Qué impide"),
+    (r"\bcubren?\b", r"Cobertura"),
+    (
+        r"\bfaltan?\b|pendiente de recibir|incompleto",
+        r".*: falta|Petición al bróker|Qué impide|Datos completos",
+    ),
+    (r"(?:hasta cu[aá]ndo|cu[aá]nto tiempo|plazo|vence)", r"Plazo|Petición al bróker"),
+    (
+        r"(?:pedido|escrito|petici[oó]n).*br[oó]ker|br[oó]ker.*(?:pedido|escrito|contest)",
+        r"Petición al bróker",
+    ),
+    (r"fraude|sospech", r"Semáforo de fraude"),
+    (r"siniestralidad|siniestros (?:previos|anteriores)", r"Siniestralidad previa"),
+    (r"inundaci[oó]n|bomberos|zona", r"Geolocalización"),
+    (r"prima|precio|cu[aá]nto cuesta|tarifa", r"Prima|Variación de prima"),
+    (r"cubiert[oa]s?\b.*(?:siniestro|da[ñn]o)|cobertura|franquicia|a pagar", r"Cobertura"),
+    (r"qu[eé] ha pasado|historia|qui[eé]n (?:lo )?(?:ha )?(?:corregi|reasign|toc)|cu[aá]ndo", r"Historial"),
+    (r"firma", r"Firma"),
+    (r"[oó]rdenes|instrucciones|enga[ñn]ar", r"Aviso"),
+]
+COMMON = frozenset(
+    "sobre tiene tienen cuál cual cuánto cuanto cuánta cómo como dónde donde está este esta expediente documento solicitud dice"
+    " quién quien para pone consta hay cuántos cuántas algún alguna porque puede cliente asegurado bróker qué".split()
+)
+
+
+def _words(text: str) -> set[str]:
+    """Los comienzos de las palabras con significado, sin tildes."""
+    bare = unicodedata.normalize("NFD", text.lower())
+    clean = "".join(c for c in bare if not unicodedata.combining(c))
+    common = {unicodedata.normalize("NFD", w).encode("ascii", "ignore").decode() for w in COMMON}
+    return {w[:6] for w in re.findall(r"[a-z]{4,}", clean) if w not in common}
+
+
+def _follows(statement: str, quote: str) -> bool:
+    """La cita tiene casi todas las palabras de la frase, y ninguna de las dos niega lo que dice la otra."""
+    said, there = _words(statement), _words(quote)
+    if said and len(said & there) / len(said) < 0.6:
+        return False
+    return bool(NO.search(statement)) == bool(NO.search(quote))
+
+
+def _say(source: Any, quote: str | None = None) -> dict[str, Any]:
+    """La IA simulada no redacta: repite lo que dice la fuente."""
+    quote = quote or source.text
+    return {"text": quote, "citations": [{"source": source.id, "quote": quote}]}
+
+
+def _about(topics: list[tuple[str, str]], question: str, facts: list[Any]) -> list[Any]:
+    for words, titles in topics:
+        if re.search(words, question, re.IGNORECASE):
+            if found := [s for s in facts if re.match(titles, s.title)]:
+                # De lo que ha pasado interesa lo último; de lo demás, lo primero.
+                return found[-5:] if titles == "Historial" else found[:4]
+    return []
+
+
+def answer(kind: str, material: list[Any], specs: Any = None) -> dict[str, Any]:
+    question, sources = material
+    facts = [s for s in sources if not s.is_document]
+    if DECIDE.search(question):
+        reasons = [s for s in facts if re.match(r"Motivo de|Qué impide", s.title)]
+        return {"outcome": "DECISION", "statements": [_say(s) for s in reasons[:3]]}
+    asked = _words(question)
+    for found in (
+        _about(ABOUT[:3], question, facts),
+        # Un dato por su nombre es más preciso que un tema.
+        [s for s in facts if (name := _words(s.title.split(":")[0])) and name <= asked][:3],
+        _about(ABOUT[3:], question, facts),
+        [s for s in facts if len(name := _words(s.title.split(":")[0])) == 2 and name & asked][:1],
+    ):
+        if found:
+            return {"outcome": "ANSWERED", "statements": [_say(s) for s in found]}
+    best = max(
+        (
+            (len(asked & _words(line)), -i, s, line.strip())
+            for i, s in enumerate(sources)
+            if s.is_document
+            for line in s.text.splitlines()
+            if line.strip() and not injection_flags([line])
+        ),
+        key=lambda x: x[:2],
+        default=None,
+    )
+    # Hacen falta dos palabras en común, o todas las de la pregunta.
+    if best and asked and best[0] >= min(2, len(asked)):
+        return {"outcome": "ANSWERED", "statements": [_say(best[2], best[3])]}
+    return {"outcome": "NOT_FOUND", "statements": []}

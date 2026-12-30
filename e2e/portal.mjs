@@ -351,10 +351,11 @@ await step("Varios documentos: el que falta sale del cuestionario, y dos solicit
   const add = (name) => simulator.getByLabel("Añadir otro documento").selectOption(name);
   // Los casos preparados eligen bróker al azar, y si el mismo cliente espera un dato con ese bróker, el correo va con
   // razón a «Correos sin asignar». Solo estorban las peticiones de Life: las de otros ramos son de empresas.
+  // La renovación que espera un dato es de otra clienta, así que no cuenta.
   const mailbox = await (await page.waitForResponse((r) => r.url().endsWith("/sim/mailbox") && r.ok())).json();
   const free = ["Atlas Correduría", "Norte Brokers", "Mediación Sur"].find((name) => {
     const { address } = mailbox.senders.find((s) => s.name === name);
-    return !mailbox.requests.some((r) => r.sender === address && r.labels.includes("Fumador"));
+    return !mailbox.requests.some((r) => r.sender === address && r.labels.includes("Fumador") && !r.case_id.startsWith("REN-"));
   });
   if (!free) throw new Error("Todos los brókers tienen peticiones de Life abiertas: empieza con make reset");
   await mail("19_life_con_cuestionario.pdf", free); // el simulador ya le añade su cuestionario y las condiciones

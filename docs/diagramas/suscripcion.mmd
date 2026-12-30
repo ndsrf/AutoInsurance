@@ -1,0 +1,26 @@
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  c1(["Agente del ramo<br/>y reglas vigentes"]) -.-> a["Fijar las versiones<br/>begin"]
+  c1 ~~~ c2(["campos.yaml<br/>+ modelo y prompt de<br/>los agentes de lectura"]) -.-> b["Leer la solicitud<br/>extract"]
+  c2 ~~~ c3(["ramo.yaml<br/>qué fuentes consultar"]) -.-> c["Consultar las fuentes<br/>ask_lookups"]
+  c3 ~~~ c4(["Agente de Encaje<br/>+ palabras de las reglas"]) -.-> e["Entender las palabras<br/>del bróker<br/>fit"]
+  c4 ~~~ c5(["Agente de Investigación<br/>fuentes y máximos"]) -.-> g["Si la tarifa no conoce la<br/>actividad, investigarla<br/>investigate"]
+  c5 ~~~ c6(["prima, criterios y<br/>condiciones .yaml<br/>+ confianza mínima<br/>del agente"]) -.-> h{"Prima y<br/>decisión<br/>underwrite"}
+  c6 ~~~ v1(["Kill Switch"]) -.-> k["Todo claro:<br/>se resuelve solo"]
+  v1 ~~~ v2(["Límite de cada<br/>persona en ese ramo"]) -.-> p["Decide una persona,<br/>o dos<br/>await_human"]
+  a --> b --> c --> e --> g --> h
+  h --> k
+  h -- "Duda o límite" --> p
+  k -- "En pausa" --> p
+  p --> z["Póliza por firmar, o rechazo<br/>_issue · _reject"]
+  k --> z
+  classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  classDef vivo fill:#ffe4e6,stroke:#be123c,color:#4c0519,stroke-dasharray:4 3
+  class b,e,g ia
+  class a,c,h,k,z cod
+  class p per
+  class c1,c2,c3,c4,c5,c6 cfg
+  class v1,v2 vivo

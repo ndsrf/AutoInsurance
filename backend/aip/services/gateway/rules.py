@@ -24,7 +24,7 @@ from ...llm.client import ProviderError, simulated
 from ...llm.manual import MAX_PROPOSALS, Proposal, apply, propose
 from ...llm.reading import interpret
 from ...lookups import LINE_LOOKUPS
-from ...registry import AGENT_BY_KIND, LINE_AGENT, READERS, RULES_WRITER, agent_for
+from ...registry import AGENT_BY_KIND, LINE_AGENT, MATCHING, READERS, RULES_WRITER, agent_for
 from ...rulebook import Package, hint_changes, is_claims, is_cover, kind_of, line_of, with_hints_of
 from ...rulebook_files import MAX_BYTES, MAX_FILES, InvalidPackage, as_zip, parse
 from ...rulebook_files import check as validate
@@ -521,7 +521,7 @@ async def run_evaluation(version: str, s: Db, ident: Identity = Depends(editor))
     row, active = _pick(rows, version), _active(rows)
     if rulebook_store.status(row, rows, _now()) != "draft":
         raise HTTPException(409, "Solo se evalúan los borradores")
-    agents = {a: await active_agent_config(a) for a in [*AGENT_BY_KIND.values(), LINE_AGENT]}
+    agents = {a: await active_agent_config(a) for a in [*AGENT_BY_KIND.values(), LINE_AGENT, MATCHING]}
     saved = [c for a in READERS for c in await saved_cases(s, a)]
     recent = await s.scalars(
         select(Case)

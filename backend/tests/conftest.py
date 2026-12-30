@@ -26,6 +26,7 @@ from aip.contracts import (
     CasePatch,
     DocumentRef,
     Extraction,
+    Fit,
     Identity,
     LookupChoice,
     LookupStep,
@@ -34,7 +35,7 @@ from aip.contracts import (
     ProductConfig,
     RulesConfig,
 )
-from aip.llm import research
+from aip.llm import matching, research
 from aip.llm.client import from_structured
 from aip.lookups import CATALOGUE, LOOKUPS
 from aip.reference import BENEFICIARIES, SEED_POLICIES
@@ -118,6 +119,10 @@ class World:
         self.broken_lookup: str | None = None
         self.choose_error: str | None = None
         self.llm_error: str | None = None
+        # El agente de Encaje: falla, o contesta con otro modelo simulado. `matched` guarda los textos preguntados.
+        self.match_error: str | None = None
+        self.match_model = "perfecto"
+        self.matched: list[str] = []
         # Lo que devuelve la lectura, igual para todo o por nombre de fichero; sin ello, falla.
         self.read: Extraction | dict[str, Extraction] | None = None
         self.opened: list[str] = []
@@ -260,6 +265,21 @@ class World:
             if w.chooses:
                 return w.chooses(steps)
             return await research.choose(cfg, kind, about["actividad"], steps, [])
+
+        @activity.defn
+        async def match_terms(
+            kind: str,
+            asked: dict[str, Fit],
+            labels: dict[str, str],
+            hide: list[str],
+            health: bool,
+            cfg: AgentConfig,
+        ) -> dict[str, Fit]:
+            w.matched += [f.text for f in asked.values()]
+            if w.match_error or cfg.agent_id in w.killed:
+                raise ApplicationError("fallo", type=w.match_error or "KillSwitchActive", non_retryable=True)
+            cfg = cfg.model_copy(update={"model": w.match_model})
+            return await matching.match(cfg, kind, asked, labels, hide, health)
 
         @activity.defn
         async def run_lookup(tool: str, value: Any) -> dict[str, Any]:

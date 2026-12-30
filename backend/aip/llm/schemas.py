@@ -318,6 +318,27 @@ LOCATE_SCHEMA: dict[str, Any] = {
 
 
 # Qué Consulta quiere la Investigación a continuación.
+MATCH_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["fits"],
+    "properties": {
+        "fits": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "terms"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "terms": {"type": "array", "items": {"type": "string"}},
+                },
+            },
+        }
+    },
+}
+
+
 CHOICE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,

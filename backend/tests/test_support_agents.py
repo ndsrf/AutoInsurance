@@ -1,4 +1,4 @@
-"""Los agentes de apoyo (Comprobación, Privacidad y Correo): su examen y cómo se cambia el modelo de cada uno (ADR 020)."""
+"""Los agentes de apoyo (Comprobación, Privacidad, Correo y Encaje): su examen y cómo se cambia el modelo de cada uno (ADR 020)."""
 
 import pytest
 from fastapi import HTTPException
@@ -11,7 +11,7 @@ from aip.evals.runner import agent_config
 from aip.llm import mock_models
 from aip.services.gateway import governance
 
-AGENTS = (registry.VERIFICATION, registry.PRIVACY, registry.MAIL)
+AGENTS = (registry.VERIFICATION, registry.PRIVACY, registry.MAIL, registry.MATCHING)
 
 
 @pytest.mark.parametrize("agent", AGENTS)
@@ -44,7 +44,7 @@ async def test_each_one_is_promoted_on_its_own(agent, db):  # noqa: F811
     await draft(db, agent)
     report = await evaluate(db, agent)
     assert report["passed"] and report["kind"] == "language" and report["results"]
-    assert ("reading" in report) == (agent != registry.MAIL)
+    assert ("reading" in report) == (agent in registry.READING_HELPERS)
     assert (await promote(db, agent))["status"] == "active"
     reader = await core.load_agent_config(PROPERTY)
     versions = {c.agent_id: c.version for c in (reader, *reader.helpers)}

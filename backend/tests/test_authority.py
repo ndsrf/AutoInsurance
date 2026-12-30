@@ -410,6 +410,7 @@ async def test_an_automatic_decision_names_its_rules_and_who_answers_for_them(ha
     rules = final.data["automatic"]["rules"]
     assert [(r["rules"], r["version"]) for r in rules] == [
         ("property-uw-agent", "v1"),
+        ("matching-agent", "v1"),
         ("reglas de Compañía A", "v1"),
     ]
     assert rules[0]["responsible"] == {"sub": "admin.arch", "name": "Alex"}

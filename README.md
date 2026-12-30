@@ -40,7 +40,7 @@ flowchart TB
   clas -- "No se sabe de quién es" --> bandeja["Correos sin asignar<br/>elige una persona"]
   bandeja --> leer
   clas --> leer["Leer los datos, con página y cita<br/>código, y si no lo conoce, IA"]
-  leer --> reglas{"Reglas de la compañía<br/>código, sin IA"}
+  leer --> reglas{"Reglas de la compañía<br/>decide el código<br/>la IA dice qué palabra describe cada texto"}
   reglas -- "Falta un dato" --> broker["Se pide al bróker"]
   broker -- "Contesta, y lo confirma una persona" --> leer
   reglas -- "Todo claro" --> auto["Se aprueba o se rechaza solo"]
@@ -373,7 +373,7 @@ scripts, e2e             CLI, demo y navegador       data                   PDF,
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 23 casos del Golden Dataset, los 26 de lectura, los 11 de Investigación, los 43 de Clasificación y las 120 preguntas a los agentes de apoyo. Una aprobación indebida o un dato inventado lo bloquean |
+| `make eval` | Los 25 casos del Golden Dataset, los 26 de lectura, los 11 de Investigación, los 43 de Clasificación y las 156 preguntas a los agentes de apoyo. Una aprobación indebida o un dato inventado lo bloquean |
 | `make gates` | Rompe 22 reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |

@@ -15,6 +15,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Ingesta | `ingestion-agent`, `INGEST` en `backend/aip/llm/client.py` | Primer paso del Agente de extracción: localiza el fragmento literal donde está cada dato. Es la misma para todos los ramos. |
 | Interpretación | Agente de Property, de Life o de los demás Ramos, `INTERPRET` en `backend/aip/llm/client.py` | Segundo paso del Agente de extracción: dice qué vale cada dato a partir de los fragmentos de la Ingesta. |
 | Comprobación | `verification-agent`, `backend/aip/llm/check.py` | Agente distinto del que lee, que dice si cada cita apoya su valor, qué dato se ha quedado sin leer y si hay órdenes escondidas. Solo puede quitar confianza. |
+| Encaje | `matching-agent`, `backend/aip/llm/matching.py`, `backend/aip/rules/fitting.py` | Agente que dice qué palabras de las reglas de la Compañía describen lo que ha escrito el bróker. No decide: si cambia algo respecto a lo que está escrito, lo ve una persona. |
 | Investigación | `research-agent`, `backend/aip/workflows/research.py` | Bucle en el que un agente elige Consultas cuando la tarifa de un Ramo que lo pide, como Property, no reconoce la actividad. No clasifica ni pone precio: lo hace el Motor de reglas. |
 | Consulta | `backend/aip/lookups.py` | Pregunta a una fuente de una lista cerrada. En la Investigación la elige el agente, si está en su versión (`tool_allowlist`). Las de un Ramo están en su definición y se hacen siempre. |
 | Lectura | `backend/aip/llm/reading.py` | Paso de un PDF o un correo a datos con su página y su cita, antes de decidir nada con ellos. |
@@ -44,11 +45,11 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | SIU | Estado `SIU` | Unidad de investigación de fraude a la que se deriva un siniestro. |
 | Tope diario | `core.daily_payouts` | Suma máxima de pagos automáticos por día natural de Madrid, según las reglas de la Compañía (50.000 EUR en la A). |
 | Clave de idempotencia | Cabecera `Idempotency-Key` | Identificador que hace que repetir una petición no repita su efecto. |
-| Golden Dataset | `backend/aip/evals/golden_dataset.json` | Veintidós casos con resultado esperado que una versión de agente debe superar, más los Casos guardados. |
+| Golden Dataset | `backend/aip/evals/golden_dataset.json` | Veinticinco casos con resultado esperado que una versión de agente debe superar, más los Casos guardados. |
 | Golden Dataset de lectura | `backend/aip/evals/reading_dataset/` | Documentos y correos con los datos que hay que sacar de cada uno. Una versión que los lea peor que la activa no se promociona. |
 | Golden Dataset de Investigación | `backend/aip/evals/research_dataset.json` | Once actividades raras, con lo que contesta cada fuente y las Consultas que hay que hacer. Una versión de la Investigación debe superarlo para promocionarse. |
 | Golden Dataset de Clasificación | `backend/aip/evals/classification_dataset.json` | Cuarenta y tres documentos ficticios con su tipo. Una versión que acierte menos que la activa en un tipo, o que falle un documento médico, no se promociona. |
-| Golden Dataset de los agentes de apoyo | `verification_dataset.json`, `pii_dataset.json` y `mail_dataset.json` en `backend/aip/evals/` | Ciento veinte preguntas con su respuesta para la Comprobación, Privacidad y el Correo. Un visto bueno falso, un dato a la vista o un texto cortado bloquean la versión. |
+| Golden Dataset de los agentes de apoyo | `verification_dataset.json`, `pii_dataset.json`, `mail_dataset.json` y `matching_dataset.json` en `backend/aip/evals/` | Ciento cincuenta y seis preguntas con su respuesta para la Comprobación, Privacidad, el Correo y el Encaje. Un visto bueno falso, un dato a la vista, un texto cortado o una palabra repetida sin entenderla bloquean la versión. |
 | Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto: la decisión y los datos, o el tipo de un documento. Se suma al Golden Dataset de ese agente. |
 | Modelo simulado | `MODELS` en `backend/aip/llm/mock_models.py` | Sustituto de un modelo de IA que responde siempre igual. Los hay con defectos a propósito: `inventor`, `descuidado`… |
 | Modelo local | Proveedor `ollama` | Modelo de IA de verdad que se ejecuta con Ollama en una máquina propia, sin claves. |

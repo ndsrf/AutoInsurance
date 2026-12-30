@@ -24,7 +24,7 @@ with workflow.unsafe.imports_passed_through():
     from ..products import INITIAL
     from ..rulebook import section_of
     from ..rules import claims as rules
-    from ..rules import company
+    from ..rules import company, fitting
     from ..rules.finance import RULES_ENGINE
     from ..security.identity import current_identity
 
@@ -110,8 +110,17 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
             lob = self.policy["lob"]
             self.claim_rules = await self._claim_rules(lob)
             package = self.claim_rules.package if self.claim_rules else None
+            if package and self.version >= 14:
+                line = package.line(section_of(lob))
+                section = company.claims_section(package, lob)
+                words, labels = fitting.vocabulary(section, package), fitting.labels(section, package)
+                await self.fit(words, claim, labels, bool(line and line.on_people))
+                data["fits"] = {n: f.model_dump(mode="json") for n, f in self.fits.items()}
             self.cover = rules.coverage(
-                claim, self.policy, company.coverage_types(package, lob) if package else None
+                claim,
+                self.policy,
+                company.coverage_types(package, lob) if package else None,
+                self.fits.get("tipo"),
             )
             self.fraud = await run(
                 internal.score_fraud,
@@ -134,6 +143,7 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
                     package,
                     self.t["min_confidence"],
                     company.papers_of(self.replies),
+                    self.fits,
                 )
             else:
                 self.decision = rules.decide_claim(self.ex, self.cover, self.fraud, self.t)

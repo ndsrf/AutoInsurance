@@ -348,6 +348,14 @@ class Research(BaseModel):
     end: ResearchEnd = ResearchEnd.FAILED
 
 
+class Fit(BaseModel):
+    """Con qué palabras de las reglas de la Compañía encaja un texto, según el agente de Encaje."""
+
+    text: str
+    asked: list[str]  # las palabras por las que se preguntó
+    terms: list[str] | None = None  # None: nadie ha contestado
+
+
 class ReviewRequest(BaseModel):
     action: Action
     justification: str = ""

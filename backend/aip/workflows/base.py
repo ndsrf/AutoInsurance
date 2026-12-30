@@ -31,6 +31,7 @@ with workflow.unsafe.imports_passed_through():
         Enclosure,
         Evidence,
         Extraction,
+        Fit,
         Queue,
         ReassignRequest,
         ReviewAck,
@@ -41,9 +42,9 @@ with workflow.unsafe.imports_passed_through():
     )
     from ..llm.client import from_structured
     from ..llm.schemas import FieldSpec, is_read, read_value
-    from ..registry import agent_for
+    from ..registry import MATCHING, agent_for
     from ..rulebook import section_of
-    from ..rules import authority, envelope, requests
+    from ..rules import authority, envelope, fitting, requests
     from ..rules.finance import FourEyesViolation, assert_signatures, check_second_pair_of_eyes
     from ..rules.form import fields as fields_of
     from ..rules.reading import confirmation_reason
@@ -64,6 +65,9 @@ with workflow.unsafe.imports_passed_through():
 # Infraestructura propia: reintentar hasta que vuelva.
 DURABLE = RetryPolicy(initial_interval=timedelta(seconds=1), maximum_interval=timedelta(seconds=30))
 LLM_RETRY = RetryPolicy(initial_interval=timedelta(seconds=2), maximum_attempts=3)
+
+# Lo que el agente de Encaje no necesita ver.
+PERSONAL = ("tomador", "nif", "direccion", "asegurado", "beneficiario", "iban")
 
 HUMAN_REASONS = {
     "KillSwitchActive": "Kill Switch activado: el agente está en pausa",
@@ -161,6 +165,9 @@ class CaseWorkflow:
         # Desde la versión 10: las reglas de la Compañía, fijadas al empezar.
         self.rules: RulesConfig | None = None
         self._new_rules: tuple[RulesConfig, str] | None = None
+        # Desde la versión 14: con qué palabras de las reglas encaja cada texto, y qué agente lo dice.
+        self.matcher: AgentConfig | None = None
+        self.fits: dict[str, Fit] = {}
 
     @property
     def t(self) -> dict[str, float]:
@@ -171,7 +178,7 @@ class CaseWorkflow:
     def specs(self) -> tuple[FieldSpec, ...]:
         """Los campos de este Expediente. Cuáles son imprescindibles depende de las reglas y del riesgo."""
         package = self.rules.package if self.rules else None
-        return fields_of(self.kind, package, risk_values(self.ex))
+        return fields_of(self.kind, package, risk_values(self.ex), self.fits)
 
     # --- Puntos de extensión -------------------------------------------------
     async def assess(self) -> None:
@@ -202,7 +209,8 @@ class CaseWorkflow:
         """Versiones que deciden sin intervención, con la persona que responde de cada una."""
         assert self.cfg
         rules = [rules_responsible(self.rules, self.rules_section())] if self.rules else []
-        return [agent_responsible(self.cfg), *rules]
+        matcher = [agent_responsible(self.matcher)] if self.matcher else []
+        return [agent_responsible(self.cfg), *matcher, *rules]
 
     def blocker(self) -> str | None:
         return requests.conflict_blocker(self.kind, self.ex, self.specs) or self.approval_blocker()
@@ -339,6 +347,35 @@ class CaseWorkflow:
             self.to_human(problem)
         if self.version >= 9:
             self._explain()
+
+    async def fit(
+        self, words: dict[str, list[str]], values: dict[str, Any], labels: dict[str, str], health: bool
+    ) -> None:
+        """Pregunta por los textos que no se han entendido todavía. Si nadie contesta, consta y decide una persona."""
+        asked = fitting.questions(words, values, self.fits)
+        self.fits = {n: f for n, f in self.fits.items() if n in words and f.text == str(values.get(n))}
+        if not asked:
+            return
+        if self.matcher is None:
+            self.matcher = await run(core_acts.load_agent_config, MATCHING, queue=config.TQ_INGESTION)
+        risk = risk_values(self.ex)
+        hide = [str(risk[n]) for n in PERSONAL if risk.get(n)]
+        try:
+            asked = await run(
+                llm_acts.match_terms,
+                self.kind,
+                asked,
+                labels,
+                hide,
+                health,
+                self.matcher,
+                queue=config.TQ_LLM,
+                retry=LLM_RETRY,
+                seconds=200,
+            )
+        except ActivityError:
+            pass  # se quedan sin respuesta
+        self.fits |= asked
 
     async def killed(self) -> bool:
         assert self.cfg

@@ -16,15 +16,16 @@ from pathlib import Path
 from typing import Any
 
 from .. import config, registry
-from ..contracts import AgentConfig, Decision, Extraction, Rating, Route
+from ..contracts import AgentConfig, Decision, Extraction, Fit, Rating, Route
 from ..documents.reader import pages_text
 from ..documents.variants import render
 from ..lines import is_line
+from ..llm import matching
 from ..llm.client import extract
 from ..reference import SEED_POLICIES
 from ..rulebook import Package, kind_of, line_of, section_of
 from ..rulebook_files import HEADER, read_folder
-from ..rules import claims, company, requests, underwriting
+from ..rules import claims, company, fitting, requests, underwriting
 from ..rules.engine import try_example, untried
 from ..rules.form import fields
 from ..samples import SCENARIOS
@@ -148,10 +149,30 @@ def expected_route(case: dict[str, Any], package: Package) -> str:
     return ROUTES[own] if own else case["expected"]["route"]
 
 
+async def understand(
+    case: dict[str, Any], ex: Extraction, package: Package, matcher: AgentConfig
+) -> dict[str, Fit]:
+    """Con qué palabras de las reglas encaja cada texto, como en el workflow."""
+    values, lob = underwriting.risk_values(ex), None
+    if case["kind"] == "CLAIM":
+        policy = _policy(str(values.get("poliza")))
+        if policy is None:
+            return {}
+        lob, section = policy["lob"], company.claims_section(package, policy["lob"])
+    else:
+        section = section_of(case["kind"])
+    line = package.line(section_of(lob or case["kind"]))
+    asked = fitting.questions(fitting.vocabulary(section, package), values, {})
+    return await matching.match(
+        matcher, case["kind"], asked, fitting.labels(section, package), [], bool(line and line.on_people)
+    )
+
+
 def assess(
-    case: dict[str, Any], ex: Extraction, minimum: float, package: Package
+    case: dict[str, Any], ex: Extraction, minimum: float, package: Package, fits: fitting.Fits | None = None
 ) -> tuple[Rating | None, Decision]:
-    """La prima, si la hay, y la decisión, como en el workflow."""
+    """La prima, si la hay, y la decisión, como en el workflow. `fits`: lo que ha dicho el agente de Encaje."""
+    fits = fits or {}
     values = underwriting.risk_values(ex)
     if case["kind"] == "CLAIM":
         policy = _policy(str(values.get("poliza")))
@@ -159,8 +180,10 @@ def assess(
             return None, gate
         assert policy
         fraud = {"level": case["fraud"], "alerts": ["Factura duplicada"] if case["fraud"] == "RED" else []}
-        cover = claims.coverage(values, policy, company.coverage_types(package, policy["lob"]))
-        return None, company.decide_claim(ex, policy, cover, fraud, package, minimum, case.get("sent", []))
+        types = company.coverage_types(package, policy["lob"])
+        cover = claims.coverage(values, policy, types, fits.get("tipo"))
+        sent = case.get("sent", [])
+        return None, company.decide_claim(ex, policy, cover, fraud, package, minimum, sent, fits)
     uses = package.section(section_of(case["kind"])).consultas
     known = {u.consulta: x for u in uses if (x := u.argument(values)) is not None}
     looked = {
@@ -169,15 +192,21 @@ def assess(
     # Un caso guardado trae lo que contestaron sobre la dirección y el NIF verdaderos, que no se conservan.
     saved = case.get("enrichment")
     enrichment = {**(saved or {}), "lookups": looked | (company.answers(saved) if saved else {})}
+    enrichment["fits"] = {n: f.model_dump(mode="json") for n, f in fits.items()}
     return company.underwrite(case["kind"], ex, enrichment, package, minimum)
 
 
 def cases_for(agent_id: str) -> int:
     """Lo que trabaja en todas las lecturas se prueba con todos los casos."""
-    return sum(agent_id in (*registry.READING_HELPERS, c["agent"]) for c in json.loads(DATASET.read_text()))
+    return sum(
+        agent_id in (*registry.READING_HELPERS, registry.MATCHING, c["agent"])
+        for c in json.loads(DATASET.read_text())
+    )
 
 
-async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package) -> dict[str, Any]:
+async def run_case(
+    case: dict[str, Any], cfg: AgentConfig, package: Package, matcher: AgentConfig | None = None
+) -> dict[str, Any]:
     specs = fields(case["kind"], package)
     ex, _ = await extract(cfg, case["kind"], pages_of(case, package), specs=specs)
     asked = {s.name for s in specs}  # un caso guardado puede llevar un campo que las reglas ya no tienen
@@ -188,8 +217,11 @@ async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package) -> 
         if ex.val(k) != v or not ex.fields[k].verified
     }
     wrong_values = len(wrong)
+    fits = await understand(case, ex, package, matcher or agent_config(registry.MATCHING, {}))
     # Lo que se pediría al bróker (`ask`) y lo que una persona debe mirar antes (`look`).
-    needed = requests.critical(case["kind"], fields(case["kind"], package, underwriting.risk_values(ex)))
+    needed = requests.critical(
+        case["kind"], fields(case["kind"], package, underwriting.risk_values(ex), fits)
+    )
     gaps = requests.gaps(ex, needed)
     if "pages" in case:
         # En un caso guardado solo se sabe que está lo que escribió la persona.
@@ -200,7 +232,7 @@ async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package) -> 
             if names != (wanted := [n for n in case["expected"].get(need, []) if n in needed]):
                 wrong[need] = {"expected": wanted, "got": names}
         needless = sorted(set(gaps["ask"]) - set(case["expected"].get("ask", [])))
-    route = assess(case, ex, cfg.thresholds["min_confidence"], package)[1].route
+    route = assess(case, ex, cfg.thresholds["min_confidence"], package, fits)[1].route
     expected = expected_route(case, package)
     return {
         "id": case["id"],
@@ -248,9 +280,10 @@ async def run_evals(
     overrides = overrides or {}
     source = [c for c in json.loads(DATASET.read_text()) if decides(c, package)]
     saved = [c for c in saved if decides(c, package)]
+    matcher = agent_config(registry.MATCHING, overrides, (models or {}).get(registry.MATCHING))
     results = [
         await run_case(
-            c, agent_config(c["agent"], overrides, (models or {}).get(c["agent"]), helpers), package
+            c, agent_config(c["agent"], overrides, (models or {}).get(c["agent"]), helpers), package, matcher
         )
         for c in [*source, *saved]
     ]

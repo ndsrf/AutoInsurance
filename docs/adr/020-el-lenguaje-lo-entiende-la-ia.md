@@ -39,4 +39,4 @@ correo que se arrastra al contestar. Ampliar las listas no se acaba nunca, y sus
 - Los Expedientes abiertos antes de este cambio no tienen Comprobación: en sus lecturas nuevas, un sí o no, una opción o una cifra escrita con palabras los confirma una persona.
 - Una instalación que ya existe conserva sus prompts y umbrales anteriores hasta que se promocione un borrador.
 - La evaluación con la IA simulada prueba el recorrido y los controles. No dice cuánto acierta un modelo.
-- Las reglas de las Compañías todavía comparan textos por sus palabras (`contiene`, `valores`, coberturas). Es otro cambio, porque mueve decisiones y primas.
+- Las reglas de las Compañías comparaban textos por sus palabras. Lo cambia el [ADR 021](021-encaje-en-las-reglas.md).

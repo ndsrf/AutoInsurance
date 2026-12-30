@@ -123,6 +123,27 @@ En los correos, además, el agente de **Correo** separa lo que escribe el bróke
 En **Gobierno IA**, cada uno tiene su modelo, local o en la nube, su prompt y sus versiones. Se crea un borrador de uno, se evalúa junto a los demás tal
 como están en marcha y lo promociona otra persona. Los expedientes abiertos siguen con los agentes con los que empezaron. Ver [ADR 020](adr/020-el-lenguaje-lo-entiende-la-ia.md).
 
+### Las palabras de las reglas
+
+Las reglas de cada compañía nombran actividades, materiales, daños y coberturas con sus palabras. El bróker usa las suyas. Un agente aparte, el **Encaje**, dice qué palabras de
+la compañía describen cada texto, y el código decide dos veces: con ese significado y con lo que está escrito.
+
+| El bróker escribe | Según las letras | Según el Encaje | Qué pasa |
+| --- | --- | --- | --- |
+| Taller de pirotecnia | Excluida | Excluida | Se rechaza solo |
+| Venta de petardos | No la conoce | Es pirotecnia | Lo ve una persona, con la propuesta de rechazo |
+| Suministros de minería, excepto explosivos | Excluida | No es explosivos | Lo ve una persona |
+| Oficina de ventas, sin almacén | Paga como almacén | Paga como oficina | Lo ve una persona, con la prima de oficina |
+
+También se usa para la causa de un siniestro («gotera» es agua) y para la cobertura que pide un Suplemento («rotura de lunas» es Cristales).
+
+- Si el agente está en pausa o no responde, decide una persona.
+- Si una expresión se repite mucho, añádela a las reglas: con la palabra exacta no hace falta preguntar.
+- `./seguros ver` enseña en `encaje` lo que ha entendido.
+- Los expedientes que ya estaban abiertos siguen comparando las letras.
+
+Ver [ADR 021](adr/021-encaje-en-las-reglas.md).
+
 ### El Golden Dataset de lectura
 
 Son 26 documentos y correos con los datos que hay que sacar de cada uno: formato conocido, formato cambiado, logo y tabla, carta,
@@ -132,7 +153,7 @@ puede promocionar. El informe dice en qué paso se perdió el dato.
 ![Un borrador de la Ingesta evaluado formato a formato frente a la versión activa](capturas/ingesta-por-formato.webp)
 
 Los ficheros y [cómo añadir uno](../backend/aip/evals/reading_dataset/README.md) están en `backend/aip/evals/reading_dataset`.
-Privacidad, Comprobación y Correo tienen además su propio examen, con 120 preguntas.
+Privacidad, Comprobación, Correo y Encaje tienen además su propio examen, con 156 preguntas.
 Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave o un [modelo local](#un-modelo-local-sin-claves).
 
 ## Qué pasa si la tarifa no conoce la actividad

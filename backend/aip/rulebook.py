@@ -9,7 +9,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Literal
 
@@ -243,8 +243,8 @@ class Group(Strict):
     si_dice: list[Word] = Field(min_length=1)
     salvo: list[Word] = []
 
-    def fits(self, text: str) -> bool:
-        return any(w in text for w in self.si_dice) and not any(w in text for w in self.salvo)
+    def fits(self, says: Callable[[str], bool]) -> bool:
+        return any(map(says, self.si_dice)) and not any(map(says, self.salvo))
 
 
 class Grouping(Strict):
@@ -311,12 +311,14 @@ class OwnField(Readable):
         missing = self.si_falta not in ("pedir", "si_se_usa")
         return Fact(self.id, self.etiqueta, type_, (self.id,), tuple(options), missing)
 
-    def value(self, raw: Any) -> Any:
-        """El dato como lo usan las reglas."""
+    def value(self, raw: Any, says: Callable[[str], bool] | None = None) -> Any:
+        """El dato como lo usan las reglas. `says`: si el texto habla de una palabra; sin él, si la contiene."""
         if self.agrupa is None or raw is None or raw in self.agrupa.options():
             return raw
         text = str(raw).lower()
-        return next((g.es for g in self.agrupa.grupos if g.fits(text)), self.agrupa.resto)
+        return next(
+            (g.es for g in self.agrupa.grupos if g.fits(says or text.__contains__)), self.agrupa.resto
+        )
 
 
 class Derived(Strict):

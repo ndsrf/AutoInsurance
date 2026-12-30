@@ -12,13 +12,13 @@ from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
 from ... import rulebook_store, staffing, workflow_versions
-from ...contracts import Identity
+from ...contracts import Fit, Identity
 from ...db import Case, LlmCall, dump
 from ...lines import FIXED, is_line
 from ...llm.client import Attempt, Tracer
 from ...llm.schemas import SPECS, FieldSpec, is_read
 from ...rulebook import Package, kind_of, section_of
-from ...rules import authority
+from ...rules import authority, fitting
 from ...rules.form import fields
 from ...security.access import UW, can_open, can_see, kinds_for
 from ...storage import store_trace, unfiled_key
@@ -91,11 +91,17 @@ async def forms_now(s: AsyncSession) -> dict[str, tuple[FieldSpec, ...]]:
     return {kind: fields(kind, package) for kind in [*fixed, *(kind_of(x.id) for x in package.ramos)]}
 
 
+def fits_of(case: Case) -> dict[str, Fit]:
+    """Cómo se entendió cada texto al decidir."""
+    data = case.data or {}
+    return fitting.of(data.get("fits") or (data.get("enrichment") or {}).get("fits"))
+
+
 async def fields_of(s: AsyncSession, case: Case) -> tuple[FieldSpec, ...]:
     """Los de las reglas que el Expediente tiene fijadas. Lo que no se aplica a ese riesgo no es obligatorio."""
     read = ((case.data or {}).get("extraction") or {}).get("fields", {})
     values = {k: f["value"] for k, f in read.items() if f.get("value") is not None}
-    return fields(case.kind, await rulebook_store.of_case(s, case), values)
+    return fields(case.kind, await rulebook_store.of_case(s, case), values, fits_of(case))
 
 
 def counter(s: AsyncSession, source: str, digest: str) -> Tracer:

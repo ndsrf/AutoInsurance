@@ -1,13 +1,13 @@
-"""Activities que llaman al modelo (tq-llm-agents): leer un documento y elegir una Consulta. No tienen credenciales de PAS ni de banco."""
+"""Activities que llaman al modelo (tq-llm-agents): leer un documento, elegir una Consulta y encajar un texto en las reglas. No tienen credenciales de PAS ni de banco."""
 
 from dataclasses import asdict
 
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from ..contracts import AgentConfig, DocumentRef, Extraction, LookupChoice, LookupStep
+from ..contracts import AgentConfig, DocumentRef, Extraction, Fit, LookupChoice, LookupStep
 from ..db import LlmCall, RuleVersion, Session
-from ..llm import research
+from ..llm import matching, research
 from ..llm.client import Attempt, Tracer
 from ..llm.reading import read_document
 from ..rulebook_store import package_of
@@ -85,4 +85,14 @@ async def choose_lookup(
     )
 
 
-ACTIVITIES = [extract_document, choose_lookup]
+@activity.defn
+async def match_terms(
+    kind: str, asked: dict[str, Fit], labels: dict[str, str], hide: list[str], health: bool, cfg: AgentConfig
+) -> dict[str, Fit]:
+    """Con qué palabras de las reglas encaja cada texto."""
+    workflow_id = activity.info().workflow_id
+    trace = _tracer(workflow_id, None)
+    return await matching.match(cfg, kind, asked, labels, hide, health, reservation(cfg, workflow_id), trace)
+
+
+ACTIVITIES = [extract_document, choose_lookup, match_terms]

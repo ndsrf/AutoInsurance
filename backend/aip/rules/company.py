@@ -10,11 +10,12 @@ from datetime import date
 from typing import Any
 
 from .. import lines
-from ..contracts import Decision, DocType, Evidence, Extraction, Gap, ProductTerms, Rating, Route
+from ..contracts import Decision, DocType, Evidence, Extraction, Fit, Gap, ProductTerms, Rating, Route
 from ..lookups import LINE_LOOKUPS
 from ..rulebook import LOOKUP_FACTS, Line, Package, line_of, section_of
-from . import engine
+from . import claims, engine, fitting
 from .engine import Data, Fired, judge
+from .fitting import says
 from .form import fields
 from .underwriting import (
     activity_rate,
@@ -74,10 +75,10 @@ def risk_data(
     unclear: set[str] | None = None,
 ) -> Data:
     """`unclear`: campos vacíos que quizá estén en el documento sin haberse entendido."""
-    section = section_of(kind)
+    section, fits = section_of(kind), fitting.of(enrichment.get("fits"))
     line: Line = package.section(section)
     data = _looked_up(line, risk, enrichment)
-    own = engine.own_data(section, package, risk, unclear)
+    own = engine.own_data(section, package, risk, unclear, fits)
     values = {line.suma.campo: risk.get(line.suma.campo)} | data.values | own.values
     # Si la tarifa no reconoce lo declarado, vale la clase que confirmó la Investigación.
     known = (enrichment.get("activity") or {}).get("tariff_class")
@@ -87,6 +88,7 @@ def risk_data(
         {line.investigacion.actividad: known} if line.investigacion and known else {},
         own.not_applicable,
         own.surcharged,
+        fits,
     )
 
 
@@ -94,12 +96,14 @@ def _unclear(ex: Extraction) -> set[str]:
     return {name for name, f in ex.fields.items() if f.value is None and f.gap == Gap.UNCLEAR}
 
 
-def incomplete(kind: str, risk: dict[str, Any], package: Package) -> list[str]:
+def incomplete(
+    kind: str, risk: dict[str, Any], package: Package, fits: fitting.Fits | None = None
+) -> list[str]:
     """Campos que faltan para poder calcular la prima."""
     needed = engine.priced_fields(section_of(kind), package)
     return [
         s.name
-        for s in fields(kind, package, risk)
+        for s in fields(kind, package, risk, fits)
         if s.critical and s.name in needed and risk.get(s.name) is None
     ]
 
@@ -119,10 +123,15 @@ def _trusted(section: str, package: Package, fired: list[Fired], ex: Extraction,
 
 
 def doubts(
-    kind: str, ex: Extraction, package: Package, minimum: float, section: str | None = None
+    kind: str,
+    ex: Extraction,
+    package: Package,
+    minimum: float,
+    section: str | None = None,
+    fits: fitting.Fits | None = None,
 ) -> list[str]:
     """Lo crítico y lo que usan las reglas de esta Compañía: ninguna decide con un dato sin verificar."""
-    specs = fields(kind, package, risk_values(ex))
+    specs = fields(kind, package, risk_values(ex), fits)
     out = critical_doubts(kind, ex, minimum, specs)
     used = engine.used_fields(section or section_of(kind), package)
     for spec in specs:
@@ -141,19 +150,36 @@ def doubts(
 def underwrite(
     kind: str, ex: Extraction, enrichment: dict[str, Any], package: Package, minimum: float
 ) -> tuple[Rating | None, Decision]:
-    """Prima y decisión de una solicitud. Sin todos los datos no hay prima."""
-    section, risk = section_of(kind), risk_values(ex)
+    """Prima y decisión de una solicitud, con lo que ha entendido el agente de Encaje (`enrichment["fits"]`).
+
+    Se decide también con las palabras tal cual. Si no sale lo mismo, la prima es la del agente y decide una persona."""
+    rating, said = _underwrite(kind, ex, enrichment, package, minimum)
+    if not (fits := fitting.of(enrichment.get("fits"))):
+        return rating, said
+    literal = {k: v for k, v in enrichment.items() if k != "fits"}
+    other, written = _underwrite(kind, ex, literal, package, minimum)
+    labels = fitting.labels(section_of(kind), package)
+    return rating, fitting.agree(said, written, (rating, said) == (other, written), fits, labels)
+
+
+def _underwrite(
+    kind: str, ex: Extraction, enrichment: dict[str, Any], package: Package, minimum: float
+) -> tuple[Rating | None, Decision]:
+    """Sin todos los datos no hay prima."""
+    section, risk, fits = section_of(kind), risk_values(ex), fitting.of(enrichment.get("fits"))
     data = risk_data(kind, risk, enrichment, package, _unclear(ex))
     # Sin lo que siempre da una Consulta tampoco hay prima, aunque la solicitud esté completa.
     unanswered = any(not package.facts(section)[name].may_miss for name in data.unknown)
-    verdict = judge(section, package, data, complete=not (unanswered or incomplete(kind, risk, package)))
+    verdict = judge(
+        section, package, data, complete=not (unanswered or incomplete(kind, risk, package, fits))
+    )
     rejects = _trusted(section, package, verdict.of("rechazar"), ex, minimum)
     if rejects and not package.section(section).proposes_rejection:
         return verdict.rating, Decision(route=Route.AUTO_REJECT, reasons=rejects)
 
     reasons = [f"Propuesta de rechazo. {r}" for r in rejects]
     reasons += [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]
-    reasons += doubts(kind, ex, package, minimum)
+    reasons += doubts(kind, ex, package, minimum, fits=fits)
     researched = (enrichment.get("research") or {}).get("reasons", [])
     reasons += researched
     reviews = verdict.reviews()
@@ -187,7 +213,11 @@ def needs_research(
     )
     if about is None or terms is None or activity_rate(risk.get(about.actividad), terms) is not None:
         return False
-    if incomplete(kind, risk, package) or ex.injection_flags or not sure(ex, about.actividad, minimum):
+    if (
+        incomplete(kind, risk, package, fitting.of(enrichment.get("fits")))
+        or ex.injection_flags
+        or not sure(ex, about.actividad, minimum)
+    ):
         return False
     return not will_reject(kind, ex, enrichment, package, minimum)
 
@@ -265,18 +295,23 @@ def unmoved(package: Package, lob: str) -> list[str]:
 
 
 def line_changes(
-    lob: str, changes: dict[str, Any], package: Package, terms: dict[str, Any] | None = None
+    lob: str,
+    changes: dict[str, Any],
+    package: Package,
+    terms: dict[str, Any] | None = None,
+    fit: Fit | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """Cambian la suma, las coberturas y, si el Ramo la tiene, la dirección. De lo demás decide una persona.
 
     `terms`: la póliza, desde la versión 13. Antes, solo un Ramo con siniestros propios miraba sus coberturas.
+    `fit`: con qué cobertura encaja la que pide, si no la llama por su nombre.
     """
     out, why, line = dict(changes), [], package.section(section_of(lob))
     if "direccion" in out and not any(f.id == "direccion" for f in line.campos):
         del out["direccion"]
         why.append("Pide cambiar la dirección, que la póliza de este ramo no guarda")
     if terms is not None:
-        out, unknown = offered_coverages(out, terms, line.condiciones.coberturas)
+        out, unknown = offered_coverages(out, terms, line.condiciones.coberturas, fit)
         return out, [*why, *unknown]
     if line.siniestros is None:
         return out, why  # sus coberturas son las comunes a varios ramos
@@ -332,7 +367,7 @@ def decide_endorsement(
             "ramo": section_of(policy["lob"]),
             "suma_nueva": new,
             "aumento_suma": new / old - 1 if new and old else None,
-            "cobertura_nueva": ex.val("cobertura") if "coberturas" in changes else None,
+            "cobertura_nueva": changes["coberturas"][-1] if "coberturas" in changes else None,
             "zona_nueva": _new_zone(enrichment) if "direccion" in changes else None,
             "variacion_prima": delta,
         }
@@ -360,13 +395,17 @@ def coverage_types(package: Package, lob: str | None = None) -> dict[str, str]:
 
 
 def missing_papers(
-    package: Package, lob: str | None, kind: Any, sent: Iterable[DocType | str | None]
+    package: Package,
+    lob: str | None,
+    kind: Any,
+    sent: Iterable[DocType | str | None],
+    fit: Fit | None = None,
 ) -> list[str]:
     """Documentos que el ramo exige para ese tipo de siniestro y no han llegado."""
-    section, text, have = claims_section(package, lob), str(kind or "").lower(), set(sent)
+    section, text, have = claims_section(package, lob), str(kind or ""), set(sent)
     if not line_of(section):
         return []
-    damage = next((t for t in package.section(section).condiciones.tipos if t.tipo in text), None)
+    damage = next((t for t in package.section(section).condiciones.tipos if says(t.tipo, text, fit)), None)
     wanted = [PAPERS[d] for d in damage.documentos] if damage else []
     return [
         f"Falta {name}, que el ramo exige para «{damage.tipo}»" for type_, name in wanted if type_ not in have
@@ -386,8 +425,31 @@ def decide_claim(
     package: Package,
     minimum: float,
     sent: Iterable[DocType | str | None] = (),
+    fits: fitting.Fits | None = None,
 ) -> Decision:
-    """`sent`: qué son los documentos que acompañan al parte."""
+    """`sent`: qué son los documentos que acompañan al parte. `fits`: cómo entiende el agente de Encaje su tipo.
+
+    Con ello se decide también con las palabras tal cual: si no sale lo mismo, decide una persona."""
+    sent = list(sent)
+    said = _decide_claim(ex, policy, cover, fraud, package, minimum, sent, fits or {})
+    if not fits:
+        return said
+    labels = fitting.labels(claims_section(package, policy.get("lob")), package)
+    literal = claims.coverage(risk_values(ex), policy, coverage_types(package, policy.get("lob")))
+    written = _decide_claim(ex, policy, literal, fraud, package, minimum, sent, {})
+    return fitting.agree(said, written, (said, cover) == (written, literal), fits, labels)
+
+
+def _decide_claim(
+    ex: Extraction,
+    policy: dict[str, Any],
+    cover: dict[str, Any],
+    fraud: dict[str, Any],
+    package: Package,
+    minimum: float,
+    sent: Iterable[DocType | str | None],
+    fits: fitting.Fits,
+) -> Decision:
     section = claims_section(package, policy.get("lob"))
     # El rojo del motor externo bloquea toda automatización, sin excepciones.
     if fraud["level"] == "RED":
@@ -407,7 +469,8 @@ def decide_claim(
                 "importe_a_pagar": cover["payable"],
                 "semaforo_fraude": LIGHTS.get(fraud["level"]),
                 "dias_desde_efecto": days,
-            }
+            },
+            fits=fits,
         ),
     )
     referred = _trusted(section, package, verdict.of("siu"), ex, minimum)
@@ -419,7 +482,7 @@ def decide_claim(
         )
     reasons = [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]
     reasons += doubts("CLAIM", ex, package, minimum, section)
-    reasons += missing_papers(package, policy.get("lob"), claim.get("tipo"), sent)
+    reasons += missing_papers(package, policy.get("lob"), claim.get("tipo"), sent, fits.get("tipo"))
     if cover["covered"] is None:
         reasons.append("Tipo de siniestro sin cobertura asociada")
     if fraud["level"] != "GREEN":

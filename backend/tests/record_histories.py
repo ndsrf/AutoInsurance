@@ -127,6 +127,24 @@ async def property_corrected(h):
     return handle
 
 
+async def property_other_words_open(h):
+    """Una exclusión dicha con otras palabras: la entiende el agente de Encaje y decide una persona."""
+    data = scenario("property_auto") | {"actividad": "Venta de petardos"}
+    handle = await h.start("LineUnderwritingWorkflow", case_input("PROPERTY", "SOL", data), "SOL-petardos")
+    await reviewing(h, handle)
+    return handle
+
+
+async def endorsement_other_words_open(h):
+    mine = policy("POL-2026-1002") | {"rules_version": "v1"}
+    h.world.policies[mine["id"]] = mine
+    data = scenario("endorsement_auto") | {"cobertura": "Rotura de lunas"}
+    inp = case_input("ENDORSEMENT", "SUP", data)
+    handle = await h.start("EndorsementWorkflow", inp, inp.case_id)
+    await reviewing(h, handle)
+    return handle
+
+
 async def property_researched(h):
     """La tarifa no reconoce la actividad: el agente consulta y se aprueba con la clase confirmada."""
     handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_rare_activity")
@@ -347,6 +365,8 @@ SITUATIONS = [
     ciber_auto,
     ciber_waiting_open,
     ciber_claim_open,
+    property_other_words_open,
+    endorsement_other_words_open,
     ciber_endorsement_open,
     property_auto,
     property_one_signature_open,

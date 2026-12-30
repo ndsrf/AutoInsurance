@@ -36,7 +36,7 @@ with workflow.unsafe.imports_passed_through():
     from ..products import INITIAL, INITIAL_VERSION, LABELS
     from ..registry import RESEARCH
     from ..rulebook import Line, LineTerms, Package, section_of
-    from ..rules import company
+    from ..rules import company, fitting
     from ..rules import research as research_rules
     from ..rules import underwriting as rules
 
@@ -90,6 +90,11 @@ class UnderwritingWorkflow(CaseWorkflow):
         """Las Consultas que pide la definición del Ramo y, si hace falta, la Investigación de su actividad."""
         assert self.rules
         found = await ask_lookups(self.rules.package, self.kind, risk)
+        if self.version >= 14:
+            section, package = section_of(self.kind), self.rules.package
+            words, labels = fitting.vocabulary(section, package), fitting.labels(section, package)
+            await self.fit(words, risk, labels, self.line.on_people)
+            found["fits"] = {n: f.model_dump(mode="json") for n, f in self.fits.items()}
         if company.needs_research(self.kind, self.ex, found, self.rules.package, self.t["min_confidence"]):
             found |= await self._research(risk)
         return found
@@ -413,6 +418,13 @@ class EndorsementWorkflow(CaseWorkflow):
         extra = [s.name for s in SPECS["ENDORSEMENT"] if s.label in self.missing]
         return [*super().needed(), *extra]
 
+    async def _fit_cover(self, line: Line | None, terms: dict[str, Any]) -> None:
+        """Con cuál de las coberturas del Ramo o de la póliza encaja la que se pide."""
+        assert line
+        offered = list(dict.fromkeys([*line.condiciones.coberturas, *terms.get("coberturas", [])]))
+        asked = {"cobertura": self.changes["coberturas"][-1]} if "coberturas" in self.changes else {}
+        await self.fit({"cobertura": offered}, asked, {"cobertura": "Cobertura adicional"}, line.on_people)
+
     async def assess(self) -> None:
         number = self.ex.val("poliza")
         self.policy = await run(pas.pas_get_policy, str(number), queue=config.TQ_PAS) if number else None
@@ -447,8 +459,14 @@ class EndorsementWorkflow(CaseWorkflow):
                 self.missing = rules.missing_policy_facts(needed, facts)
             if self.tariff and as_line:
                 package = self.tariff.package
+                if self.version >= 14:
+                    await self._fit_cover(package.line(section_of(lob)), terms)
                 self.changes, unsupported = company.line_changes(
-                    lob, self.changes, package, terms if self.version >= 13 else None
+                    lob,
+                    self.changes,
+                    package,
+                    terms if self.version >= 13 else None,
+                    self.fits.get("cobertura"),
                 )
                 skip = company.unmoved(package, lob) if self.version >= 12 else ()
                 enrichment = await ask_lookups(package, lob, facts, skip)
@@ -494,6 +512,8 @@ class EndorsementWorkflow(CaseWorkflow):
                 "diff": rules.endorsement_diff(self.changes, terms),
                 "policy": {"id": self.policy["id"], "status": self.policy["status"], "terms": terms},
             }
+            if self.version >= 14:
+                data["fits"] = {n: f.model_dump(mode="json") for n, f in self.fits.items()}
             if self.product:
                 data["product"] = {"lob": lob, "version": self.product.version}
         if self.rules:

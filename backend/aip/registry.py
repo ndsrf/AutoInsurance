@@ -35,6 +35,8 @@ PRIVACY = "privacy-agent"
 MAIL = "mail-agent"
 # Dice qué es cada documento al recibirlo, antes de que haya Expediente.
 CLASSIFICATION = "classification-agent"
+# Dice con qué palabras de las reglas de la Compañía encaja un texto del bróker.
+MATCHING = "matching-agent"
 # Elige Consultas cuando la tarifa no reconoce una actividad. Es el único que elige: las listas de los
 # demás describen lo que su workflow consulta siempre.
 RESEARCH = "research-agent"
@@ -55,6 +57,7 @@ AGENTS = [
     _agent(VERIFICATION, "Comprobación", [], {"token_budget": 20_000}),
     _agent(PRIVACY, "Privacidad", [], {"token_budget": 20_000}),
     _agent(MAIL, "Correo", [], {"token_budget": 20_000}),
+    _agent(MATCHING, "Encaje", [], {"token_budget": 20_000}),
     _agent(
         RESEARCH,
         "Investigación",

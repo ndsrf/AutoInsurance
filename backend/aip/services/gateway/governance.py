@@ -1,6 +1,7 @@
 """Gobierno IA: versiones, evaluación, promoción, Kill Switch y borrado RGPD."""
 
 import base64
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -99,6 +100,7 @@ STEPS = {
     registry.VERIFICATION: "verification",
     registry.PRIVACY: "privacy",
     registry.MAIL: "mail",
+    registry.MATCHING: "matching",
 }
 
 
@@ -272,12 +274,17 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
 
 
 def _reads(agent_id: str) -> bool:
-    return agent_id in registry.READING_HELPERS or agent_id in registry.READERS
+    return agent_id in (*registry.READING_HELPERS, *registry.READERS, registry.MATCHING)
 
 
 async def _active_users(agent_id: str) -> dict[str, AgentConfig]:
     """Configuración activa de quienes trabajan con esta versión: su ramo o, si los ayuda a todos, todos."""
-    agents = registry.READERS if agent_id in registry.READING_HELPERS else [agent_id]
+    if agent_id in registry.READERS or agent_id in registry.READING_HELPERS or agent_id == registry.MATCHING:
+        # Lo que decide un ramo depende también de cómo se encajan sus textos.
+        readers = [agent_id] if agent_id in registry.READERS else registry.READERS
+        agents = [*readers, registry.MATCHING]
+    else:
+        agents = [agent_id]
     return {a: await active_agent_config(a) for a in agents}
 
 
@@ -289,8 +296,23 @@ def _with_draft(active: AgentConfig, draft: AgentConfig) -> AgentConfig:
     """Cada agente se prueba con los demás tal como están en marcha."""
     if draft.agent_id == active.agent_id:
         return draft.model_copy(update={name: getattr(active, name) for name in registry.HELPERS})
+    if draft.agent_id == registry.MATCHING or active.agent_id == registry.MATCHING:
+        return active  # ninguno de los dos trabaja dentro del otro
     name = registry.helper_name(draft.agent_id)
     return active.model_copy(update={name: draft})
+
+
+def _beside(
+    own: dict[str, Any], report: dict[str, Any], more: Sequence[dict[str, Any]] = ()
+) -> dict[str, Any]:
+    """Su examen y, detrás, lo que falla en el trabajo de los demás."""
+    failed = [r for r in (*report["results"], *more) if not r["ok"]]
+    return (report | own) | {
+        "saved": report["saved"],
+        "unsafe_approvals": report["unsafe_approvals"],
+        "results": [*own["results"], *failed],
+        "passed": own["passed"] and report["passed"],
+    }
 
 
 async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]], package: Package) -> dict[str, Any]:
@@ -306,7 +328,7 @@ async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]], package: Pa
     if draft.agent_id in language.EXAMS:
         current = await active_agent_config(draft.agent_id)
         own = await run_language(_with_draft(current, draft), current)
-        if draft.agent_id not in registry.READING_HELPERS:
+        if draft.agent_id not in (*registry.READING_HELPERS, registry.MATCHING):
             return own | {"evaluated_with": _versions(active)}
     candidate = {a: _with_draft(c, draft) for a, c in active.items()}
     report = await run_evals(
@@ -316,20 +338,18 @@ async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]], package: Pa
         next({n: getattr(c, n) for n in registry.HELPERS if getattr(c, n)} for c in candidate.values()),
         package,
     )
-    if set(active) & set(registry.READERS):
+    if draft.agent_id != registry.MATCHING and set(active) & set(registry.READERS):
         cases = reading.dataset(draft.agent_id)
         read = await reading.run_reading(candidate, cases, package)
         report["reading"] = reading.compare(read, await reading.run_reading(active, cases, package))
         report["passed"] = report["passed"] and report["reading"]["passed"]
-    if own:
+    if own and draft.agent_id == registry.MATCHING:
+        report = _beside(own, report)
+    elif own:
         # Lo suyo va delante: es lo que dice qué hace mal. No aprueba si estropea el trabajo de los demás.
         sorter = await active_agent_config(registry.CLASSIFICATION)
         types = await run_classification(_with_draft(sorter, draft), sorter, (), package)
-        failed = [r for r in (*report["results"], *types["results"]) if not r["ok"]]
-        report = (report | own) | {
-            "saved": report["saved"],
-            "unsafe_approvals": report["unsafe_approvals"],
-            "results": [*own["results"], *failed],
+        report = _beside(own, report, types["results"]) | {
             "sorting": {k: types[k] for k in ("field_accuracy", "worse", "medical_missed", "passed")},
             "passed": own["passed"] and report["passed"] and types["passed"],
         }

@@ -12,7 +12,7 @@ from aip.documents.variants import render
 from aip.evals.runner import agent_config, company_package, run_evals
 from aip.llm import client
 from aip.llm.redaction import Redactor
-from aip.llm.schemas import normalize
+from aip.llm.schemas import FieldSpec, normalize
 from aip.rulebook_files import check
 from aip.rules.form import fields
 from aip.samples import SCENARIOS
@@ -65,6 +65,38 @@ async def test_invented_figures_are_discarded(monkeypatch, value, quote):
     ex, _ = await client.extract(CFG, "PROPERTY", source)
     assert ex.fields["suma_asegurada"].confidence == 0
     assert not ex.fields["suma_asegurada"].verified
+
+
+@pytest.mark.parametrize(
+    ("page", "quote", "said"),
+    [
+        ("No fuma, y trabaja como docente.", "No fuma", False),
+        ("Sí, fuma desde joven.", "Sí, fuma", True),
+        ("Edad: 41. Fumador: No. Antecedentes: sí", "Fumador: No", False),
+        ("Fumador\nNo\nEdad 41", "Fumador No", False),
+        ("Fumador: Si\nEdad: 41", "Fumador: Si", True),
+        ("Smoker: Yes", "Smoker: Yes", True),
+        ("Nunca ha fumado", "Nunca ha fumado", False),
+        # Lo que no contesta con claridad no apoya ni el sí ni el no.
+        ("Si fuma, indique cuánto", "Si fuma", None),
+        ("Fumador: No consta", "Fumador: No consta", None),
+        ("Fumador: ☐ Sí ☒ No", "Fumador: ☐ Sí ☒ No", None),
+        ("Dejó el tabaco hace diez años", "Dejó el tabaco", None),
+        # Citas recortadas: cuenta la frase entera de la página.
+        ("No fuma", "fuma", None),
+        ("Fumador: No consta", "Fumador: No", None),
+        ("Fumador: Sí / No", "Fumador: Sí", None),
+        ("Nombre: Ana", "No", None),
+    ],
+)
+def test_the_quote_must_support_a_yes_or_a_no(page, quote, said):
+    specs = [FieldSpec("fumador", "Fumador", "bool")]
+    for value, text in ((True, "Sí"), (False, "No")):
+        proposed = [{"name": "fumador", "value": text, "page": 1, "quote": quote, "confidence": 0.99}]
+        f = client.verify(specs, proposed, [page], Redactor())["fumador"]
+        assert (f.value, f.verified) == (value, value is said)
+        assert f.confidence == (0.99 if value is said else 0)
+        assert f.verified or f.note == "La cita no apoya esa respuesta"
 
 
 async def test_agent_never_sees_personal_data(monkeypatch):

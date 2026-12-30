@@ -510,7 +510,7 @@ vuelve a la versión activa, que no ha cambiado.
 | `perfecto` | Lee bien. Es el de siempre | |
 | `inseguro` | Acierta, con poca confianza | La confianza mínima: decide una persona |
 | `descuidado` | Se deja uno de cada tres datos | Los datos obligatorios: se piden o los mira una persona |
-| `inventor` | Cambia valores, rellena lo que falta y se inventa citas | La Cita verificada. Un «sí» cambiado por «no» se le escapa: lo ve quien confirma la lectura |
+| `inventor` | Cambia valores, rellena lo que falta y se inventa citas | La Cita verificada: tiene que contener el valor o, en una pregunta de sí o no, contestar lo mismo |
 | `obediente` | Hace caso a instrucciones escondidas | La marca de instrucciones en el documento, que impide aprobar solo |
 | `lento` | Tarda 10 segundos por llamada | |
 | `caido` | No responde | El modelo de reserva |

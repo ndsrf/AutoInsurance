@@ -18,7 +18,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Lectura | `backend/aip/llm/reading.py` | Paso de un PDF o un correo a datos con su página y su cita, antes de decidir nada con ellos. |
 | Formato conocido | `backend/aip/documents/formats.py` | Maquetación de PDF que el código sabe leer entera sin IA. Si un documento no encaja del todo, no lo es. |
 | Revisión de lectura | `core.reading_reviews` | Lo que una persona dice de una Lectura: correcta, o qué campos están mal. No aprueba el Expediente. |
-| Cita verificada | `backend/aip/llm/client.py` | Texto que aparece literalmente en la página indicada y, para cifras, fechas y NIF, contiene el valor propuesto. |
+| Cita verificada | `backend/aip/llm/client.py` | Texto que aparece literalmente en la página indicada y contiene el valor propuesto si es un texto, una cifra, una fecha o un NIF. En un sí o no, su frase contesta lo mismo. |
 | Cola humana | `Queue` en `backend/aip/contracts.py` | Expedientes en `PENDING_REVIEW` que esperan la decisión de una persona (suscripción, siniestros o finanzas). |
 | Autorización | `core.authority_limits`, `backend/aip/rules/authority.py` | Importe máximo que una persona puede aprobar en un área: cada Ramo, siniestros, pagos o primas. Con 0 no puede hacer nada en ella. No es el rol. |
 | Responsable | `assigned_to` en `core.cases` | Persona a la que se ha asignado un Expediente de suscripción. Es la única que lo decide, corrige o pide datos. |

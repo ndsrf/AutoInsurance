@@ -68,8 +68,17 @@ async def test_code_rejects_what_the_inventor_says(playground):
     good, invented = await read("perfecto"), await read("inventor")
     for name, f in invented.fields.items():
         if f.verified:
-            assert f.value == good.fields[name].value or f.value in (True, False), name
+            assert f.value == good.fields[name].value, name
     assert not any(invented.fields[k].verified for k in SOLID)
+
+
+async def test_the_inventor_cannot_turn_a_no_into_a_yes(playground):
+    document = render("letter", "LIFE", data("LIFE"))
+    good, _ = await read_document(with_model("perfecto", "LIFE"), "LIFE", document)
+    invented, _ = await read_document(with_model("inventor", "LIFE"), "LIFE", document)
+    assert good.val("fumador") is False and good.fields["fumador"].verified
+    f = invented.fields["fumador"]
+    assert (f.value, f.quote, f.verified, f.confidence) == (True, "No fuma", False, 0)
 
 
 async def test_quotes_invented_by_the_ingestion_do_not_reach_the_second_step(playground):

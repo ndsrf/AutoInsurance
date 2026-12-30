@@ -16,6 +16,7 @@ from .activities import core, finance, internal, llm, pas
 from .temporal import connect
 from .workflows.claims import ClaimsProcessingWorkflow
 from .workflows.finance import LowValuePayoutWorkflow, PremiumReconciliationWorkflow
+from .workflows.renewal import RenewalWorkflow
 from .workflows.underwriting import (
     EndorsementWorkflow,
     LifeUnderwritingWorkflow,
@@ -27,9 +28,19 @@ log = logging.getLogger("aip.worker")
 
 # Los de Property y Life solo terminan los Expedientes que empezaron con ellos (ADR 016).
 WORKFLOWS = {
-    config.NS_PROPERTY: [LineUnderwritingWorkflow, PropertyUnderwritingWorkflow, EndorsementWorkflow],
-    config.NS_LIFE: [LineUnderwritingWorkflow, LifeUnderwritingWorkflow, EndorsementWorkflow],
-    config.NS_LINES: [LineUnderwritingWorkflow, EndorsementWorkflow],
+    config.NS_PROPERTY: [
+        LineUnderwritingWorkflow,
+        PropertyUnderwritingWorkflow,
+        EndorsementWorkflow,
+        RenewalWorkflow,
+    ],
+    config.NS_LIFE: [
+        LineUnderwritingWorkflow,
+        LifeUnderwritingWorkflow,
+        EndorsementWorkflow,
+        RenewalWorkflow,
+    ],
+    config.NS_LINES: [LineUnderwritingWorkflow, EndorsementWorkflow, RenewalWorkflow],
     config.NS_CLAIMS: [ClaimsProcessingWorkflow],
     config.NS_FINANCE: [LowValuePayoutWorkflow, PremiumReconciliationWorkflow],
 }

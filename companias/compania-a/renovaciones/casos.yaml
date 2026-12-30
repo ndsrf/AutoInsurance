@@ -25,7 +25,7 @@ casos:
     esperado: {decision: no_renovar}
   - id: en-siu
     titulo: Un siniestro en investigación
-    datos: {ramo: ciber, siniestros: 0, importe_siniestros: 0, siniestralidad: 0, siniestros_abiertos: 0, siniestros_en_siu: 1, prima_cobrada: sí, variacion_prima: 0}
+    datos: {ramo: property, siniestros: 0, importe_siniestros: 0, siniestralidad: 0, siniestros_abiertos: 0, siniestros_en_siu: 1, prima_cobrada: sí, variacion_prima: 0}
     esperado: {decision: revisar}
   - id: siniestro-abierto
     titulo: Un siniestro sin cerrar

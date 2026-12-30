@@ -7,22 +7,27 @@ de dos meses por delante ya no se puede dejar de renovar.
 
 import calendar
 from collections.abc import Iterable
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
+from math import prod
 from typing import Any
+from zoneinfo import ZoneInfo
 
+from .. import config
 from ..contracts import (
     ClaimsRecord,
     Decision,
     Evidence,
     Extraction,
     Gap,
+    Quote,
     Rating,
     RenewalOutcome,
     RenewalProposal,
     Route,
 )
 from ..llm.schemas import FieldSpec
-from ..rulebook import Package, section_of
+from ..money import euros
+from ..rulebook import LineTerms, Package, section_of
 from . import company
 from .engine import Data, judge
 
@@ -54,6 +59,11 @@ def next_period(expires: date) -> tuple[date, date]:
     """El siguiente empieza al día siguiente y dura lo mismo que una póliza nueva."""
     start = expires + timedelta(days=1)
     return start, start + timedelta(days=365)
+
+
+def last_moment(expires: date) -> str:
+    """El último minuto de la póliza, en la hora de la aseguradora."""
+    return datetime.combine(expires, time(23, 59), ZoneInfo(config.TIMEZONE)).isoformat()
 
 
 # --- Siniestros -------------------------------------------------------------------------------------------------------------
@@ -119,15 +129,40 @@ def renewed_terms(policy: dict[str, Any], values: dict[str, Any]) -> dict[str, A
 
 
 # --- Propuesta ------------------------------------------------------------------------------------------------------------------
-def tariff(rating: Rating, added: int, package: Package, lob: str) -> Rating:
-    """La tarifa cuenta las coberturas de una póliza nueva. Las que añadió un Suplemento pagan el mismo recargo que entonces."""
-    if not added:
+def _prices(terms: LineTerms) -> dict[float, float]:
+    """Por cuánto se multiplica la prima con cada Franquicia que ofrece el Ramo."""
+    return {terms.franquicia: 1.0} | {o.importe: o.vale for o in terms.otras_franquicias}
+
+
+def tariff(rating: Rating, added: int, package: Package, lob: str, deductible: float) -> Rating:
+    """La tarifa es la de una póliza nueva, con sus coberturas y la Franquicia del Ramo. Una cobertura que añadió un
+    Suplemento paga el mismo recargo que entonces, y otra Franquicia que eligió el bróker baja la prima igual que entonces."""
+    line = package.section(section_of(lob))
+    steps = []
+    if added:
+        factor = round(1 + line.prima.recargo_por_cobertura * added, 4)
+        steps.append({"label": f"Coberturas añadidas en Suplementos ({added})", "factor": factor})
+    if (factor := _prices(line.condiciones).get(deductible, 1.0)) != 1:
+        steps.append({"label": f"Franquicia de {euros(deductible)}", "factor": factor})
+    if not steps:
         return rating
-    factor = round(1 + package.section(section_of(lob)).prima.recargo_por_cobertura * added, 4)
-    step = {"label": f"Coberturas añadidas en Suplementos ({added})", "factor": factor}
-    return rating.model_copy(
-        update={"premium": round(rating.premium * factor, 2), "breakdown": [*rating.breakdown, step]}
-    )
+    premium = max(rating.premium * prod(s["factor"] for s in steps), line.prima.prima_minima)
+    return rating.model_copy(update={"premium": round(premium, 2), "breakdown": [*rating.breakdown, *steps]})
+
+
+def options(
+    premium: float, deductible: float, outcome: RenewalOutcome, package: Package, lob: str
+) -> list[Quote]:
+    """La prima con las demás Franquicias del Ramo. Una menor solo se ofrece si no deshace un cambio de condiciones y se
+    sabe cuánto encarece: la de la póliza puede ser otra que el Ramo no tiene."""
+    line = package.section(section_of(lob))
+    prices = _prices(line.condiciones)
+    now, less = prices.get(deductible, 1.0), deductible in prices and outcome == RenewalOutcome.RENEW
+    return [
+        Quote(deductible=d, premium=round(max(premium * x / now, line.prima.prima_minima), 2))
+        for d, x in prices.items()
+        if d > deductible or (d < deductible and less)
+    ]
 
 
 def propose(
@@ -145,7 +180,7 @@ def propose(
     retirado el Ramo. `added`: coberturas que añadieron los Suplementos firmados."""
     rating, cover = company.underwrite(lob, ex, enrichment, package, minimum)
     if rating:
-        rating = tariff(rating, added, package, lob)
+        rating = tariff(rating, added, package, lob, float(policy["deductible"]))
     was = float(policy["premium"])
     moved = round(rating.premium / was - 1, 4) if rating else None
     verdict = judge(
@@ -207,10 +242,10 @@ def propose(
     return rating, proposal, Decision(route=Route.AUTO_APPROVE, reasons=[SAME])
 
 
-def lapse_blocker(today: date, limit: str) -> str | None:
-    """Por qué ya no se puede dejar de renovar."""
+def lapse_blocker(today: date, limit: str, expires: str) -> str | None:
+    """Por qué ya no se puede dejar de renovar. Una vez vencida, no queda nada que renovar."""
     day = date.fromisoformat(limit)
-    if today <= day:
+    if today <= day or today > date.fromisoformat(expires):
         return None
     return (
         f"El plazo para no renovar acabó el {day:%d/%m/%Y}, dos meses antes del vencimiento: "

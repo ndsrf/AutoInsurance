@@ -63,7 +63,7 @@ def text(case_id: str, number: int, p: Proposal, deductible: float, valid_until:
         listed = "\n".join(f"- {euros(d)}: {euros(premium)} al año" for d, premium in others)
         out.append(f"También puede elegir otra franquicia:\n{listed}")
     out.append(
-        "No emitimos la póliza hasta que acepte. Responda a este correo conservando la referencia "
+        f"{p.until_then} Responda a este correo conservando la referencia "
         f"{case_id} en el asunto y díganos si acepta la oferta {number}, si prefiere otra franquicia o si "
         "necesita algún otro cambio."
     )

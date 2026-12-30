@@ -179,6 +179,29 @@ def test_coverages_added_by_an_endorsement_keep_their_price(seeded):
     assert more.premium == round(base.premium * (1 + 2 * rate), 2)
 
 
+def test_the_chosen_deductible_keeps_its_discount(seeded):
+    """Quien eligió otra Franquicia al contratar no paga al renovar como si tuviera la del ramo."""
+    base, _ = proposed(seeded | {"deductible": 150})
+    chosen, _ = proposed(seeded | {"deductible": 500})
+    assert (base.premium, chosen.premium) == (663, round(663 * 0.93, 2))
+
+
+@pytest.mark.parametrize(
+    ("deductible", "outcome", "offered"),
+    [
+        (150, "RENEW", {500: 93.0, 1000: 87.0}),
+        (500, "RENEW", {150: 107.53, 1000: 93.55}),
+        (500, "CHANGE", {1000: 93.55}),
+        (300, "RENEW", {500: 93.0, 1000: 87.0}),  # el ramo no la tiene: solo mayores
+    ],
+)
+def test_other_deductibles_never_undo_a_change(deductible, outcome, offered):
+    raw = COMPANY_A.model_copy(deep=True)
+    raw.section("property").prima.prima_minima = 1
+    found = rules.options(100, deductible, RenewalOutcome(outcome), raw, "PROPERTY")
+    assert {q.deductible: q.premium for q in found} == offered
+
+
 def test_what_the_policy_does_not_keep_is_asked():
     p = policy("POL-2026-1010") | {"premium_paid_at": on(-280)}
     specs = fields("LIFE", COMPANY_A)
@@ -212,8 +235,9 @@ def test_the_seeds_show_every_proposal():
 
 
 def test_too_late_not_to_renew():
-    assert rules.lapse_blocker(date(2027, 1, 25), "2027-01-25") is None
-    assert "25/01/2027" in rules.lapse_blocker(date(2027, 1, 26), "2027-01-25")
+    assert rules.lapse_blocker(date(2027, 1, 25), "2027-01-25", "2027-03-25") is None
+    assert "25/01/2027" in rules.lapse_blocker(date(2027, 1, 26), "2027-01-25", "2027-03-25")
+    assert rules.lapse_blocker(date(2027, 3, 26), "2027-01-25", "2027-03-25") is None
 
 
 # --- PAS --------------------------------------------------------------------------------

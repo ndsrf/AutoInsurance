@@ -7,7 +7,6 @@ from typing import Any
 from temporalio import workflow
 
 from .base import rules_responsible, run
-from .offers import OfferEnd, Proposal
 from .underwriting import UnderwritingWorkflow
 
 with workflow.unsafe.imports_passed_through():
@@ -19,6 +18,10 @@ with workflow.unsafe.imports_passed_through():
         CaseResult,
         ClaimsRecord,
         Decision,
+        Offer,
+        OfferEnd,
+        OfferStatus,
+        Proposal,
         RenewalInput,
         RenewalOutcome,
         RenewalProposal,
@@ -30,12 +33,7 @@ with workflow.unsafe.imports_passed_through():
     from ..rulebook import section_of
     from ..rules import renewals
     from ..rules.underwriting import risk_values
-
-TEXTS = {
-    RenewalOutcome.RENEW: "La póliza se puede renovar en estas condiciones.",
-    RenewalOutcome.CHANGE: "La póliza se puede renovar, con otras condiciones.",
-    RenewalOutcome.LAPSE: "La póliza se puede renovar en estas condiciones.",
-}
+    from ..security.identity import SYSTEM, current_identity
 
 
 @workflow.defn
@@ -57,10 +55,22 @@ class RenewalWorkflow(UnderwritingWorkflow):
         assert self.renewal_rules
         return [*super().responsibles(), rules_responsible(self.renewal_rules, renewals.SECTION)]
 
+    def basis(self) -> Any:
+        """También la póliza: si un Suplemento la cambia, la Oferta enviada ya no la describe."""
+        assert self.renewal_rules
+        contract = {k: self.policy[k] for k in ("terms", "premium", "deductible", "effective_to")}
+        return super().basis(), self.renewal_rules.version, contract
+
+    def approval_blocker(self) -> str | None:
+        if workflow.now().date() > self._expires():
+            return "La póliza ya ha vencido: hace falta una solicitud nueva"
+        return super().approval_blocker()
+
     def refusal(self, req: ReviewRequest) -> str | None:
         assert self.proposal
         if req.action == Action.REJECT:
-            return renewals.lapse_blocker(workflow.now().date(), self.proposal.notice_limit)
+            today = workflow.now().date()
+            return renewals.lapse_blocker(today, self.proposal.notice_limit, self.policy["effective_to"])
         against = self.proposal.outcome == RenewalOutcome.LAPSE
         if req.action == Action.APPROVE and against and not req.justification.strip():
             return "La propuesta es no renovar: justifica por qué se renueva"
@@ -144,66 +154,108 @@ class RenewalWorkflow(UnderwritingWorkflow):
         await self.assess()
         if self.decision.route != Route.HUMAN_REVIEW and await self.killed():
             self.to_human("Kill Switch activado: revisión manual obligatoria")
-        automatic = self.decision.route != Route.HUMAN_REVIEW
-        ask = await self.askable()
+        automatic, asked = True, False
         while True:
+            end = None
             if self.decision.route == Route.HUMAN_REVIEW:
-                automatic = False
+                ask = [] if asked else await self.askable()
+                automatic, asked = False, True
                 outcome = await self.await_human(required=self.signatures(), ask=ask)
-                ask = []
-                if outcome.action == Action.REJECT:
-                    return await self._lapse(outcome.justification)
-                if outcome.action == Action.DECLINE_OFFER:
-                    return await self._declined()
                 if outcome.action == Action.ACCEPT_OFFER:
-                    return await self._renew(automatic=False)
-            assert self.proposal and self.proposal.premium
-            offered = self._contract()
-            end = await self.offer(self._offer(automatic))
+                    end = OfferEnd.ACCEPTED
+                elif outcome.action == Action.DECLINE_OFFER:
+                    end = OfferEnd.DECLINED
+                elif outcome.action != Action.APPROVE:
+                    return await self._lapse(outcome.justification)
+            end = end or await self.offer(self._proposal(automatic))
             if end == OfferEnd.DECLINED:
-                return await self._declined()
+                return await self.finish(await self.close_offer(end))
             if end == OfferEnd.ACCEPTED:
-                self.policy = await run(pas.pas_get_policy, inp.policy_id, queue=config.TQ_PAS)
-                if self._contract() == offered:
-                    return await self._renew(automatic)
-                await self.assess()
-                self.to_human(
+                if await self._unchanged():
+                    return await self._renew(await self.accepted(), automatic)
+                await self._again(
                     "La póliza ha cambiado desde que se envió la oferta: hay que ofrecerla otra vez"
                 )
             elif end == OfferEnd.EXPIRED:
-                await self.assess()
-                self.to_human("El bróker no ha contestado a la oferta de renovación")
+                # El silencio no da de baja a nadie: alguien habla con el bróker.
+                self._mark(OfferStatus.EXPIRED)
+                await self.project("OFFER_EXPIRED", data=self._offers())
+                await self._again("El bróker no ha contestado a la oferta de renovación")
 
-    def _contract(self) -> tuple[Any, ...]:
-        return tuple(self.policy[k] for k in ("terms", "premium", "deductible", "effective_to"))
+    async def _unchanged(self) -> bool:
+        """Entre la oferta y el sí puede haberse firmado un Suplemento."""
+        self.policy = await run(pas.pas_get_policy, self.policy["id"], queue=config.TQ_PAS)
+        return bool(self._basis == self.basis())
+
+    async def _again(self, why: str) -> None:
+        """Vuelve a una persona con los datos de hoy. La decisión que hubiera se tomó sobre otra cosa."""
+        current_identity.set(SYSTEM)
+        self._outcome, self._deciding = None, False
+        self._discard_signatures()
+        await self.assess()
+        self.to_human(why)
+
+    def _expires(self) -> date:
+        return date.fromisoformat(self.policy["effective_to"])
 
     def _period(self) -> tuple[date, date]:
-        return renewals.next_period(date.fromisoformat(self.policy["effective_to"]))
+        return renewals.next_period(self._expires())
 
-    def _offer(self, automatic: bool) -> Proposal:
+    def _proposal(self, automatic: bool) -> Proposal:
         """Lo que se ofrece es lo que alguien ha visto: la prima ajustada manda sobre la calculada."""
-        assert self.proposal
+        assert self.proposal and self.proposal.premium and self.rules
+        p, terms = self.proposal, self.policy["terms"]
+        premium = self.adjusted_premium or self.proposal.premium
         return Proposal(
-            premium=self.adjusted_premium or self.proposal.premium,
-            deductible=self.proposal.deductible,
-            coverages=self.policy["terms"]["coberturas"],
+            title=f"Renovación de la póliza {self.policy['id']}",
+            premium=premium,
+            deductible=p.deductible,
+            options=renewals.options(premium, p.deductible, p.outcome, self.rules.package, self.kind),
+            coverages=terms["coberturas"],
+            lines=[
+                (self.line.suma.etiqueta, euros(self.sum_insured())),
+                *((f"Límite de {name}", euros(top)) for name, top in terms.get("sublimites", {}).items()),
+                ("Prima anual hasta ahora", euros(p.premium_before)),
+                ("Franquicia hasta ahora", euros(p.deductible_before)),
+            ],
             effective_from=self._period()[0].isoformat(),
+            valid_days=self.terms.validez_oferta_dias,
+            valid_to=renewals.last_moment(self._expires()),
             automatic=automatic,
-            subject=f"Renovación de la póliza {self.policy['id']}",
-            intro=TEXTS[self.proposal.outcome],
+            until_then="La póliza no se renueva hasta que acepte.",
         )
 
-    async def _renew(self, automatic: bool) -> CaseResult:
+    async def close_offer(self, end: OfferEnd) -> str:
+        """El bróker no renueva. La póliza sigue como está hasta que vence."""
+        assert self.current
+        self._mark(OfferStatus.DECLINED)
+        await self.notify(
+            "offer-closed",
+            f"{self.case_id}: la póliza {self.policy['id']} no se renueva",
+            f"Hemos anotado que no aceptan la oferta {self.current.number}. "
+            f"La póliza sigue en vigor hasta el {self._expires():%d/%m/%Y}.",
+        )
+        await self.project(
+            "OFFER_DECLINED",
+            status="OFFER_DECLINED",
+            clear_queue=True,
+            closed=True,
+            data=self._offers(),
+            details={"offer": self.current.number},
+        )
+        return "OFFER_DECLINED"
+
+    async def _renew(self, offer: Offer, automatic: bool) -> CaseResult:
         """Sale de la oferta aceptada, sin volver a calcular nada."""
-        assert self.current and self.rules
+        assert self.rules
         start, end = self._period()
         found = await run(
             pas.pas_create_renewal,
             self.policy["id"],
             {
                 "terms": renewals.renewed_terms(self.policy, risk_values(self.ex)),
-                "premium": self.current.premium,
-                "deductible": self.current.deductible,
+                "premium": offer.premium,
+                "deductible": offer.deductible,
                 "effective_from": start.isoformat(),
                 "effective_to": end.isoformat(),
                 "rules_version": self.rules.version,
@@ -215,13 +267,13 @@ class RenewalWorkflow(UnderwritingWorkflow):
             "approved",
             f"Póliza {self.policy['id']} renovada",
             f"Renovación {found['id']} desde el {start:%d/%m/%Y}, pendiente de firma. "
-            f"Prima anual: {euros(self.current.premium)}.",
+            f"Prima anual: {euros(offer.premium)}.",
         )
         await self.project(
             "RENEWAL_SENT_TO_PAS",
             status="PENDING_SIGNATURE",
             route=Route.AUTO_APPROVE if automatic else None,
-            premium=self.current.premium,
+            premium=offer.premium,
             data={"renewal_id": found["id"]},
             qa_sampled=self._sampled() if automatic else None,
             closed=True,
@@ -231,13 +283,17 @@ class RenewalWorkflow(UnderwritingWorkflow):
 
     async def _lapse(self, why: str) -> CaseResult:
         self.decision = Decision(route=Route.AUTO_REJECT, reasons=[why])
-        ends = date.fromisoformat(self.policy["effective_to"])
+        self._mark(OfferStatus.WITHDRAWN)
         await self.notify(
             "rejected",
             f"La póliza {self.policy['id']} no se renueva",
-            f"Sigue en vigor hasta el {ends:%d/%m/%Y}. Motivo: {why}",
+            f"Está en vigor hasta el {self._expires():%d/%m/%Y}. Motivo: {why}",
         )
         await self.project(
-            "POLICY_NOT_RENEWED", status="NOT_RENEWED", closed=True, details={"reasons": [why]}
+            "POLICY_NOT_RENEWED",
+            status="NOT_RENEWED",
+            closed=True,
+            details={"reasons": [why]},
+            **({"data": self._offers()} if self.offers else {}),
         )
         return await self.finish("NOT_RENEWED")

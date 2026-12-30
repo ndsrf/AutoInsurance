@@ -433,6 +433,7 @@ class Proposal(BaseModel):
     valid_days: int = 30
     valid_to: str | None = None  # nunca más allá de este momento, en ISO y con zona horaria
     automatic: bool = False  # la aprueban las reglas, sin una persona
+    until_then: str = "No emitimos la póliza hasta que acepte."
 
     def priced(self) -> dict[float, float]:
         return {self.deductible: self.premium} | {q.deductible: q.premium for q in self.options}

@@ -30,33 +30,40 @@ La lectura de la cubierta es dudosa, así que el caso espera a una persona, con 
 
 ## Cómo funciona
 
-El recorrido de una solicitud. En morado, lo que puede usar IA; en azul, código; en amarillo, personas.
+El recorrido de cualquier envío. En morado, lo que puede usar IA; en azul, código; en amarillo, personas; en verde, configuración.
 
 ```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
 flowchart TB
-  entrada["Bróker<br/>correo · API · SFTP"] --> control{"¿Remitente<br/>de confianza?"}
-  control -- No --> fuera["Se rechaza y no se abre nada"]
-  control -- Sí --> clas["Clasificar cada documento<br/>código, y si no lo conoce, IA"]
-  clas -- "No se sabe de quién es" --> bandeja["Correos sin asignar<br/>elige una persona"]
-  bandeja --> leer
-  clas --> leer["Leer los datos, con página y cita<br/>código, y si no lo conoce, IA"]
-  leer --> reglas{"Reglas de la compañía<br/>decide el código<br/>la IA dice qué palabra describe cada texto"}
-  reglas -- "Falta un dato" --> broker["Se pide al bróker"]
-  broker -- "Contesta, y lo confirma una persona" --> leer
-  reglas -- "Todo claro" --> auto["Se aprueba o se rechaza solo"]
-  reglas -- "Duda, límite o riesgo" --> persona["Decide una persona<br/>con límite suficiente, o dos"]
-  auto -- "Aprobado" --> fin["Póliza y firma · pago · cobro de la prima"]
-  persona -- "Aprobado" --> fin
-  auto -. muestra .-> qa["Control de calidad"]
-  qa -. "casos de prueba" .-> gob["Gobierno IA<br/>evaluar, promocionar, pausar"]
-  gob -.-> leer
+  entrada["Bróker<br/>correo · API · SFTP"] --> control{"¿De<br/>confianza?"}
+  control -- No --> fuera["Se rechaza y<br/>no se abre nada"]
+  control -- Sí --> clas["Separar el mensaje<br/>y clasificar cada<br/>documento"]
+  clas -- "No se sabe<br/>de quién es" --> bandeja["Correos sin asignar<br/>elige una persona"]
+  clas --> abrir["Abrir el expediente<br/>y fijar sus versiones"]
+  bandeja --> abrir
+  config(["Reglas de la compañía<br/>y agentes de IA"]) -.-> abrir
+  abrir --> leer["Leer los datos,<br/>con página y cita"]
+  leer --> completar["Consultar otras fuentes<br/>y entender las palabras<br/>del bróker"]
+  completar --> reglas{"Aplicar<br/>las reglas"}
+  reglas -- "Falta<br/>un dato" --> broker["Se pide<br/>al bróker"]
+  broker -- Contesta --> persona
+  reglas -- "Duda<br/>o límite" --> persona["Decide una persona<br/>con límite, o dos"]
+  reglas -- "Claro" --> auto["Se resuelve<br/>solo"]
+  persona --> fin["Póliza por firmar, pago,<br/>cobro o rechazo"]
+  auto --> fin
+  auto -. muestra .-> qa["Control de calidad:<br/>casos de prueba para<br/>las versiones nuevas"]
   classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
   classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
   classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
-  class clas,leer ia
-  class control,reglas,auto,fuera,fin cod
-  class bandeja,persona,qa,gob,broker,entrada per
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  class clas,leer,completar ia
+  class control,fuera,abrir,reglas,auto,fin cod
+  class entrada,bandeja,broker,persona,qa per
+  class config cfg
 ```
+
+El detalle, paso a paso y con la configuración que entra en cada uno: [suscripción](#suscripción), [siniestros](#siniestros), [pagos](#pagos)
+y [los demás workflows](docs/workflows.md).
 
 ## Arrancar
 
@@ -364,8 +371,127 @@ scripts, e2e             CLI, demo y navegador       data                   PDF,
 ```
 
 - [Manual](docs/manual.md): lectura de documentos, reparto, usuarios, reglas por compañía, ampliar workers y usar un modelo real
+- [Workflows](docs/workflows.md): los pasos de cada uno y de dónde sale su configuración
 - [Mapa de funcionalidades](docs/feature-map.md), [personas](docs/personas.md), [glosario](docs/glossary.md) y [decisiones](docs/adr/)
 - [Límites de seguridad](docs/security-boundaries.md) y [plan de implementación](IMPLEMENTATION_PLAN.md)
+
+### Qué hace cada workflow
+
+En azul, código; en morado, pasos que pueden usar IA; en amarillo, personas. Las flechas de puntos son la configuración:
+en **verde**, la que se fija y no cambia aunque después se apruebe otra versión; en **rosa**, la que se lee en ese momento. En azul y redondeado, un sistema externo.
+Bajo cada paso está el nombre de su función en `backend/aip`.
+
+Los `.yaml`, y las carpetas como `pagos/`, son las reglas de cada compañía, en `companias/`. En [docs/workflows.md](docs/workflows.md) están también los Suplementos, el cobro de primas, cómo se lee un
+documento, cómo se espera a una persona y quién puede cambiar cada configuración.
+
+#### Suscripción
+
+El mismo workflow para Property, Life, Ciber y cualquier ramo nuevo.
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  c1(["Agente del ramo<br/>y reglas vigentes"]) -.-> a["Fijar las versiones<br/>begin"]
+  c1 ~~~ c2(["campos.yaml<br/>+ modelo y prompt de<br/>los agentes de lectura"]) -.-> b["Leer la solicitud<br/>extract"]
+  c2 ~~~ c3(["ramo.yaml<br/>qué fuentes consultar"]) -.-> c["Consultar las fuentes<br/>ask_lookups"]
+  c3 ~~~ c4(["Agente de Encaje<br/>+ palabras de las reglas"]) -.-> e["Entender las palabras<br/>del bróker<br/>fit"]
+  c4 ~~~ c5(["Agente de Investigación<br/>fuentes y máximos"]) -.-> g["Si la tarifa no conoce la<br/>actividad, investigarla<br/>investigate"]
+  c5 ~~~ c6(["prima, criterios y<br/>condiciones .yaml<br/>+ confianza mínima<br/>del agente"]) -.-> h{"Prima y<br/>decisión<br/>underwrite"}
+  c6 ~~~ v1(["Kill Switch"]) -.-> k["Todo claro:<br/>se resuelve solo"]
+  v1 ~~~ v2(["Límite de cada<br/>persona en ese ramo"]) -.-> p["Decide una persona,<br/>o dos<br/>await_human"]
+  a --> b --> c --> e --> g --> h
+  h --> k
+  h -- "Duda o límite" --> p
+  k -- "En pausa" --> p
+  p --> z["Póliza por firmar, o rechazo<br/>_issue · _reject"]
+  k --> z
+  classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  classDef vivo fill:#ffe4e6,stroke:#be123c,color:#4c0519,stroke-dasharray:4 3
+  class b,e,g ia
+  class a,c,h,k,z cod
+  class p per
+  class c1,c2,c3,c4,c5,c6 cfg
+  class v1,v2 vivo
+```
+
+Si lo único que falta es un dato, se le pide solo al bróker. Desde qué suma firman dos personas lo dice `condiciones.yaml`.
+
+#### Siniestros
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  c1(["Agente de siniestros<br/>y reglas vigentes"]) -.-> a["Fijar las versiones<br/>begin"]
+  c1 ~~~ c2(["Modelo y prompt de<br/>los agentes de lectura"]) -.-> b["Leer el parte<br/>y sus facturas<br/>extract"]
+  c2 ~~~ s1(["PAS<br/>póliza contratada"]) -.-> c{"¿Firmada y<br/>en vigor?<br/>verify_policy"}
+  s1 ~~~ c3(["Agente de Encaje<br/>+ tipos de siniestro<br/>de las reglas"]) -.-> e["Entender la causa<br/>del daño<br/>fit"]
+  c3 ~~~ c4(["condiciones.yaml<br/>qué cubre cada daño<br/>+ suma y franquicia<br/>de la póliza"]) -.-> f["Cobertura e importe<br/>coverage"]
+  c4 ~~~ s2(["Motor de fraude<br/>externo"]) -.-> g["Semáforo de fraude<br/>score_fraud"]
+  s2 ~~~ c5(["condiciones y<br/>criterios .yaml<br/>+ confianza mínima<br/>del agente"]) -.-> h{"Decidir<br/>decide_claim"}
+  c5 ~~~ v1(["Kill Switch"]) -.-> k["Todo claro:<br/>se aprueba solo"]
+  v1 ~~~ v2(["Límite de cada<br/>persona en siniestros"]) -.-> p["Decide una persona<br/>await_human"]
+  a --> b --> c
+  c -- Sí --> e
+  c -- No --> no["Rechazo"]
+  e --> f --> g --> h
+  h --> k
+  h -- "Duda o límite" --> p
+  h -- "Fraude rojo" --> siu["SIU"]
+  k -- "En pausa" --> p
+  k --> z["Lanzar el workflow de pago<br/>start_payout"]
+  p -- "Aprueba" --> z
+  classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  classDef vivo fill:#ffe4e6,stroke:#be123c,color:#4c0519,stroke-dasharray:4 3
+  class b,e ia
+  class s1,s2,c,a,f,g,h,k,z,no,siu cod
+  class p per
+  class c1,c2,c3,c4,c5 cfg
+  class v1,v2 vivo
+```
+
+Si la póliza no está firmada o en vigor, pero el número o la fecha se han leído con dudas, no se rechaza: lo ve una persona. Quien decide también puede rechazar o derivar a SIU.
+
+#### Pagos
+
+Sin IA en ningún paso.
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  c1(["Agente de pagos<br/>y reglas vigentes"]) -.-> a["Fijar las versiones<br/>begin"]
+  c1 ~~~ s1(["Banco y listas<br/>de sanciones"]) -.-> b{"¿Cuenta y<br/>siniestro<br/>correctos?<br/>validate_payout"}
+  s1 ~~~ c2(["pagos/<br/>importe automático<br/>y criterios"]) -.-> c{"¿Puede<br/>salir solo?<br/>payout_reviews"}
+  c2 ~~~ v1(["Kill Switch"]) -.-> k{"¿Agente<br/>en pausa?<br/>killed"}
+  v1 ~~~ c3(["pagos/<br/>tope diario"]) -.-> d{"¿Cabe en el<br/>tope de hoy?<br/>reserve_daily_cap"}
+  c3 ~~~ v2(["Kill Switch, otra vez"]) -.-> t["Transferir solo<br/>execute_transfer"]
+  v2 ~~~ v3(["Límite de cada<br/>persona en pagos"]) -.-> p["Firman dos personas<br/>y se transfiere<br/>await_human"]
+  a --> b
+  b -- Sí --> c
+  b -- No --> x["Pago<br/>bloqueado"]
+  c -- Sí --> k
+  k -- No --> d
+  d -- Sí --> t
+  c -- No --> p
+  k -- Sí --> p
+  d -- No --> p
+  t -- "En pausa" --> p
+  t --> z["Apuntar en el ERP y<br/>cerrar el siniestro<br/>post_erp_entry"]
+  p -- "Aprueban" --> z
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  classDef vivo fill:#ffe4e6,stroke:#be123c,color:#4c0519,stroke-dasharray:4 3
+  class s1,a,b,x,c,k,d,t,z cod
+  class p per
+  class c1,c2,c3 cfg
+  class v1,v2,v3 vivo
+```
 
 ### Controles
 

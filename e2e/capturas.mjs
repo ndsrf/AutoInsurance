@@ -280,6 +280,19 @@ await step("faltan", async () => {
   await shot("dato-en-otro-sitio");
 });
 
+await step("preguntas", async () => {
+  await workbench("ana.underwriter");
+  const id = await launch("Property con confianza baja");
+  await openAsResponsible(id);
+  const box = main.locator("section", { has: page.getByRole("heading", { name: /^Pregunta a la IA/ }) }).last();
+  for (const question of ["¿Cuál es el material de cubierta?", "¿Por qué ha llegado a mí?"]) {
+    await box.getByLabel("Tu pregunta").fill(question);
+    await box.getByRole("button", { name: "Preguntar", exact: true }).click();
+    await box.getByRole("article", { name: question }).waitFor();
+  }
+  await shot("preguntas", { of: box, w: 1000, h: 1400 });
+});
+
 await step("investigacion", async () => {
   await workbench("carlos.qa");
   const id = await launch("Property con actividad fuera de la tarifa");

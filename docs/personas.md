@@ -40,7 +40,7 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 - **Cómo trabaja:** compara el documento con lo leído, corrige o pide lo que falta, y aprueba o rechaza con un motivo.
 - **Qué necesita:** ver por qué un Expediente espera a una persona y de qué página sale cada dato.
 - **Qué no puede hacer:** decidir por encima de su Autorización, ni un Expediente de otro Responsable, ni ver siniestros o pagos.
-- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md)
+- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md)
 
 ## `senior_underwriter`
 
@@ -62,7 +62,7 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 - **Cómo trabaja:** revisa cobertura, Franquicia, Semáforo de fraude y facturas, y aprueba, rechaza o pide datos.
 - **Qué necesita:** la póliza, su Historial y los documentos del siniestro en el mismo sitio.
 - **Qué no puede hacer:** aprobar un importe mayor que su Autorización, firmar el pago ni ver solicitudes de suscripción.
-- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Siniestros](../openspec/specs/claims/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md)
+- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Siniestros](../openspec/specs/claims/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md)
 
 ## `senior_claims`
 
@@ -84,7 +84,7 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 - **Cómo trabaja:** firma los pagos que no son automáticos, con 4 ojos, y resuelve los cobros que no cuadran.
 - **Qué necesita:** ver qué control ha detenido un pago y quién ha firmado ya, y poder pausar los pagos al momento.
 - **Qué no puede hacer:** firmar dos veces el mismo pago, ni uno mayor que su Autorización, ni aceptar un cobro sin fondos.
-- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Pagos](../openspec/specs/payouts/spec.md), [Conciliación de primas](../openspec/specs/premiums/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md)
+- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Pagos](../openspec/specs/payouts/spec.md), [Conciliación de primas](../openspec/specs/premiums/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md)
 
 ## `senior_finance`
 
@@ -106,7 +106,7 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 - **Cómo trabaja:** evalúa y promociona versiones de agentes, activa y libera el Kill Switch, fija límites y borra los datos de un cliente.
 - **Qué necesita:** la traza de cada llamada al modelo, su coste y el resultado de cada evaluación.
 - **Qué no puede hacer:** ver Expedientes, pólizas o pagos, aprobar reglas ni reactivar un agente que ha pausado.
-- **Especificaciones:** [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Versiones de workflow](../openspec/specs/workflow-versions/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Observabilidad](../openspec/specs/observability/spec.md)
+- **Especificaciones:** [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Versiones de workflow](../openspec/specs/workflow-versions/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Observabilidad](../openspec/specs/observability/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md)
 
 ## `superuser`
 
@@ -117,7 +117,7 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 - **Cómo trabaja:** añade, edita, borra y recupera usuarios, consulta cualquier pantalla y maneja el simulador.
 - **Qué necesita:** que un cambio de Perfil valga desde la siguiente petición y que el rastro de quien se va se conserve.
 - **Qué no puede hacer:** aprobar, corregir, configurar ni borrar nada más que usuarios.
-- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Observabilidad](../openspec/specs/observability/spec.md)
+- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Observabilidad](../openspec/specs/observability/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md)
 
 ## `operator`
 

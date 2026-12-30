@@ -339,6 +339,37 @@ MATCH_SCHEMA: dict[str, Any] = {
 }
 
 
+# Lo que devuelve Preguntas: frases sueltas, cada una con las fuentes en las que se apoya.
+ANSWER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["outcome", "statements"],
+    "properties": {
+        "outcome": {"type": "string", "enum": ["ANSWERED", "NOT_FOUND", "DECISION"]},
+        "statements": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["text", "citations"],
+                "properties": {
+                    "text": {"type": "string"},
+                    "citations": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["source", "quote"],
+                            "properties": {"source": {"type": "string"}, "quote": {"type": "string"}},
+                        },
+                    },
+                },
+            },
+        },
+    },
+}
+
+
 CHOICE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,

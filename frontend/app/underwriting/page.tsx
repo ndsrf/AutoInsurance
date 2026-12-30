@@ -15,6 +15,7 @@ import { MissingData } from "@/components/broker-request";
 import { NewerRules } from "@/components/rules/newer";
 import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
+import { AskCase } from "@/components/questions";
 import { Assignment } from "@/components/team";
 import { Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
 import { ANSWER, KIND, LINE_LOOKUP, LOOKUP, RESEARCH_END, eur, eur0, show, timeLeft, when } from "@/lib/format";
@@ -220,6 +221,7 @@ function Detail({ id }: { id: string }) {
       </div>
       <div className="min-w-0 space-y-4">
         <Reasons c={c} />
+        <AskCase key={`ask-${c.id}`} c={c} onFocus={setFocus} />
         {diff && (
           <Panel title="Cambios sobre la póliza vigente">
             <div className="space-y-3 px-4 py-3 text-sm">

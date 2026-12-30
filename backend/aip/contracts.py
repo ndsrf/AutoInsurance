@@ -356,6 +356,53 @@ class Fit(BaseModel):
     terms: list[str] | None = None  # None: nadie ha contestado
 
 
+class Place(BaseModel):
+    """Dónde enseñar una cita en el visor del portal."""
+
+    source: int = 0  # como en `Evidence`
+    page: int
+    quote: str | None = None
+
+
+class Source(BaseModel):
+    """Algo que consta en el Expediente y en lo que se puede apoyar una respuesta (ADR 025)."""
+
+    id: str  # H1, H2… lo que ha anotado la plataforma; D0.1 la página 1 del documento 0
+    title: str
+    text: str
+    place: Place | None = None
+
+    @property
+    def is_document(self) -> bool:
+        return self.id.startswith("D")
+
+
+class Outcome(StrEnum):
+    ANSWERED = "ANSWERED"
+    NOT_FOUND = "NOT_FOUND"  # el Expediente no lo dice
+    DECISION = "DECISION"  # se pide decidir, recomendar o hacer algo: eso es de una persona
+    UNSUPPORTED = "UNSUPPORTED"  # ha contestado, pero nada de lo que dice se sostiene
+
+
+class Quoted(BaseModel):
+    source: str
+    title: str
+    quote: str
+    place: Place | None = None
+
+
+class Statement(BaseModel):
+    text: str
+    quotes: list[Quoted]
+
+
+class Answer(BaseModel):
+    outcome: Outcome
+    statements: list[Statement] = []
+    dropped: int = 0  # frases que no se enseñan porque su cita no las respalda
+    step: StepUse
+
+
 class ReviewRequest(BaseModel):
     action: Action
     justification: str = ""

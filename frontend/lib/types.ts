@@ -280,6 +280,27 @@ export interface PolicyHistory extends History {
   cases: CaseRow[];
 }
 
+/** Lo que contesta la IA a una pregunta sobre un expediente. */
+export interface Answer {
+  question: string;
+  outcome: "ANSWERED" | "NOT_FOUND" | "DECISION" | "UNSUPPORTED";
+  message: string;
+  statements: {
+    text: string;
+    quotes: {
+      source: string;
+      title: string;
+      quote: string;
+      place: { source: number; page: number; quote: string | null } | null;
+    }[];
+  }[];
+  /** Frases que no se enseñan porque su cita no las respalda. */
+  dropped: number;
+  unread: string[];
+  step: { version: string; model: string };
+  simulated: boolean;
+}
+
 export interface CaseDetail extends Omit<CaseRow, "review" | "waiting_until" | "fraud" | "payout" | "reconciliation" | "reasons"> {
   data: CaseData;
   field_specs: FieldSpec[];

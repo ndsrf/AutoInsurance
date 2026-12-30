@@ -40,6 +40,9 @@
   "property-uw-agent": {
     "1": "4f886bfd68783fb8b031723f7875e12922e6632f4a4ff40ac3767566c45ec47a"
   },
+  "question-agent": {
+    "1": "fa44ce765e42d35d5cebb8f695842dc407fd15249cd3110d13a082d8dd275f35"
+  },
   "research-agent": {
     "1": "32d976353069533275639e952594c0e3c5916ef38d5fcd4074450ae376cd3134"
   },

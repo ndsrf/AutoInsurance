@@ -101,6 +101,7 @@ STEPS = {
     registry.PRIVACY: "privacy",
     registry.MAIL: "mail",
     registry.MATCHING: "matching",
+    registry.QUESTIONS: "questions",
 }
 
 

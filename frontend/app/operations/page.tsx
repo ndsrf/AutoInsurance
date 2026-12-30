@@ -6,6 +6,7 @@ import { CaseHeader, DecisionForm, DocumentViewer, Fields, Reasons, Row, useFocu
 import { MissingData } from "@/components/broker-request";
 import { useMyLimit } from "@/components/team";
 import { CaseHistory } from "@/components/history";
+import { AskCase } from "@/components/questions";
 import {
   Badge,
   Button,
@@ -388,6 +389,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
             )}
             <div className="min-w-0 space-y-4">
               <Reasons c={c} />
+              <AskCase key={`ask-${c.id}`} c={c} onFocus={setFocus} />
               <MissingData key={c.id} c={c} onFocus={setFocus} reload={reload} />
               <NewerRules key={`rules-${c.id}`} c={c} reload={reload} />
               <DecisionForm c={c} reload={reload} />

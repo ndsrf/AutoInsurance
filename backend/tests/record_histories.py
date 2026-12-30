@@ -437,13 +437,13 @@ async def offer_withdrawn_open(h):
     return handle
 
 
-async def renewal_open(h, claims=()):
+async def renewal_open(h, name: str, claims=()):
     """Una póliza que vence, revisada."""
     number = "POL-2026-1007"
     h.world.policies[number] = policy(number) | {"rules_version": "v1", "premium_paid_at": "2026-03-01"}
     h.world.claims = list(claims)
     inp = RenewalInput(
-        case_id="REN-2027-1007",
+        case_id=f"REN-{name}",
         kind="PROPERTY",
         channel="INTERNAL",
         broker_id=h.world.policies[number]["broker_id"],
@@ -460,7 +460,7 @@ async def renewal_answer(h, handle, text: str) -> None:
 
 
 async def renewal_accepted(h):
-    handle = await renewal_open(h)
+    handle = await renewal_open(h, "accepted")
     await event(h, "OFFER_SENT")
     await renewal_answer(h, handle, "Aceptamos la oferta 1.")
     await handle.result()
@@ -470,14 +470,14 @@ async def renewal_accepted(h):
 async def renewal_silent_open(h):
     """El silencio la devuelve a una persona."""
     h.world.thresholds["property-uw-agent"] = {"offer_valid_seconds": 1}
-    handle = await renewal_open(h)
+    handle = await renewal_open(h, "silent")
     await reviewing(h, handle)
     return handle
 
 
 async def renewal_policy_changed_open(h):
     """La póliza cambia entre la Oferta y el sí."""
-    handle = await renewal_open(h)
+    handle = await renewal_open(h, "policy")
     await event(h, "OFFER_SENT")
     mine = h.world.policies["POL-2026-1007"]
     h.world.policies[mine["id"]] = mine | {"premium": 900}
@@ -488,7 +488,7 @@ async def renewal_policy_changed_open(h):
 
 async def renewal_lapsed(h):
     day = (date.today() - timedelta(days=60)).isoformat()
-    handle = await renewal_open(h, [{"status": "PAID", "amount": 900, "occurred": day}] * 3)
+    handle = await renewal_open(h, "lapsed", [{"status": "PAID", "amount": 900, "occurred": day}] * 3)
     await reviewing(h, handle)
     no = ReviewRequest(action=Action.REJECT, justification="Tres siniestros en un año")
     await h.update(handle, ANA, "submit_decision", no)

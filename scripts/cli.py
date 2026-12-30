@@ -1308,8 +1308,12 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--dias", choices=["7", "30"], default="30")
     s.add_argument("--como", metavar="USUARIO", help="por defecto, el superusuario")
     s = add("renovaciones", cmd_renovaciones, "Pólizas que vencen pronto y qué se propone para cada una")
-    s.add_argument("--buscar", action="store_true", help="busca ahora los vencimientos, sin esperar a la hora")
-    s.add_argument("--como", metavar="USUARIO", help="por defecto, quien suscribe si busca, y si no el superusuario")
+    s.add_argument(
+        "--buscar", action="store_true", help="busca ahora los vencimientos, sin esperar a la hora"
+    )
+    s.add_argument(
+        "--como", metavar="USUARIO", help="por defecto, quien suscribe si busca, y si no el superusuario"
+    )
     s.add_argument("--espera", type=float, default=60, help="segundos que espera a cada propuesta")
     s.set_defaults(no_esperar=False)
     s = add(

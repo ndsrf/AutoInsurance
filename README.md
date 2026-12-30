@@ -194,6 +194,8 @@ detiene. También admite [modelos locales con Ollama](docs/manual.md#un-modelo-l
 
 ### Todo deja rastro
 
+Al modelo no le llegan los datos con forma fija ni, con reglas y un detector local que no acierta siempre, los nombres y direcciones. Los datos de cada Expediente van cifrados, los de salud solo salen a proveedores autorizados y Gobierno IA puede repetir una llamada: `./seguros traza <expediente> <n> --repetir`.
+
 **Historial de una póliza.** Todos sus pasos: automáticos, de una persona o de un tercero.
 
 ![Pantalla Pólizas con los pasos de una póliza, cada uno con su etiqueta](docs/capturas/historial-poliza.webp)
@@ -328,7 +330,7 @@ flowchart TB
     trazas ~~~ alertas ~~~ qa ~~~ copia ~~~ ci
   end
 
-  falta["Pendiente para producción<br/>TLS interno, cifrado de PostgreSQL, directorio de empresa, rotación de claves, permisos propios en Temporal, métricas, alta disponibilidad"]
+  falta["Pendiente para producción<br/>TLS interno, cifrado del resto de PostgreSQL, directorio de empresa, rotación de claves, permisos propios en Temporal, métricas, alta disponibilidad"]
 
   canales --> acceso --> proceso
   versiones -. "versión fijada" .-> proceso

@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from . import config
+from .security.at_rest import EncryptedJson
 
 SCHEMAS = ["core", "pas", "bank", "fraud", "kms"]
 
@@ -113,7 +114,7 @@ class Case(Base):
     rules_version: Mapped[str | None]  # la que tiene fijada; nula en los anteriores a los paquetes
     qa_sampled: Mapped[bool] = mapped_column(default=False)
     document: Mapped[dict[str, Any] | None]
-    data: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    data: Mapped[dict[str, Any]] = mapped_column(EncryptedJson, default=dict)
     sla_due_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = created()
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())

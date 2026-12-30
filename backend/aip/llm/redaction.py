@@ -2,6 +2,7 @@
 
 import re
 
+from . import entities
 from .schemas import HEDGES, SPECS
 
 PATTERNS = [
@@ -25,6 +26,20 @@ ANY_LABEL = "|".join(
     )
 )
 MIN_NAME = 4
+
+# Sin rótulo: las direcciones y las razones sociales tienen forma; las personas las reconoce `entities`.
+STREET = re.compile(
+    r"(?i)(?<!\w)(?:calle|c/|carrer|avenida|avda\.?|av\.|plaza|plaça|paseo|camino|carretera|ronda|traves[ií]a|"
+    r"pol[ií]gono(?: industrial)?|rue)[ \t]+[^\n|;:]{2,60}?,?[ \t]+\d{1,4}\b"
+    r"|\b\d{1,4},?[ \t]+rue[ \t]+[^\n,.]{2,40}"
+    r"|(?-i:\b(?:\d{1,4}[ \t]+)?[A-Z]\w+[ \t]+(?:Street|Road|Avenue|Lane)(?:[ \t]+\d{1,4})?)"
+)
+_WORD = r"[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+"
+# La forma social puede caer en el renglón siguiente.
+COMPANY = re.compile(
+    rf"\b(?:{_WORD}[ \t]+(?:(?:de|del|e|y)[ \t]+)?){{0,4}}{_WORD}(?:[ \t]+|[ \t]*\n[ \t]*)"
+    r"(?:S\.?L\.?U?|S\.?A\.?)(?![\wÁÉÍÓÚÑ])"
+)
 
 INJECTION = [
     r"ignora\w*\s+(?:todas\s+)?(?:las\s+)?instrucciones",
@@ -52,7 +67,24 @@ class Redactor:
                 # Con una duda al lado («aproximadamente»…) el modelo tiene que poder leerla.
                 if len(value) >= MIN_NAME and not HEDGES.search(value) and "[[" not in value:
                     self._token(kind, value)
-        return [self.redact(p) for p in pages]
+        safe = [self.redact(p) for p in pages]
+        self._unlabelled(safe)
+        return [self.redact(p) for p in safe]
+
+    def _unlabelled(self, pages: list[str]) -> None:
+        """Lo que no lleva rótulo delante."""
+        labels = {w.lower() for w in re.findall(r"\w+", ANY_LABEL.replace("\\", " "))}
+        for page in pages:
+            found = [("DIRECCION", m.group()) for m in STREET.finditer(page)]
+            found += [("NOMBRE", m.group()) for m in COMPANY.finditer(page)]
+            found += [("NOMBRE", name) for name in entities.names(page)]
+            for kind, value in found:
+                value = value.strip(" .,:;")
+                words = [w.lower() for w in re.findall(r"\w+", value)]
+                # Un rótulo o una palabra con duda no son un nombre, aunque el detector lo crea.
+                if len(value) >= MIN_NAME and "[[" not in value and not HEDGES.search(value):
+                    if not all(w in labels for w in words):
+                        self._token(kind, value)
 
     def hide(self, values: list[str]) -> None:
         for value in values:
@@ -61,12 +93,14 @@ class Redactor:
 
     def redact(self, text: str) -> str:
         for tok, value in sorted(self.tokens.items(), key=lambda t: -len(t[1])):
-            text = text.replace(value, tok)
+            # Partido en dos renglones sigue siendo el mismo nombre.
+            text = re.sub(r"\s+".join(map(re.escape, value.split())), lambda _, t=tok: t, text)
         for kind, rx in PATTERNS:
             text = rx.sub(lambda m, k=kind: self._token(k, m.group()), text)
         return text
 
     def _token(self, kind: str, original: str) -> str:
+        original = " ".join(original.split())
         for tok, val in self.tokens.items():
             if val == original:
                 return tok

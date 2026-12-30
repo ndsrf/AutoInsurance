@@ -457,6 +457,18 @@ Prueba: `backend/tests/test_classification.py::test_a_worse_version_or_an_old_ev
 
 Prueba: `backend/tests/test_classification.py::test_the_active_version_passes_its_dataset`
 
+### Requirement: Un texto tiene que estar en su cita
+
+El sistema NO DEBE (SHALL NOT) dar por verificado un texto que no aparezca en la cita que lo acompaña.
+
+#### Scenario: Antecedentes ocultados
+
+- **GIVEN** un modelo que cita el renglón y responde «Ninguno»
+- **WHEN** se evalúa con el Golden Dataset
+- **THEN** no supera la evaluación
+
+Prueba: `backend/tests/test_controls.py::test_a_flawed_model_does_not_pass_the_golden_dataset`
+
 ### Requirement: Modelos simulados con defectos
 
 El sistema DEBE (SHALL) ofrecer Modelos simulados que fallan de una forma conocida y se eligen por agente. Lo que inventen NO DEBE (SHALL NOT) darse por verificado si la cita no lo contiene.

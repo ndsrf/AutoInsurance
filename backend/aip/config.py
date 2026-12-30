@@ -49,6 +49,12 @@ WORM_RETENTION_DAYS = int(env("WORM_RETENTION_DAYS", "365"))
 
 # Credenciales internas: cada contenedor recibe solo las que necesita.
 KMS_TOKEN = env("KMS_TOKEN")
+# Clave con la que se cifran los datos de los Expedientes en PostgreSQL. Vacía: en claro.
+DATA_KEY = env("DATA_KEY")
+# Proveedores externos autorizados a recibir datos de salud. Los locales y el simulado siempre pueden.
+HEALTH_PROVIDERS = frozenset(env("HEALTH_PROVIDERS", "anthropic").split(","))
+# Modelo local que reconoce nombres sin rótulo. «off»: solo reglas.
+PII_MODEL = env("PII_MODEL", "es_core_news_md").replace("off", "")
 # Cuánto se guardan las trazas de llamadas que no acaban en un Expediente.
 UNFILED_TRACE_DAYS = int(env("UNFILED_TRACE_DAYS", "30"))
 # Webhook al que avisar de cada alerta. Vacío: solo se anota en el registro.

@@ -11,6 +11,8 @@ x-backend: &backend
   init: true
 
 x-env: &env
+  # Cifra en PostgreSQL los datos de cada Expediente. Solo para desarrollo.
+  DATA_KEY: dev-data-key
   # Usuario sin propiedad de las tablas. Solo `bootstrap` entra como dueño.
   DATABASE_URL: postgresql+psycopg://aip_app:aip-app-dev-only@postgres:5432/aip
   TEMPORAL_ADDRESS: temporal:7233

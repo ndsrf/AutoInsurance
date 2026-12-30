@@ -70,7 +70,7 @@ interface Version {
 interface Agent {
   shadow: { compared: number; differ: number } | null;
   agent_id: string;
-  step: "classification" | "ingestion" | "interpretation" | "research" | "verification" | "privacy" | "mail" | null;
+  step: "classification" | "ingestion" | "interpretation" | "research" | "verification" | "privacy" | "mail" | "matching" | null;
   label: string;
   kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
   versions: Version[];
@@ -185,6 +185,11 @@ const STEPS = [
     step: "verification",
     title: "Paso 3: Comprobación",
     text: "Mira si cada cita dice de verdad el valor leído, y busca los datos que se han quedado sin leer.",
+  },
+  {
+    step: "matching",
+    title: "Encaje en las reglas",
+    text: "Dice qué palabras de las reglas de la Compañía describen lo que ha escrito el bróker. Si no coincide con lo escrito y cambia algo, decide una persona.",
   },
   {
     step: "research",

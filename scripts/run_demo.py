@@ -8,6 +8,7 @@ Sale con código 1 si algo no cuadra.
 import copy
 import os
 import random
+import re
 import sys
 import time
 import uuid
@@ -75,6 +76,11 @@ def reasons(c: dict[str, Any]) -> str:
     return " | ".join(c["data"].get("decision", {}).get("reasons", []))
 
 
+def agents_used(c: dict[str, Any]) -> list[str]:
+    """Quién ha leído o investigado. El Encaje se mira aparte: pregunta en casi todos los expedientes."""
+    return [x["agent_id"] for x in c["llm_calls"] if x["agent_id"] != "matching-agent"]
+
+
 def switch(agent: str, engaged: bool) -> None:
     who = "admin.arch" if engaged else "nuria.gov"  # 4 ojos: reactiva otra persona
     ok(api(who, "PUT", f"/governance/kill-switches/{agent}", json={"engaged": engaged}))
@@ -104,14 +110,14 @@ def underwriting() -> str:
     check("Marcada para QA Sampling", c["qa_sampled"])
     cited = [f for f in c["data"]["extraction"]["fields"].values() if f["verified"]]
     check("Cada dato lleva página y cita literal", all(f["page"] and f["quote"] for f in cited), cited)
-    check("Formato conocido: leído sin llamar al modelo", c["llm_calls"] == [], c["llm_calls"])
+    check("Formato conocido: leído sin llamar al modelo", agents_used(c) == [], agents_used(c))
     signed_policy = c["policy_id"]
     qa_case = c["id"]
 
     c = wait(launch("property_reject", "SFTP"), "REJECTED")
     check("SFTP: actividad excluida auto-rechazada", c["route"] == "AUTO_REJECT", reasons(c))
     c = wait(launch("life_auto", "API_JSON"), "PENDING_SIGNATURE")
-    check("API JSON: Life aprobada sin llamar al agente", c["llm_calls"] == [], c["llm_calls"])
+    check("API JSON: Life aprobada sin leer nada con IA", agents_used(c) == [], agents_used(c))
 
     c = wait(launch("property_low_confidence", "API_DOC"), "PENDING_REVIEW")
     check("API PDF: confianza baja a cola humana", "confianza 78%" in reasons(c), reasons(c))
@@ -131,7 +137,7 @@ def underwriting() -> str:
         found["research"]["end"] == "DONE" and found["activity"]["tariff_class"] == "oficina",
         found.get("research"),
     )
-    calls = [x["agent_id"] for x in c["llm_calls"]]
+    calls = agents_used(c)
     check("...y cada elección del agente queda anotada", set(calls) == {"research-agent"}, calls)
     c = wait(launch("property_rare_hazard"), "PENDING_REVIEW")
     check("Actividad peligrosa: decide una persona", "Inspección desfavorable" in reasons(c), reasons(c))
@@ -183,7 +189,7 @@ def readings() -> None:
     used = [s["agent_id"] for s in c["data"]["extraction"]["steps"]]
     check(
         "...clasificado, leído y comprobado, cada paso con su versión anotada",
-        [a for x in c["llm_calls"] if (a := x["agent_id"]) not in ("privacy-agent", "mail-agent")]
+        [a for a in agents_used(c) if a not in ("privacy-agent", "mail-agent")]
         == ["classification-agent", *used]
         and used == ["ingestion-agent", "claims-agent", "verification-agent"],
         used,
@@ -241,6 +247,17 @@ def emails() -> None:
         check("...cada dato con su cita", bool(cited) and all(f["verified"] for f in cited), cited)
         who = "laura.claims" if c["kind"] == "CLAIM" else assignee(c["id"])
         ok(decide(who, c["id"], "REJECT", justification="Prueba de correo sin PDF"))
+    mail = next(m for m in ok(api(READER, "GET", "/sim/mailbox"))["emails"] if m["kind"] == "PROPERTY")
+    body = re.sub(r"se dedica a [\w ]+", "se dedica a venta de petardos", mail["body"])
+    c = wait(
+        opened(ok(send_email(sender, uuid.uuid4().hex, subject=mail["subject"], body=body))), "PENDING_REVIEW"
+    )
+    check(
+        "Una exclusión con otras palabras: la IA la entiende y se propone el rechazo",
+        "petardos» como «pirotecnia»" in reasons(c) and "Propuesta de rechazo" in reasons(c),
+        reasons(c),
+    )
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Actividad excluida"))
     r = send_email(sender, uuid.uuid4().hex, subject="Hola", body="¿Comemos el jueves?")
     check("Un correo que no pide nada espera a una persona", ok(r)["status"] == "UNASSIGNED", r.text)
     mail = ok(r)["mail_id"]
@@ -479,6 +496,10 @@ def premiums(policy: str) -> None:
 def kill_switches() -> None:
     section("7. Kill Switch en tiempo real")
     try:
+        switch("matching-agent", True)
+        c = wait(launch("property_auto"), "PENDING_REVIEW")
+        check("Encaje en pausa: decide una persona", "la IA no ha podido decir" in reasons(c), reasons(c))
+        ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de la pausa"))
         switch("property-uw-agent", True)
         c = wait(launch("property_auto"), "PENDING_REVIEW")
         check("Property en pausa: a cola manual y sin llamar al agente", c["llm_calls"] == [], c["llm_calls"])
@@ -489,6 +510,7 @@ def kill_switches() -> None:
         check("No se aprueba con datos críticos vacíos", r.status_code == 409, r.text)
         ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de Kill Switch"))
     finally:
+        switch("matching-agent", False)
         switch("property-uw-agent", False)
     try:
         switch("finance-payout-agent", True)

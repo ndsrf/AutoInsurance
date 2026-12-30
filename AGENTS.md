@@ -114,6 +114,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   lo dice una persona ([ADR 013](docs/adr/013-clasificacion-con-ia.md)).
 - **Lo que escribe una persona lo entiende un agente,** no una expresión regular ni una lista de palabras. El código se queda con lo que tiene estructura: Formatos conocidos, NIF, IBAN,
   referencias y YAML. Los patrones de `backend/aip/llm/mock_language.py` son solo la IA simulada: nada los usa con un modelo real.
+- **Las palabras de las reglas las entiende el Encaje** (`backend/aip/llm/matching.py`). El código compara su respuesta con lo escrito en `backend/aip/rules/fitting.py`, y si cambia algo decide una persona
+  ([ADR 021](docs/adr/021-encaje-en-las-reglas.md)). Una regla nueva que mire un texto libre usa `fitting.says`, nunca `in`.
 - **Una acción nueva con IA es un agente nuevo** en `backend/aip/registry.py`, con su prompt, su Kill Switch y su Golden Dataset en `backend/aip/evals/`. Así cada Compañía elige su modelo
   por separado ([ADR 020](docs/adr/020-el-lenguaje-lo-entiende-la-ia.md)).
 - **Cómo se lee un campo concreto** va en sus Indicaciones de lectura, en las reglas de la Compañía. El prompt es para lo que vale en todos los ramos

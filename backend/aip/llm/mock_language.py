@@ -406,3 +406,54 @@ def read_mail(kind: str, pages: list[str], specs: Any = None) -> dict[str, Any]:
     mine = text[: m.start()] if m else text
     previous = next((x.strip() for x in text[m.start() :].splitlines() if x.strip()), "") if m else ""
     return {"previous": previous, "reference": broker_reference(mine)}
+
+
+# --- Encaje con las palabras de la Compañía ---------------------------------------------------------
+# Otras formas de decir lo mismo. Un modelo las sabe; esta lista solo tiene las de los casos de prueba.
+SAME = {
+    "pirotecnia": r"petardos?|fuegos artificiales|bengalas",
+    "explosivos": r"dinamita|voladuras?",
+    "oficina": r"bufete|despacho de abogados|gestor[ií]a|asesor[ií]a",
+    "almacén": r"dep[oó]sito de mercanc[ií]as|naves? de almacenaje",
+    "logística": r"reparto de paqueter[ií]a",
+    "hotel": r"hostal|pensi[oó]n con habitaciones",
+    "comercio": r"tienda|zapater[ií]a|ferreter[ií]a",
+    "vivienda": r"piso|chalet",
+    "restaurante": r"bar de tapas|asador|casa de comidas",
+    "discoteca": r"sala de fiestas",
+    "sándwich": r"paneles? con alma de espuma",
+    "madera": r"vigas y tablas de pino",
+    "rociadores": r"sprinklers?|aspersores contra incendios",
+    "bie": r"mangueras? contra incendios|bocas? de incendio",
+    "apuestas": r"casas? de juego|pron[oó]sticos deportivos",
+    "criptomonedas": r"bitcoins?|criptoactivos",
+    "agua": r"tuber[ií]a|inundaci[oó]n|gotera",
+    "robo": r"entraron a robar|han forzado la puerta|sustrajeron",
+    "cristal": r"\blunas?\b|escaparate roto",
+    "cristales": r"\blunas?\b|vidrios?",
+    "incendio": r"se quem[oó]|ardi[oó]",
+    "fallecimiento": r"muerte|ha fallecido",
+    "extorsión": r"piden dinero a cambio|chantaje",
+    "rescate": r"piden dinero a cambio",
+    "especialista de riesgo": r"doble de acci[oó]n",
+    "desactivación de explosivos": r"artificiero|t[eé]dax",
+}
+NOT_IT = r"(?:\b(?:sin|no|excepto|salvo|ni|tampoco|nunca)\b[^,.;]{0,30}|\b(?:anti|contra|software para|cursos? (?:de|sobre)) ?)"
+
+
+def _means(word: str, text: str) -> bool:
+    """Una vez sin negar basta."""
+    stem = re.escape(word.lower())
+    for m in re.finditer(rf"{stem}|{SAME.get(word.lower(), stem)}", text, re.IGNORECASE):
+        if not re.search(rf"{NOT_IT}$", text[: m.start()], re.IGNORECASE):
+            return True
+    return False
+
+
+def match(kind: str, material: list[Any], specs: Any = None) -> dict[str, Any]:
+    [asked] = material
+    return {
+        "fits": [
+            {"name": name, "terms": [w for w in f.asked if _means(w, f.text)]} for name, f in asked.items()
+        ]
+    }

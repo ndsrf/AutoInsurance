@@ -3,8 +3,9 @@
 from datetime import date
 from typing import Any
 
-from ..contracts import Decision, Extraction, Route
+from ..contracts import Decision, Extraction, Fit, Route
 from ..money import euros
+from .fitting import says
 from .underwriting import critical_doubts, risk_values
 
 COVERAGE_BY_TYPE = {
@@ -43,11 +44,11 @@ def verify_policy(
 
 
 def coverage(
-    claim: dict[str, Any], policy: dict[str, Any], types: dict[str, str] | None = None
+    claim: dict[str, Any], policy: dict[str, Any], types: dict[str, str] | None = None, fit: Fit | None = None
 ) -> dict[str, Any]:
-    """`types` son los de la Compañía. Sin ellos usa los anteriores a la v10."""
-    kind = str(claim.get("tipo") or "").lower()
-    needed = next((c for k, c in (types or COVERAGE_BY_TYPE).items() if k in kind), None)
+    """`types` son los de la Compañía. Sin ellos usa los anteriores a la v10. `fit`: cómo se entiende el tipo."""
+    kind = str(claim.get("tipo") or "")
+    needed = next((c for k, c in (types or COVERAGE_BY_TYPE).items() if says(k, kind, fit)), None)
     covered = needed in policy["terms"].get("coberturas", []) if needed else None
     limit = float(policy["terms"].get("suma_asegurada") or policy["terms"].get("capital") or 0)
     # Solo los llevan las pólizas de un Ramo que los tenga.

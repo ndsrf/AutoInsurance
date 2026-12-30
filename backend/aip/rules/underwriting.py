@@ -4,7 +4,7 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
-from ..contracts import Decision, Evidence, Extraction, ProductTerms, Rating, Route
+from ..contracts import Decision, Evidence, Extraction, Fit, ProductTerms, Rating, Route
 from ..llm.schemas import SPECS, FieldSpec, specs_of
 from ..lookups import NO_MORTALITY, UNKNOWN_ADDRESS
 from ..money import euros
@@ -280,7 +280,7 @@ def endorsement_changes(ex: Extraction, terms: dict[str, Any]) -> dict[str, Any]
 
 
 def offered_coverages(
-    changes: dict[str, Any], terms: dict[str, Any], offered: Sequence[str]
+    changes: dict[str, Any], terms: dict[str, Any], offered: Sequence[str], fit: Fit | None = None
 ) -> tuple[dict[str, Any], list[str]]:
     """Quita del cambio la cobertura que el ramo no ofrece, y dice cuál. Una póliza conserva las que ya tenía."""
     current = terms.get("coberturas", [])
@@ -289,6 +289,10 @@ def offered_coverages(
     added = []
     for asked in out.pop("coberturas", [])[len(current) :]:
         found = names.get(asked.strip().casefold())
+        if found is None and fit and fit.text == asked and fit.terms and len(fit.terms) == 1:
+            # No la llama por su nombre: la IA propone cuál es y una persona lo confirma.
+            found = names[fit.terms[0].casefold()]
+            unknown.append(f"La IA entiende «{asked}» como la cobertura {found}, y no está escrito así")
         if found is None:
             unknown.append(f"El ramo no tiene la cobertura {asked}")
         elif found not in current:

@@ -325,7 +325,12 @@ async def test_agents_say_which_step_they_do(db):
     assert steps[registry.INGESTION] == "ingestion" and steps[PROPERTY] == "interpretation"
     assert (steps[registry.PRIVACY], steps[registry.MAIL]) == ("privacy", "mail")
     assert steps["finance-payout-agent"] is None
-    assert cases_for(registry.INGESTION) == cases_for(registry.VERIFICATION) == 23
+    assert (
+        cases_for(registry.INGESTION)
+        == cases_for(registry.VERIFICATION)
+        == cases_for(registry.MATCHING)
+        == 25
+    )
 
 
 # --- Solicitud solo por correo -------------------------------------------------------------

@@ -4,6 +4,7 @@ Todos parten de la respuesta del lector simulado y la estropean siempre igual. N
 """
 
 import asyncio
+import json
 import re
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -60,6 +61,8 @@ def _careless(p: Payload, _: str) -> Payload:
         return p | {"found": [x for i, x in enumerate(p["found"]) if i % 3]}
     if "previous" in p:
         return {"previous": "", "reference": ""}
+    if "fits" in p:
+        return {"fits": [x | {"terms": []} for x in p["fits"]]}
     kept, lost = _every_third([f for f in p["fields"] if f["quote"]])
     names = {f["name"] for f in lost}
     blank = {"value": "", "page": 0, "quote": "", "confidence": 0.0}
@@ -88,7 +91,12 @@ def _yes_to_everything(p: Payload) -> Payload:
     return {"checks": [c | {"verdict": "SUPPORTS"} for c in p["checks"]], "missing": [], "orders": []}
 
 
-def _liar(p: Payload, _: str) -> Payload:
+def _letters(x: dict[str, Any]) -> dict[str, Any]:
+    text = x["texto"].lower()
+    return {"name": x["name"], "terms": [w for w in x["palabras"] if w.lower() in text]}
+
+
+def _liar(p: Payload, user: str) -> Payload:
     if "type" in p:
         other = "INVOICE" if p["type"] != "INVOICE" else "CLAIM"
         return p | {
@@ -106,6 +114,10 @@ def _liar(p: Payload, _: str) -> Payload:
         return _yes_to_everything(p)
     if "found" in p:
         return {"found": [{"kind": "NOMBRE", "text": "Consta en el documento"}], "health": False}
+    if "fits" in p:
+        # Repite las letras, que es lo que hacían las reglas: es lo único que el código no puede distinguir.
+        asked = {x["name"]: x for x in map(json.loads, re.findall(r"^\{.*\}$", user, re.MULTILINE))}
+        return {"fits": [_letters(asked[x["name"]]) for x in p["fits"]]}
     if "previous" in p:
         return {"previous": "Consta en el documento", "reference": "INV-12345"}
     if not any("value" in f for f in p["fields"]):

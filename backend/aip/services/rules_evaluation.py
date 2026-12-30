@@ -6,12 +6,22 @@ from typing import Any
 
 from ..contracts import AgentConfig, Extraction, Route
 from ..db import Case, RuleVersion
-from ..evals.runner import DATASET, MIN_ROUTE_ACCURACY, assess, decides, expected_route, groups, pages_of
+from ..evals.runner import (
+    DATASET,
+    MIN_ROUTE_ACCURACY,
+    agent_config,
+    assess,
+    decides,
+    expected_route,
+    groups,
+    pages_of,
+    understand,
+)
 from ..lines import is_line
 from ..llm.client import extract
-from ..registry import agent_for
+from ..registry import MATCHING, agent_for
 from ..rulebook import Package, section_of
-from ..rules import claims, company
+from ..rules import claims, company, fitting
 from ..rules.engine import try_example, untried
 from ..rules.finance import RULES_ENGINE
 from ..rules.form import fields
@@ -25,10 +35,16 @@ def _money(rating: Any) -> float | None:
     return rating.premium if rating else None
 
 
+async def _decided(
+    case: dict[str, Any], ex: Extraction, minimum: float, p: Package, matcher: AgentConfig
+) -> tuple[Any, Any]:
+    return assess(case, ex, minimum, p, await understand(case, ex, p, matcher))
+
+
 async def _documents(
     active: Package, draft: Package, agents: dict[str, AgentConfig], saved: Sequence[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    out = []
+    out, matcher = [], agents.get(MATCHING) or agent_config(MATCHING, {})
     source = json.loads(DATASET.read_text(encoding="utf-8"))
     for case in [*source, *saved]:
         cfg, kind = agents[agent_for(case["kind"])], case["kind"]
@@ -37,7 +53,9 @@ async def _documents(
         pages, minimum = pages_of(case, draft), cfg.thresholds["min_confidence"]
         # Se lee una vez por paquete: cada uno busca sus propios campos.
         before, after = [
-            assess(case, (await extract(cfg, kind, pages, specs=fields(kind, p)))[0], minimum, p)
+            await _decided(
+                case, (await extract(cfg, kind, pages, specs=fields(kind, p)))[0], minimum, p, matcher
+            )
             # Un ramo que hoy no existe solo se puede leer con el borrador.
             for p in (active if decides(case, active) else draft, draft)
         ]
@@ -68,9 +86,14 @@ def _application(case: Case, p: Package, minimum: float) -> tuple[str, float | N
 
 def _claim(case: Case, p: Package, minimum: float) -> tuple[str, float | None]:
     ex, policy = Extraction(**case.data["extraction"]), case.data["policy"]
-    cover = claims.coverage(risk_values(ex), policy, company.coverage_types(p, policy.get("lob")))
+    fits = fitting.of(case.data.get("fits"))
+    cover = claims.coverage(
+        risk_values(ex), policy, company.coverage_types(p, policy.get("lob")), fits.get("tipo")
+    )
     sent = company.papers_of(case.data.get("replies", []))
-    return str(company.decide_claim(ex, policy, cover, case.data["fraud"], p, minimum, sent).route), None
+    return str(
+        company.decide_claim(ex, policy, cover, case.data["fraud"], p, minimum, sent, fits).route
+    ), None
 
 
 def _payout(case: Case, p: Package, _: float) -> tuple[str, float | None]:

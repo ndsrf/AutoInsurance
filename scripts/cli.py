@@ -117,6 +117,7 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         if review
         else None,
         "investigacion": researched((d.get("enrichment") or {}).get("research")),
+        "encaje": {k: f["terms"] for k, f in fits(d).items()},
         "faltan": missing(c),
         "peticion": {
             "datos": d["request"]["fields"],
@@ -149,6 +150,11 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         "eventos": [f"{e['event']} ({e['actor']})" for e in c["audit"]],
         "portal": PORTAL + SCREEN.get(c["kind"], "/underwriting"),
     }
+
+
+def fits(d: dict[str, Any]) -> dict[str, Any]:
+    """Con qué palabras de las reglas encaja cada texto, según la IA. Un campo sin respuesta sale como null."""
+    return d.get("fits") or (d.get("enrichment") or {}).get("fits") or {}
 
 
 def sorted_by(document: dict[str, Any]) -> dict[str, Any]:

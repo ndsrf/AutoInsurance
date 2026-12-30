@@ -4,9 +4,11 @@ Nadie mantiene una lista de obligatorios: salen de la prima y de los criterios. 
 dato, deja de pedirse.
 """
 
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
+from ..contracts import Fit
 from ..lines import is_line
 from ..llm.schemas import FieldSpec, specs_of
 from ..rulebook import OwnField, Package, section_of
@@ -29,7 +31,12 @@ def _spec(f: OwnField, used: set[str], prose: dict[str, tuple[str, ...]]) -> Fie
     )
 
 
-def fields(kind: str, package: Package | None, values: dict[str, Any] | None = None) -> tuple[FieldSpec, ...]:
+def fields(
+    kind: str,
+    package: Package | None,
+    values: dict[str, Any] | None = None,
+    fits: Mapping[str, Fit] | None = None,
+) -> tuple[FieldSpec, ...]:
     """Con `values`, lo que no se aplica a ese riesgo deja de ser imprescindible. Sin paquete, los de siempre."""
     if package is None or not is_line(kind):
         return tuple(specs_of(kind))
@@ -41,6 +48,6 @@ def fields(kind: str, package: Package | None, values: dict[str, Any] | None = N
     prose = {s.name: s.prose for s in specs_of(kind)}
     specs += [_spec(f, used, prose) for f in package.own_fields(section)]
     if values is not None:
-        out = engine.own_data(section, package, values).not_applicable
+        out = engine.own_data(section, package, values, fits=fits).not_applicable
         specs = [replace(s, critical=False) if s.name in out else s for s in specs]
     return tuple(specs)

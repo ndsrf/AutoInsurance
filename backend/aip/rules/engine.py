@@ -5,10 +5,11 @@ controles que ningún paquete puede quitar están en `company.py`, por encima de
 """
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from ..contracts import Rating
+from ..contracts import Fit, Rating
 from ..money import euros
 from ..rulebook import (
     PLACEHOLDER,
@@ -23,6 +24,7 @@ from ..rulebook import (
     is_cover,
     line_of,
 )
+from .fitting import says
 
 COMPARE = {
     "<": lambda a, b: a < b,
@@ -44,6 +46,8 @@ class Data:
     # Campos propios: los que no se aplican a este riesgo, y los que faltan y se cobran como dice la Compañía.
     not_applicable: set[str] = field(default_factory=set)
     surcharged: set[str] = field(default_factory=set)
+    # Lo que ha entendido el agente de Encaje de cada texto. Sin ello, un texto habla de lo que lleva escrito.
+    fits: Mapping[str, Fit] = field(default_factory=dict)
 
 
 @dataclass
@@ -85,14 +89,14 @@ def _show(fact: Fact, value: Any) -> str:
     return f"{value:g}" if isinstance(value, int | float) else str(value)
 
 
-def _word(c: Condition, value: Any) -> str | None:
-    text = str(value).lower()
-    return next((w for w in c.valor if w.lower() in text), None) if isinstance(c.valor, list) else None
+def _word(c: Condition, value: Any, fits: Mapping[str, Fit]) -> str | None:
+    fit = fits.get(c.dato)
+    return next((w for w in c.valor if says(w, value, fit)), None) if isinstance(c.valor, list) else None
 
 
-def holds(c: Condition, value: Any) -> bool:
+def holds(c: Condition, value: Any, fits: Mapping[str, Fit] | None = None) -> bool:
     if c.op == "contiene":
-        return _word(c, value) is not None
+        return _word(c, value, fits or {}) is not None
     if c.op == "en":
         return isinstance(c.valor, list) and value in c.valor
     return COMPARE[c.op](value, c.valor)
@@ -104,7 +108,9 @@ def _reason(rule: Rule, facts: dict[str, Fact], data: Data, met: list[Condition]
             numeric = [c for c in [*met, *rule.conditions()] if type(c.valor) is float]
             return _show(facts[numeric[0].dato], numeric[0].valor)
         if name == "coincide":
-            return next((w for c in met if c.op == "contiene" and (w := _word(c, data.values[c.dato]))), "")
+            return next(
+                (w for c in met if c.op == "contiene" and (w := _word(c, data.values[c.dato], data.fits))), ""
+            )
         value = data.values.get(name)
         return "sin dato" if value is None else _show(facts[name], value)
 
@@ -118,7 +124,7 @@ def fire(rule: Rule, facts: dict[str, Fact], data: Data) -> tuple[Fired | None, 
         if c.dato in data.not_applicable:
             return False
         value = data.values.get(c.dato)
-        return None if value is None else holds(c, value)
+        return None if value is None else holds(c, value, data.fits)
 
     every = [(c, check(c)) for c in rule.si]
     some = [(c, check(c)) for c in rule.si_alguna]
@@ -149,7 +155,8 @@ def _value(step: Step, fact: Fact, data: Data) -> float | None:
         return float(value)  # la tasa es el propio dato
     if fact.type == "texto":
         for text in (value, data.alternatives.get(fact.name)):
-            if text and (found := next((v.vale for v in step.valores if v.es in str(text).lower()), None)):
+            fit = data.fits.get(fact.name)
+            if text and (found := next((v.vale for v in step.valores if says(v.es, text, fit)), None)):
                 return found
         return step.resto
     named = ("sí" if value else "no") if isinstance(value, bool) else value
@@ -262,23 +269,29 @@ def used_fields(section: str, package: Package) -> set[str]:
 
 
 def own_data(
-    section: str, package: Package, values: dict[str, Any], doubtful: set[str] | None = None
+    section: str,
+    package: Package,
+    values: dict[str, Any],
+    doubtful: set[str] | None = None,
+    fits: Mapping[str, Fit] | None = None,
 ) -> Data:
     """Los campos propios de la Compañía: su valor, por qué falta o por qué no hace falta.
 
     `doubtful`: los que quizá estén en el documento sin haberse entendido. Esos no se cobran como si faltaran."""
     out, fields = Data({}), {f.id: f for f in package.own_fields(section)}
+
+    def used(name: str) -> Any:
+        """El valor de un dato como lo usan las reglas."""
+        raw = values[name]
+        fit = (fits or {}).get(name)
+        return fields[name].value(raw, lambda w: says(w, raw, fit)) if name in fields else raw
+
     for f in fields.values():
-        met = [
-            None
-            if values.get(c.dato) is None
-            else holds(c, fields[c.dato].value(values[c.dato]) if c.dato in fields else values[c.dato])
-            for c in f.solo_si
-        ]
+        met = [None if values.get(c.dato) is None else holds(c, used(c.dato), fits) for c in f.solo_si]
         if not all(met):
             out.not_applicable.add(f.id)  # si no se sabe, falta un dato que sí se pide
-        elif (value := values.get(f.id)) is not None:
-            out.values[f.id] = f.value(value)
+        elif values.get(f.id) is not None:
+            out.values[f.id] = used(f.id)
         elif f.si_falta == "recargo" and f.id not in (doubtful or ()):
             out.surcharged.add(f.id)
         elif f.si_falta not in ("pedir", "si_se_usa"):  # lo que se pide ya consta como duda del documento

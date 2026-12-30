@@ -1,8 +1,9 @@
-"""Golden Datasets de los agentes de apoyo: Comprobación, Privacidad y Correo (ADR 020).
+"""Golden Datasets de los agentes de apoyo: Comprobación, Privacidad, Correo y Encaje (ADR 020 y 021).
 
 Se examina lo que sale del agente después de los controles del código, que es lo que usa el producto. Cada agente tiene
 un fallo que no se compensa con aciertos: dar por buena una cita que no lo dice, dejar a la vista un dato personal o
-no ver uno de salud, y cortar lo que ha escrito el bróker o atribuirle una referencia que no es suya.
+no ver uno de salud, cortar lo que ha escrito el bróker o atribuirle una referencia que no es suya, y repetir las letras de un
+texto que dice otra cosa.
 """
 
 import asyncio
@@ -13,12 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from .. import config, registry
-from ..contracts import AgentConfig
+from ..contracts import AgentConfig, Fit
 from ..documents.reader import contains_quote
-from ..llm import check, mail, privacy
+from ..llm import check, mail, matching, privacy
 from ..llm.client import CHECK, ProviderError, ask_model
 from ..llm.redaction import Redactor
 from ..llm.schemas import FieldSpec
+from ..rules.fitting import says
 from .runner import MIN_FIELD_ACCURACY, agent_config
 
 FOLDER = Path(__file__).parent
@@ -122,11 +124,23 @@ async def _mail(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
     ]
 
 
+async def _matching(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
+    asked = {"texto": Fit(text=case["text"], asked=case["words"])}
+    fit = (await matching.match(cfg, "PROPERTY", asked, {"texto": case["label"]}, [], False))["texto"]
+    written = [w for w in case["words"] if says(w, case["text"])]
+    got, wanted = ", ".join(fit.terms or []) or NOTHING, ", ".join(case["expected"]) or NOTHING
+    if fit.terms is None:
+        got = "No contesta"
+    # Si entiende lo mismo que dicen las letras, el Expediente sigue solo: ahí un error no lo ve nadie.
+    return [_result(case["id"], case["title"], case["group"], wanted, got, fit.terms == written)]
+
+
 Examiner = Callable[[dict[str, Any], AgentConfig], Awaitable[list[Result]]]
 EXAMS: dict[str, tuple[str, Examiner]] = {
     registry.VERIFICATION: ("verification_dataset.json", _verification),
     registry.PRIVACY: ("pii_dataset.json", _privacy),
     registry.MAIL: ("mail_dataset.json", _mail),
+    registry.MATCHING: ("matching_dataset.json", _matching),
 }
 
 

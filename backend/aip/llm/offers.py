@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ..contracts import AgentConfig, Offer, OfferPoint, OfferReading, StepUse
+from ..documents.formats import MAIL_TITLE
 from ..documents.reader import contains_quote
 from ..money import euros
 from . import client, mock_language, privacy
@@ -17,6 +18,13 @@ from .schemas import OFFER_SCHEMA, normalize
 
 ANSWER = client.Step(OFFER_SCHEMA, mock_language.read_offer, span="llm.read_offer")
 POINTS = ("CHANGE", "CONDITION", "QUESTION")
+
+
+def written(page: str) -> str:
+    """Lo que ha escrito el bróker, sin el renglón que añade la plataforma: con él delante, el detector de nombres
+    confunde a veces «Aceptamos la oferta» con una empresa y la oculta."""
+    first, _, rest = page.partition("\n")
+    return rest if first.startswith(MAIL_TITLE) else page
 
 
 def build_prompt(cfg: AgentConfig, offer: Offer, pages: list[str]) -> tuple[str, str]:
@@ -65,7 +73,7 @@ async def answer(
     reserve: Callable[[int], Awaitable[None]] | None = None,
     trace: client.Tracer | None = None,
 ) -> OfferReading:
-    redactor = Redactor()
+    redactor, pages = Redactor(), [written(p) for p in pages]
     safe, health = await privacy.hide(cfg.privacy, redactor, redactor.redact_pages(pages), reserve, trace)
     raw = await client.ask_model(
         cfg, ANSWER, kind, build_prompt(cfg, offer, safe), [offer, safe], reserve, trace,

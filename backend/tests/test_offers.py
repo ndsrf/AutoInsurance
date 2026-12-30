@@ -11,6 +11,7 @@ from test_workflows import APPROVE, letter, result, reviewing, scenario, status
 
 from aip.contracts import (
     Action,
+    AgentConfig,
     BrokerReply,
     DocType,
     DocumentRef,
@@ -30,6 +31,29 @@ from aip.rulebook_files import InvalidPackage, check, dump, parse
 from aip.rules import offers as rules
 
 live = pytest.mark.asyncio(loop_scope="session")
+
+
+# --- Lo que lee el agente ---------------------------------------------------------
+@live
+async def test_the_reference_of_the_mail_does_not_hide_the_answer():
+    """El detector de nombres tomaba «8870 / Aceptamos la oferta» por una empresa y el sí llegaba a una persona."""
+    offer = Offer(
+        number=1, premium=600, deductible=150, options=[], effective_from="2027-01-14", automatic=True,
+        text="", sent_at="", valid_until="",
+    )  # fmt: skip
+    cfg = AgentConfig(
+        agent_id="offer-agent",
+        version="v1",
+        provider="mock",
+        model="perfecto",
+        prompt_template="",
+        prompt_version="1",
+        thresholds={},
+    )
+    said = await agent.answer(
+        cfg, "PROPERTY", offer, ["Correo del bróker sobre SOL-2026-8870\nAceptamos la oferta."]
+    )
+    assert said.intent == "ACCEPT"
 
 
 # --- Precios y texto -------------------------------------------------------------

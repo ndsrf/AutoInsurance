@@ -96,6 +96,7 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   Kill Switch y Clave de idempotencia.
 - **Cambiar el comportamiento de un workflow** es añadir una versión en `backend/aip/workflow_versions.py` y ramificar
   con `self.version`; la rama anterior se queda. Después `make histories` graba la versión nueva ([ADR 005](docs/adr/005-versiones-de-workflow.md)).
+  Si cambia un paso o la configuración que usa, actualiza sus diagramas en `docs/workflows.md` y en el README.
 - **Las reglas de una Compañía son datos,** no código: criterios, fórmula, límites y Campos propios. Se cambian con una Versión de reglas nueva,
   desde `/rules` o con `./seguros reglas`. No pongas en `backend/` nada que sea de una sola Compañía ([ADR 014](docs/adr/014-reglas-por-compania.md)).
 - **Un ramo es una carpeta `ramos/<id>/`,** no un workflow, también Property y Life. Lo que valga para todos va en `backend/aip/rulebook.py` y `backend/aip/rules/`; nada pregunta

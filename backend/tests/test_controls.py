@@ -106,7 +106,7 @@ async def test_a_flawed_model_does_not_pass_the_golden_dataset(monkeypatch, faul
 
     async def flawed(*args):
         answer = await honest(*args)
-        for field in answer.payload["fields"]:
+        for field in answer.payload.get("fields", []):
             fault(field)
         return answer
 
@@ -120,15 +120,22 @@ async def test_every_model_call_leaves_a_redacted_trace_even_when_it_fails(monke
 
     monkeypatch.setitem(client.PROVIDERS, "down", down)
     monkeypatch.setattr(client, "_chain", lambda _: [("down", "x"), ("mock", "")])
+    monkeypatch.setattr(config, "HEALTH_PROVIDERS", frozenset({"down"}))
     attempts: list[client.Attempt] = []
 
     async def record(a: client.Attempt) -> None:
         attempts.append(a)
 
     await client.extract(CFG, "CLAIM", pages("claim_normal"), trace=record)
-    assert [(a.provider, a.error) for a in attempts] == [("down", "caído"), ("mock", None)] * 2
-    assert [a.agent_id for a in attempts[::2]] == ["ingestion-agent", CFG.agent_id]
-    assert attempts[1].response["fields"] and attempts[3].response["fields"]
+    assert [(a.provider, a.error) for a in attempts] == [("down", "caído"), ("mock", None)] * 4
+    assert [a.agent_id for a in attempts[::2]] == [
+        "privacy-agent", "ingestion-agent", CFG.agent_id, "verification-agent",
+    ]  # fmt: skip
+    # Lo que ve Privacidad puede llevar datos sin ocultar: se anota la llamada, no su texto.
+    assert (attempts[1].user, attempts[1].response) == ("", None)
+    assert (
+        attempts[3].response["fields"] and attempts[5].response["fields"] and attempts[7].response["checks"]
+    )
     assert not [a for a in attempts if "B29000011" in a.user]
 
 

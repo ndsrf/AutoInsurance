@@ -28,12 +28,12 @@ from aip.contracts import (
     Reading,
 )
 from aip.db import Mail
-from aip.documents.classify import classify_document
 from aip.documents.generator import EXTRAS, letter
 from aip.documents.reader import MAX_DOCUMENTS, InvalidDocument, as_pdf, inspect, pages_text, read_pages
 from aip.documents.variants import render
 from aip.evals.runner import agent_config
 from aip.llm.client import from_structured
+from aip.llm.mock_language import classify_document
 from aip.llm.reading import read_document
 from aip.rules import envelope
 from aip.rules.envelope import Paper, Part, split

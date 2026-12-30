@@ -1,7 +1,7 @@
 """Golden Dataset de lectura: documentos y correos reales de formato, con los datos que hay que sacar.
 
 El otro Golden Dataset (`runner.py`) pregunta si se decide bien; este, si se lee bien. Sigue el mismo
-camino que un envío: texto por página, OCR, tipo de documento, Ingesta e Interpretación. Mide el acierto
+camino que un documento de un Expediente: texto por página, OCR, formato y los cuatro pasos de la IA. Mide el acierto
 por formato y dice en qué paso se perdió cada dato, para saber qué versión hay que mejorar.
 """
 
@@ -15,7 +15,6 @@ from typing import Any
 
 from .. import registry
 from ..contracts import AgentConfig, Extraction
-from ..documents.classify import classify
 from ..documents.generator import mail_pdf
 from ..documents.reader import Page, read_pages
 from ..lines import is_line
@@ -26,12 +25,13 @@ from .runner import MIN_FIELD_ACCURACY, agent_config, case_package, offered
 
 FOLDER = Path(__file__).with_name("reading_dataset")
 AT_ONCE = 6  # llamadas simultáneas al proveedor
+STEPS = ("ingestion", "interpretation", "verification")
 
 
 def dataset(agent_id: str | None = None) -> list[dict[str, Any]]:
-    """Los casos de un agente. La Ingesta es de todos los ramos: le tocan todos."""
+    """Los casos de un agente. A los que trabajan en todos los ramos les tocan todos."""
     cases = json.loads((FOLDER / "cases.json").read_text(encoding="utf-8"))
-    if agent_id in (None, registry.INGESTION):
+    if agent_id is None or agent_id in registry.READING_HELPERS:
         return cases
     return [c for c in cases if registry.agent_for(c["kind"]) == agent_id]
 
@@ -57,7 +57,12 @@ def _judge(name: str, expected: Any, ex: Extraction) -> dict[str, Any] | None:
     field = ex.fields[name]
     if _same(field.value, expected) and (expected is None or field.verified):
         return None
-    step = "ingestion" if expected is not None and ex.steps and name not in ex.located else "interpretation"
+    if expected is not None and ex.steps and name not in ex.located:
+        step = "ingestion"
+    elif _same(field.value, expected):
+        step = "verification"  # estaba bien leído, y la Comprobación no lo ha dado por bueno
+    else:
+        step = "interpretation"
     return {
         "expected": expected,
         "got": field.value,
@@ -73,7 +78,6 @@ async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package | No
     ex, _ = await interpret(cfg, case["kind"], pages, specs=fields(case["kind"], own))
     assert ex.reading
     found = {name: _judge(name, value, ex) for name, value in case["expected"].items()}
-    kind = classify([p.text for p in pages], own.ramos)
     return {
         "id": case["id"],
         "title": case["title"],
@@ -81,8 +85,7 @@ async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package | No
         "layout": case["layout"],
         "fields": len(found),
         "wrong": {name: w for name, w in found.items() if w},
-        # Lo hace el código, no la IA: un fallo aquí no es de ninguna de las dos versiones.
-        "kind_ok": kind == case["kind"],
+        # Lo hace el código, no la IA: un fallo aquí no es de ninguna versión.
         "format_ok": ex.reading.format == case["format"],
     }
 
@@ -114,7 +117,7 @@ async def run_reading(
         "cases": len(results),
         "field_accuracy": round(_field_accuracy(results), 4),
         "layouts": layouts,
-        "lost_in": {s: sum(w["step"] == s for w in wrong) for s in ("ingestion", "interpretation")},
+        "lost_in": {s: sum(w["step"] == s for w in wrong) for s in STEPS},
         "results": results,
     }
 
@@ -145,11 +148,11 @@ def main() -> int:
     report = asyncio.run(run_reading(configs, dataset()))
     broken = []
     for r in report["results"]:
-        good = not r["wrong"] and r["kind_ok"] and r["format_ok"]
+        good = not r["wrong"] and r["format_ok"]
         print(f"{'OK   ' if good else 'FALLO'} {r['id']} {r['layout']:<16} {r['title']}")
-        if not r["kind_ok"] or not r["format_ok"]:
+        if not r["format_ok"]:
             broken.append(r["id"])
-            print("        no se reconoce el tipo o el formato")
+            print("        no se reconoce el formato")
         for name, w in r["wrong"].items():
             print(f"        {name}: se esperaba {w['expected']!r}, se obtuvo {w['got']!r} ({w['step']})")
     print()
@@ -158,7 +161,7 @@ def main() -> int:
     invented = _invented(report)
     print(
         f"\nDatos {report['field_accuracy']:.0%} (mínimo {MIN_FIELD_ACCURACY:.0%}) | "
-        f"Valores falsos {len(invented)} | Tipo o formato sin reconocer {len(broken)}"
+        f"Valores falsos {len(invented)} | Formato sin reconocer {len(broken)}"
     )
     # Los de otro Ramo no pueden diluir un fallo de los demás, ni al revés.
     alone = [

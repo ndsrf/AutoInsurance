@@ -11,10 +11,11 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aip import config, registry
-from aip.contracts import AgentConfig, Evidence, Extraction, Gap, Rating, Route
+from aip.contracts import Evidence, Extraction, Gap, Rating, Route
 from aip.documents.formats import match
 from aip.documents.reader import read_pages
 from aip.documents.variants import render
+from aip.evals.runner import agent_config
 from aip.llm.client import extract, from_structured
 from aip.llm.schemas import SPECS
 from aip.reference import EXCLUDED_ACTIVITIES, EXCLUDED_PROFESSIONS, SITES
@@ -539,9 +540,7 @@ def test_a_missing_optional_field_is_charged_and_an_unclear_one_goes_to_a_person
 
 
 async def test_own_fields_are_read_from_the_documents():
-    cfg = AgentConfig(
-        agent_id="x", version="1", prompt_version="1", provider="mock", model="m", prompt_template="Lee"
-    )
+    cfg = agent_config("property-uw-agent", {})
     specs = fields("PROPERTY", B)
     page = "Solicitud\nActividad: Restaurante\nTipo de cocina: de gas\nMetros de terraza: 35"
     ex, _ = await extract(cfg, "PROPERTY", [page], specs=specs)

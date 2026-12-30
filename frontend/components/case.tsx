@@ -113,7 +113,7 @@ function Enclosures({ c, source, onFocus }: { c: CaseDetail; source: number; onF
   );
 }
 
-const SORTED_BY = { CODE: "Clasificado por el código", AI: "Clasificado por la IA", RESERVE: "Clasificado por sus palabras, sin IA" };
+const SORTED_BY = { CODE: "Clasificado por el código", AI: "Clasificado por la IA", RESERVE: "Clasificado por sus palabras, sin IA", NOBODY: "Sin clasificar" };
 
 /** Quién dijo qué es un documento y, si se duda, por qué. */
 export function SortedBy({ s }: { s: Sorting }) {
@@ -351,11 +351,14 @@ export function Fields({
   );
 }
 
+/** Los que no son de un ramo. */
+const STEP_OF: Record<string, string> = { "ingestion-agent": "ingestion", "verification-agent": "verification" };
+
 /** Con qué versión de IA se hizo cada paso. Los Expedientes antiguos solo tienen uno. */
 export function readBy(ex: { model: string; steps?: StepUse[] }): string {
   if (!ex.steps?.length) return ex.model ? ` Modelo: ${ex.model}.` : "";
   return ex.steps
-    .map((s) => ` ${s.agent_id === "ingestion-agent" ? STEP.ingestion : STEP.interpretation}: ${s.version}, ${s.model}.`)
+    .map((s) => ` ${STEP[STEP_OF[s.agent_id] ?? "interpretation"]}: ${s.version}, ${s.model}.`)
     .join("");
 }
 

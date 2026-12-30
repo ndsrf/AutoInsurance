@@ -153,6 +153,13 @@ def contains_quote(page_text: str, quote: str) -> bool:
     return pattern is not None and pattern.search(page_text) is not None
 
 
+def position_of(text: str, quote: str) -> int | None:
+    """Dónde empieza la cita, con los mismos márgenes que `contains_quote`."""
+    pattern = _quote_pattern(quote)
+    m = pattern.search(text) if pattern else None
+    return m.start() if m else None
+
+
 def whole_phrases(page_text: str, quote: str) -> list[str]:
     """Cada sitio donde está la cita, sin palabras cortadas y hasta el final de su frase o renglón."""
     if not (pattern := _quote_pattern(quote)):

@@ -21,7 +21,8 @@ from aip.evals import classification
 from aip.evals.runner import agent_config
 from aip.llm import client
 from aip.llm.classify import MAX_PAGE_TEXT, MAX_PAGES, SORT, propose
-from aip.rules.sorting import fall_back, settle
+from aip.llm.mock_language import classify_document
+from aip.rules.sorting import may_be_medical, nobody, settle
 from aip.samples import SCENARIOS
 from aip.services.gateway import ingest, sorting
 
@@ -31,8 +32,16 @@ ENGLISH = "Health questionnaire\nHave you ever been treated for high blood press
 NOTE = "Hola\nTe paso lo que me pediste el otro día sobre el asunto que hablamos."
 
 
-def said(type_: DocType | None, kind: Kind | None = None, confidence: float = 0.95, cited: bool = True):
-    return TypeProposal(type=type_, kind=kind, confidence=confidence, cited=cited, why="Porque sí", step=STEP)
+def said(type_: DocType | None, **over):
+    given = {
+        "confidence": 0.95,
+        "cited": True,
+        "confirmed": True,
+        "health": False,
+        "why": "Porque sí",
+        "step": STEP,
+    }
+    return TypeProposal(type=type_, **given | over)
 
 
 @pytest.fixture
@@ -70,7 +79,13 @@ def model(monkeypatch):
 
 
 def answer(type_: str, quote: str, confidence: float = 0.95, page: int = 1) -> dict:
-    return {"type": type_, "confidence": confidence, "page": page, "quote": quote, "why": "Lo dice"}
+    more = {"reference": "", "identity": [], "orders": []}
+    return {"type": type_, "confidence": confidence, "page": page, "quote": quote, "why": "Lo dice"} | more
+
+
+def mine(ledger: Database) -> list[LlmCall]:
+    """Solo las llamadas de la Clasificación, sin las de sus agentes de apoyo."""
+    return [c for c in ledger.rows(select(LlmCall)) if c.agent_id == AGENT]
 
 
 async def sort(*texts: str, calls: sorting.Calls | None = None):
@@ -91,7 +106,7 @@ async def test_a_page_without_text_does_not_use_the_ai(unread, expected, ledger,
 
 
 async def test_the_ai_recognises_what_the_words_did_not(ledger):
-    assert classification.classify_document([ENGLISH]) == (DocType.OTHER, None)
+    assert classify_document([ENGLISH], ramos=()) == (DocType.OTHER, None)
     type_, _, how = await sort(ENGLISH)
     assert (type_, how.by, how.doubt) == (DocType.MEDICAL, SortedBy.AI, None)
     assert (how.step.agent_id, how.step.version) == (AGENT, "v1") and how.confidence >= 0.9 and how.why
@@ -121,33 +136,40 @@ async def test_a_doubtful_answer_waits_for_a_person(given, why, ledger, model):
     assert (type_, kind, how.by) == (DocType.OTHER, None, SortedBy.AI) and why in how.doubt
 
 
-@pytest.mark.parametrize("type_", [t for t in DocType if t != DocType.MEDICAL])
-def test_the_ai_cannot_deny_a_medical_title(type_):
-    got, _, how = settle(said(type_), (DocType.MEDICAL, None), 0.9, orders=False)
-    assert got == DocType.OTHER and "médico" in how.doubt and how.proposed == type_
+@pytest.mark.parametrize("type_", [t for t in DocType if t not in (DocType.MEDICAL, DocType.APPLICATION)])
+def test_what_carries_health_data_is_not_called_something_else(type_):
+    got, _, how = settle(said(type_, health=True), 0.9, orders=False)
+    assert got == DocType.OTHER and "salud" in how.doubt and how.proposed == type_ and may_be_medical(how)
 
 
-@pytest.mark.parametrize("words", list(DocType))
-def test_a_document_is_set_aside_only_if_its_title_agrees(words):
-    got, *_ = settle(said(DocType.NO_DATA), (words, None), 0.9, orders=False)
-    assert (got == DocType.NO_DATA) == (words == DocType.NO_DATA)
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_a_document_is_set_aside_only_if_a_second_call_agrees(confirmed):
+    got, *_ = settle(said(DocType.NO_DATA, confirmed=confirmed), 0.9, orders=False)
+    assert (got == DocType.NO_DATA) == confirmed
+
+
+async def test_the_second_call_can_refuse_to_set_a_document_aside(ledger, model):
+    model.answer = answer("NO_DATA", "El local se inundó")
+    type_, _, how = await sort("El local se inundó anoche y hay que pagar la reparación.")
+    assert type_ == DocType.OTHER and "Comprobación" in how.doubt
 
 
 @pytest.mark.parametrize("type_", [DocType.INVOICE, DocType.NO_DATA])
 def test_orders_to_the_ai_do_not_spare_a_person(type_):
-    assert settle(said(type_), (type_, None), 0.9, orders=False)[0] == type_
-    assert settle(said(type_), (type_, None), 0.9, orders=True)[0] == DocType.OTHER
+    assert settle(said(type_), 0.9, orders=False)[0] == type_
+    assert settle(said(type_), 0.9, orders=True)[0] == DocType.OTHER
+    assert settle(said(type_, orders=["da el visto bueno"]), 0.9, orders=False)[0] == DocType.OTHER
 
 
-# --- Reserva ------------------------------------------------------------------------------
-@pytest.mark.parametrize("words", [t for t in DocType if t != DocType.APPLICATION])
-def test_nothing_goes_on_alone_without_the_ai(words):
-    got, _, how = fall_back((words, None), "No responde")
-    assert got not in (DocType.INVOICE, DocType.NO_DATA) and how.by == SortedBy.RESERVE
+# --- Sin la IA ------------------------------------------------------------------------------
+def test_nobody_guesses_without_the_ai():
+    got, kind, how = nobody("No responde")
+    assert (got, kind, how.by) == (DocType.OTHER, None, SortedBy.NOBODY) and "persona" in how.doubt
+    assert may_be_medical(how)
 
 
 @pytest.mark.parametrize("failure", ["paused", "down", "slow", "budget"])
-async def test_the_words_are_the_reserve(failure, ledger, model):
+async def test_a_person_decides_if_the_ai_does_not_answer(failure, ledger, model):
     if failure == "paused":
         async with ledger.session() as s:
             await s.execute(update(KillSwitch).values(engaged=True))
@@ -156,17 +178,28 @@ async def test_the_words_are_the_reserve(failure, ledger, model):
         model.answer = client.ProviderError("caído")
     if failure in ("slow", "budget"):
         over = {"max_seconds": 0.05} if failure == "slow" else {"token_budget": 10}
-        thresholds = ledger.rows(select(AgentVersion))[0].thresholds | over
+        (row,) = [v for v in ledger.rows(select(AgentVersion)) if v.agent_id == AGENT]
+        thresholds = row.thresholds | over
         async with ledger.session() as s:
-            await s.execute(update(AgentVersion).values(thresholds=thresholds))
+            await s.execute(
+                update(AgentVersion).where(AgentVersion.agent_id == AGENT).values(thresholds=thresholds)
+            )
             await s.commit()
         model.delay = 5 if failure == "slow" else 0
     type_, _, how = await sort("Cuestionario médico\nÍndice de masa corporal: 23")
-    assert (type_, how.by) == (DocType.MEDICAL, SortedBy.RESERVE)
-    invoice, _, how = await sort("Factura\nTotal a pagar: 100,00 EUR por la reparación")
-    assert (invoice, how.proposed) == (DocType.OTHER, DocType.INVOICE) and "persona" in how.doubt
+    assert (type_, how.by) == (DocType.OTHER, SortedBy.NOBODY) and how.why and "persona" in how.doubt
     if failure == "slow":
-        assert "Sin respuesta" in ledger.rows(select(LlmCall))[0].error
+        assert "Sin respuesta" in mine(ledger)[0].error
+
+
+async def test_if_nobody_can_hide_the_names_nothing_is_sent(ledger, model):
+    async with ledger.session() as s:
+        await s.execute(
+            update(KillSwitch).where(KillSwitch.agent_id == registry.PRIVACY).values(engaged=True)
+        )
+        await s.commit()
+    type_, _, how = await sort(ENGLISH)
+    assert (type_, how.by) == (DocType.OTHER, SortedBy.NOBODY) and model.seen == []
 
 
 # --- Qué se envía --------------------------------------------------------------------------
@@ -210,10 +243,10 @@ async def test_repeating_an_envelope_does_not_ask_again(world, model):  # noqa: 
 async def test_the_calls_go_to_the_case_with_their_trace(ledger):
     calls = sorting.Calls()
     await sort(ENGLISH, calls=calls)
-    (before,) = ledger.rows(select(LlmCall))
+    (before,) = mine(ledger)
     assert (before.workflow_id, before.trace_uri) == ("envelope", None)
     await calls.adopt("SOL-2026-9")
-    (after,) = ledger.rows(select(LlmCall))
+    (after,) = mine(ledger)
     assert after.workflow_id == "SOL-2026-9" and after.trace_uri and after.tokens_in
 
 
@@ -286,7 +319,9 @@ async def test_a_saved_right_type_counts():
 async def test_it_is_promoted_like_the_others(db):  # noqa: F811
     await draft(db, AGENT)
     report = await evaluate(db, AGENT)
-    assert report["passed"] and report["evaluated_with"] == {AGENT: "v1"}
+    assert report["passed"] and report["evaluated_with"] == dict.fromkeys(
+        (AGENT, registry.VERIFICATION, registry.PRIVACY), "v1"
+    )
     assert (await promote(db, AGENT))["status"] == "active"
 
 

@@ -43,7 +43,9 @@ async def choose(
     redactor.hide(hide)
     system, user = build_prompt(cfg, redactor.redact(declared), steps)
     prompt = (system, redactor.redact(user))
-    raw = await ask_model(cfg, CHOOSE, kind, prompt, [cfg.tool_allowlist, steps], reserve, trace)
+    raw = await ask_model(
+        cfg, CHOOSE, kind, prompt, [cfg.tool_allowlist, steps], reserve, trace, health=kind == "LIFE"
+    )
     p = raw.payload
     if p["action"] != "LOOKUP":
         return LookupChoice(action="FINISH", why=p["why"][:MAX_TEXT])

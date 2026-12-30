@@ -3,7 +3,8 @@
     "1": "51c746addcfaedd18a9bde859e6f2132c39ce138d1fae1069a0ee7180dbbe04c"
   },
   "classification-agent": {
-    "1": "99492275a7e02faa3e60e03d384e3d30382eee43c7796661680567305f763c02"
+    "1": "99492275a7e02faa3e60e03d384e3d30382eee43c7796661680567305f763c02",
+    "2": "6ff88b579ecc507ce9ffe4bfb13a81d2861368ac0532b73d5ba659c095f96cb7"
   },
   "endorsement-agent": {
     "1": "248aa2d09c120306a2d8c6ec47fa9bd560f6ef5815d1dc57412a85de4e43ea6b"
@@ -12,7 +13,8 @@
     "1": "7a218fd51dbcdd526fe0850da1efc18ef15515a106f48caa735094df25607b04"
   },
   "guardrails": {
-    "1": "3767139371ddb5f6117334f9e781e3d7d53e6ae05f27ae28eec82a01b31024af"
+    "1": "3767139371ddb5f6117334f9e781e3d7d53e6ae05f27ae28eec82a01b31024af",
+    "2": "e06874e3fb5f3009b80f633124f0d879cfe97f30a875816dc4b0e56b0729cdde"
   },
   "ingestion-agent": {
     "1": "27655f2c41b3a2320f759fbf9a2c87896325bc9f3649b5851c939f3a7cccc7f0"
@@ -23,8 +25,14 @@
   "line-uw-agent": {
     "1": "396f9881fe0e1e832fe6214d6ac0d16eaedce6164ed5cd4730c7d5aef0343b1f"
   },
+  "mail-agent": {
+    "1": "9c1f9146043c24391cb3124bfd57d6d87475a1ae3d3549e0e0087be72127b70f"
+  },
   "premium-recon-agent": {
     "1": "665693d0ea3c7bf9ecf3a7de059dea3f92d3c015038e7991998c5508925f57e1"
+  },
+  "privacy-agent": {
+    "1": "4fc2304860f900a2281468632ee13d0a94f872d3f84d118acead43b7dbaffd5f"
   },
   "property-uw-agent": {
     "1": "4f886bfd68783fb8b031723f7875e12922e6632f4a4ff40ac3767566c45ec47a"
@@ -34,5 +42,8 @@
   },
   "rules-agent": {
     "1": "4503a6e422cda3a7784aef7f16f6c7791f7c5fabb92cf1a4d2b9104e31d0799c"
+  },
+  "verification-agent": {
+    "1": "5867b3d387f2a56a443649ba7feb75d672c5667302444e4525f7a71fe117d1f5"
   }
 }

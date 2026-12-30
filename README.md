@@ -171,7 +171,7 @@ el Golden Dataset se lee peor o si no ha podido probarlo.
 
 ### La IA, bajo control
 
-**El prompt y el modelo de cada agente se cambian en el portal.** Cada cambio es un borrador que se evalúa y promociona otra persona.
+**El prompt y el modelo de cada agente se cambian en el portal,** en local o en la nube y cada uno por separado. Cada cambio es un borrador que se evalúa y promociona otra persona.
 
 ![Formulario de un borrador en Gobierno IA, con el modelo, los umbrales y el prompt](docs/capturas/gobierno-prompt.webp)
 
@@ -288,7 +288,7 @@ flowchart TB
   subgraph ia["IA: propone"]
     direction LR
     freno["Kill Switch y<br/>presupuesto de tokens"]
-    pii["Ocultar datos personales<br/>NIF, IBAN, nombres, contacto"]
+    pii["Ocultar datos personales<br/>código y agente de Privacidad"]
     modelo["Modelo<br/>con proveedor de respaldo"]
     citas["Cita verificada<br/>y aviso de prompt injection"]
     freno --> pii --> modelo --> citas
@@ -373,7 +373,7 @@ scripts, e2e             CLI, demo y navegador       data                   PDF,
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 23 casos del Golden Dataset, los 24 de lectura, los 11 de Investigación y los 43 de Clasificación. Una aprobación indebida o un dato inventado lo bloquean |
+| `make eval` | Los 23 casos del Golden Dataset, los 26 de lectura, los 11 de Investigación, los 43 de Clasificación y las 120 preguntas a los agentes de apoyo. Una aprobación indebida o un dato inventado lo bloquean |
 | `make gates` | Rompe 22 reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |

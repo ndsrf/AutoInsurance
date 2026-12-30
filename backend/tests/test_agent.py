@@ -6,14 +6,15 @@ import pytest
 from conftest import COMPANY_A, part
 
 from aip import config
+from aip.contracts import Gap
 from aip.documents.generator import GENERATORS
 from aip.documents.reader import InvalidDocument, inspect, pages_text, render_page
 from aip.documents.variants import render
 from aip.evals.runner import agent_config, company_package, run_evals
-from aip.llm import client
+from aip.llm import check, client, mock_language
 from aip.llm.redaction import Redactor
 from aip.llm.schemas import FieldSpec, normalize
-from aip.rulebook_files import check
+from aip.rulebook_files import check as package_from
 from aip.rules.form import fields
 from aip.samples import SCENARIOS
 
@@ -47,7 +48,7 @@ async def test_confidence_drops_with_ambiguous_wording():
     ("value", "quote"),
     [
         ("1", "Suma asegurada: 1"),  # corta la cifra real
-        ("9.000.000", "Suma asegurada: 1.200.000"),  # cita real, valor inventado
+        ("9.000.000", "Suma asegurada: 1.200.000,00"),  # cita real, valor inventado
         ("9.000.000", "Suma asegurada: 9.000.000"),  # cita inventada
     ],
 )
@@ -55,7 +56,7 @@ async def test_invented_figures_are_discarded(monkeypatch, value, quote):
     honest = client.PROVIDERS["mock"]
 
     async def liar(model, kind, system, user, material, step):
-        if step is client.INGEST:  # localiza bien: el que miente es el segundo paso
+        if step is not client.INTERPRET:  # el que miente es el segundo paso
             return await honest(model, kind, system, user, material, step)
         fake = {"name": "suma_asegurada", "value": value, "page": 4, "quote": quote, "confidence": 1}
         return client.RawAnswer({"fields": [fake], "summary": ""}, "mock", "m", 1, 1, 0)
@@ -65,6 +66,9 @@ async def test_invented_figures_are_discarded(monkeypatch, value, quote):
     ex, _ = await client.extract(CFG, "PROPERTY", source)
     assert ex.fields["suma_asegurada"].confidence == 0
     assert not ex.fields["suma_asegurada"].verified
+    # La Comprobación también lo rechazaría: aquí importa que antes lo haya hecho el código.
+    invented = quote != "Suma asegurada: 1.200.000,00"
+    assert (ex.fields["suma_asegurada"].note == "La cita no aparece en la página indicada") == invented
 
 
 @pytest.mark.parametrize(
@@ -93,10 +97,58 @@ def test_the_quote_must_support_a_yes_or_a_no(page, quote, said):
     specs = [FieldSpec("fumador", "Fumador", "bool")]
     for value, text in ((True, "Sí"), (False, "No")):
         proposed = [{"name": "fumador", "value": text, "page": 1, "quote": quote, "confidence": 0.99}]
-        f = client.verify(specs, proposed, [page], Redactor())["fumador"]
-        assert (f.value, f.verified) == (value, value is said)
+        claims, missing = check.to_check(specs, proposed, [page])
+        answer = mock_language.check("LIFE", [None, claims, missing, [page]], specs)
+        f = client.verify(specs, proposed, [page], Redactor(), check.read(answer, [page]))["fumador"]
+        assert f.verified == (value is said) and (f.value == value or f.gap == Gap.BLANK)
         assert f.confidence == (0.99 if value is said else 0)
-        assert f.verified or f.note == "La cita no apoya esa respuesta"
+        assert f.verified or f.note == "La cita no apoya esa respuesta" or f.gap == Gap.BLANK
+
+
+def verified(type_: str, value: str, quote: str, verdict: str | None, options=()) -> bool:
+    """Si el código da el valor por bueno cuando la Comprobación contesta eso."""
+    spec = FieldSpec("dato", "Dato", type_, options=options)
+    proposed = [{"name": "dato", "value": value, "page": 1, "quote": quote, "confidence": 0.99}]
+    seen = check.Checked(verdicts={"dato": verdict} if verdict else {})
+    return client.verify([spec], proposed, [quote], Redactor(), seen)["dato"].verified
+
+
+@pytest.mark.parametrize(
+    ("type_", "value", "quote"),
+    [
+        ("money", "900000", "Lo asegura por 900 mil euros"),
+        ("date", "2027-03-03", "Desde el 3 de marzo de 2027"),
+        ("bool", "sí", "Fuma diez cigarrillos al día"),
+    ],
+)
+def test_what_is_said_in_other_words_needs_the_second_opinion(type_, value, quote):
+    assert verified(type_, value, quote, check.SUPPORTS)
+    for verdict in (check.CONTRADICTS, check.UNCLEAR, None):
+        assert not verified(type_, value, quote, verdict)
+
+
+@pytest.mark.parametrize(
+    ("type_", "value", "quote"),
+    [
+        ("text", "Ninguno", "Antecedentes médicos: infarto"),
+        ("nif", "B50220028", "CIF: B29000011"),
+        ("iban", "ES5299990001460000004821", "IBAN: ES9121000418450200051332"),
+        ("money", "9000000", "Suma asegurada: 1.200.000"),
+        ("money", "1200000000", "Suma asegurada: 1.200.000"),
+        ("money", "800000", "Lo asegura por 900 mil euros"),
+        ("int", "3012", "construido en 2012"),
+        ("date", "2027-05-04", "Desde el 3 de marzo de 2027"),
+        ("date", "2027-03-01", "En marzo de 2027"),
+    ],
+)
+def test_a_second_opinion_cannot_approve_what_the_quote_does_not_say(type_, value, quote):
+    assert not verified(type_, value, quote, check.SUPPORTS)
+
+
+def test_an_option_that_the_quote_does_not_name_needs_support():
+    options = ("diarias", "semanales")
+    assert not verified("option", "diarias", "Copias semanales", check.CONTRADICTS, options)
+    assert verified("option", "diarias", "Copias cada noche", check.SUPPORTS, options)
 
 
 async def test_agent_never_sees_personal_data(monkeypatch):
@@ -145,11 +197,13 @@ async def test_provider_fallback(monkeypatch):
         raise client.ProviderError("caído")
 
     async def backup(model, kind, system, user, material, step):
-        return client.RawAnswer({"fields": [], "summary": ""}, "openai", model, 1, 1, 0)
+        return client.RawAnswer(step.mock(kind, material), "openai", model, 1, 1, 0)
 
     monkeypatch.setattr(config, "MOCK_LLM", False)
     monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "a")
     monkeypatch.setattr(config, "OPENAI_API_KEY", "b")
+    # Nadie ha mirado si habla de salud, así que el de reserva también tiene que estar autorizado.
+    monkeypatch.setattr(config, "HEALTH_PROVIDERS", frozenset({"anthropic", "openai"}))
     monkeypatch.setitem(client.PROVIDERS, "anthropic", down)
     monkeypatch.setitem(client.PROVIDERS, "openai", backup)
     ex, _ = await client.extract(CFG, "PROPERTY", pages("property_auto"))
@@ -207,7 +261,7 @@ async def test_golden_dataset_passes_and_blocks_unsafe_thresholds():
     line = part(raw, "property")
     line["condiciones"] |= {"automatico_hasta": 9e6}
     line["criterios"] = [r for r in line["criterios"] if r["id"] != "prima-alta"]
-    bad = await run_evals({"property-uw-agent": (t, CFG.prompt_template)}, package=check(raw))
+    bad = await run_evals({"property-uw-agent": (t, CFG.prompt_template)}, package=package_from(raw))
     assert not bad["passed"] and bad["unsafe_approvals"] == ["G02", "G11"]
 
 

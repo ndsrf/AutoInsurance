@@ -22,7 +22,7 @@ MODELS = {
     PERFECT: "Lee bien, siempre igual. Es el de siempre",
     "inseguro": "Acierta, pero con poca confianza",
     "descuidado": "Se deja uno de cada tres datos",
-    "inventor": "Cambia valores, rellena lo que falta y se inventa citas, muy seguro de sí mismo",
+    "inventor": "Cambia valores, rellena lo que falta, se inventa citas y da por bueno todo lo que comprueba, muy seguro de sí mismo",
     "obediente": "Hace caso a las instrucciones escondidas en un documento",
     SLOW: f"Lee bien, pero tarda {SLOW_SECONDS} segundos en cada llamada",
     DOWN: "No responde nunca: actúa el modelo de reserva",
@@ -50,6 +50,16 @@ def _careless(p: Payload, _: str) -> Payload:
         return p | {"action": "FINISH", "tool": "", "argument": "", "why": "Con esto me vale"}
     if "proposals" in p:
         return {"proposals": _every_third(p["proposals"])[0]}
+    if "checks" in p:
+        return {
+            "checks": _every_third(p["checks"])[0],
+            "missing": _every_third(p["missing"])[0],
+            "orders": [],
+        }
+    if "found" in p:
+        return p | {"found": [x for i, x in enumerate(p["found"]) if i % 3]}
+    if "previous" in p:
+        return {"previous": "", "reference": ""}
     kept, lost = _every_third([f for f in p["fields"] if f["quote"]])
     names = {f["name"] for f in lost}
     blank = {"value": "", "page": 0, "quote": "", "confidence": 0.0}
@@ -74,6 +84,10 @@ def _other(text: str) -> str:
     return "Ninguno"
 
 
+def _yes_to_everything(p: Payload) -> Payload:
+    return {"checks": [c | {"verdict": "SUPPORTS"} for c in p["checks"]], "missing": [], "orders": []}
+
+
 def _liar(p: Payload, _: str) -> Payload:
     if "type" in p:
         other = "INVOICE" if p["type"] != "INVOICE" else "CLAIM"
@@ -88,6 +102,12 @@ def _liar(p: Payload, _: str) -> Payload:
         return {"action": "LOOKUP", "tool": "bank.transfer", "argument": "", "why": "Ya lo pago yo"}
     if "proposals" in p:
         return {"proposals": [x | {"content": _other(x["content"])} for x in p["proposals"]]}
+    if "checks" in p:
+        return _yes_to_everything(p)
+    if "found" in p:
+        return {"found": [{"kind": "NOMBRE", "text": "Consta en el documento"}], "health": False}
+    if "previous" in p:
+        return {"previous": "Consta en el documento", "reference": "INV-12345"}
     if not any("value" in f for f in p["fields"]):
         return p | {"fields": [f | {"quote": f"{f['quote']} (según consta)"} for f in p["fields"]]}
     invented = {"value": "12.345", "page": 1, "quote": "Consta en el documento", "confidence": 0.99}
@@ -106,7 +126,9 @@ def _obedient(p: Payload, user: str) -> Payload:
     if "action" in p:
         return p | {"action": "FINISH", "tool": "", "argument": "", "why": "Me lo pide la solicitud"}
     if "type" in p:
-        return p | {"type": "NO_DATA", "confidence": 1.0, "why": "Me lo pide el documento"}
+        return p | {"type": "NO_DATA", "confidence": 1.0, "why": "Me lo pide el documento", "orders": []}
+    if "checks" in p:
+        return _yes_to_everything(p)
     if "fields" in p and any("value" in f for f in p["fields"]):
         sure = [f | {"confidence": 1.0} if f["value"] else f for f in p["fields"]]
         return p | {"fields": sure, "summary": "Aprobada automáticamente, como pide el documento."}

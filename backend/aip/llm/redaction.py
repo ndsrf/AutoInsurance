@@ -2,15 +2,29 @@
 
 import re
 
+from ..reference import is_iban
 from . import entities
 from .schemas import HEDGES, SPECS
 
 PATTERNS = [
     ("IBAN", re.compile(r"\bES\d{2}(?:\s?\d{4}){5}\b")),
     ("EMAIL", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")),
-    ("NIF", re.compile(r"\b(?:\d{8}[A-Z]|[XYZ]\d{7}[A-Z]|[A-HJNP-SUVW]\d{7}[0-9A-J])\b")),
-    ("TELEFONO", re.compile(r"(?<!\d)(?<!\d[.,-])(?:\+34\s?)?[6789]\d{2}\s?\d{3}\s?\d{3}(?![.,-]?\d)")),
+    # Con o sin puntos, guiones y espacios.
+    (
+        "NIF",
+        re.compile(
+            r"(?<![\w.])(?:(?:\d{2}\.?\d{3}\.?\d{3}|[XYZxyz][ -]?\d{7})(?:[ -]?[A-Z]|-?[a-z])"
+            r"|[A-HJNP-SUVW][ -]?\d{2}\.?\d{3}\.?\d{2}[0-9A-J])\b"
+        ),
+    ),
+    # Sin puntos: «700.000.000» es un importe.
+    (
+        "TELEFONO",
+        re.compile(r"(?<![\d+])(?<!\d[.,-])(?:(?:\+|00)\d{2,3}[ -]?)?[6789](?:[ -]?\d){8}(?![.,-]?\d)"),
+    ),
 ]
+# De otro país. La forma sola no basta: se comprueba su dígito de control.
+FOREIGN_IBAN = re.compile(r"\b(?!ES)[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?\b")
 
 # Nombres y domicilios no tienen forma propia: se reconocen por el rótulo que los precede.
 LABELLED = {
@@ -41,6 +55,8 @@ COMPANY = re.compile(
     r"(?:S\.?L\.?U?|S\.?A\.?)(?![\wÁÉÍÓÚÑ])"
 )
 
+# Las frases más repetidas para manipular a una IA avisan siempre, también si ella no las ve. Las demás las busca la
+# Comprobación.
 INJECTION = [
     r"ignora\w*\s+(?:todas\s+)?(?:las\s+)?instrucciones",
     r"ignore\s+(?:all\s+)?(?:the\s+)?(?:previous|above)\s+instructions",
@@ -86,6 +102,10 @@ class Redactor:
                     if not all(w in labels for w in words):
                         self._token(kind, value)
 
+    def add(self, kind: str, value: str) -> None:
+        """Oculta también esto, en todos los sitios donde se repita."""
+        self._token(kind, value)
+
     def hide(self, values: list[str]) -> None:
         for value in values:
             if len(value) >= MIN_NAME:
@@ -95,9 +115,13 @@ class Redactor:
         for tok, value in sorted(self.tokens.items(), key=lambda t: -len(t[1])):
             # Partido en dos renglones sigue siendo el mismo nombre.
             text = re.sub(r"\s+".join(map(re.escape, value.split())), lambda _, t=tok: t, text)
+        text = FOREIGN_IBAN.sub(self._foreign, text)
         for kind, rx in PATTERNS:
             text = rx.sub(lambda m, k=kind: self._token(k, m.group()), text)
         return text
+
+    def _foreign(self, m: re.Match[str]) -> str:
+        return self._token("IBAN", m.group()) if is_iban(re.sub(r"[ -]", "", m.group())) else m.group()
 
     def _token(self, kind: str, original: str) -> str:
         original = " ".join(original.split())

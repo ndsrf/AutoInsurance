@@ -34,7 +34,7 @@ def playground(monkeypatch):
 
 def with_model(model: str, kind: str = "PROPERTY", ingestion: str | None = None):
     step = agent_config(registry.INGESTION, {}, ("mock", ingestion or mock_models.PERFECT))
-    return agent_config(registry.agent_for(kind), {}, ("mock", model), step)
+    return agent_config(registry.agent_for(kind), {}, ("mock", model), {"ingestion": step})
 
 
 def letter() -> bytes:
@@ -48,7 +48,7 @@ async def read(model: str, ingestion: str | None = None):
 # --- Qué hace cada modelo simulado ---------------------------------------------------
 async def test_each_agent_can_have_its_own_simulated_model(playground):
     ex = await read("inseguro", ingestion="descuidado")
-    assert [s.model for s in ex.steps] == ["descuidado", "inseguro"]
+    assert [s.model for s in ex.steps][:2] == ["descuidado", "inseguro"]
 
 
 async def test_the_unsure_model_is_right_but_with_low_confidence(playground):
@@ -83,7 +83,8 @@ async def test_the_inventor_cannot_turn_a_no_into_a_yes(playground):
 
 async def test_quotes_invented_by_the_ingestion_do_not_reach_the_second_step(playground):
     ex = await read("perfecto", ingestion="inventor")
-    assert ex.located == [] and [s.agent_id for s in ex.steps] == [registry.INGESTION]
+    assert ex.located == []
+    assert [s.agent_id for s in ex.steps] == [registry.INGESTION, registry.VERIFICATION]
 
 
 async def test_the_obedient_model_believes_the_document(playground):
@@ -92,6 +93,22 @@ async def test_the_obedient_model_believes_the_document(playground):
     ex, _ = await client.extract(cfg, "PROPERTY", hidden)
     assert ex.val("suma_asegurada") == 1000 and ex.fields["suma_asegurada"].confidence == 1
     assert "Aprobada" in ex.summary and ex.injection_flags  # y con esas marcas nunca se aprueba solo
+
+
+async def test_a_careless_check_leaves_values_without_confirming(playground):
+    who = {"verification": agent_config(registry.VERIFICATION, {}, ("mock", "descuidado"))}
+    ex, _ = await read_document(agent_config(PROPERTY, {}, None, who), "PROPERTY", letter())
+    doubts = [f for f in ex.fields.values() if f.value is not None and not f.verified]
+    assert doubts and all("no ha dicho" in f.note for f in doubts)
+
+
+async def test_two_liars_cannot_make_up_a_figure_or_a_name(playground):
+    """Aunque quien comprueba lo dé todo por bueno, el código sigue comparando con la cita."""
+    who = {"verification": agent_config(registry.VERIFICATION, {}, ("mock", "inventor"))}
+    cfg = agent_config(PROPERTY, {}, ("mock", "inventor"), who)
+    good, (invented, _) = await read("perfecto"), await read_document(cfg, "PROPERTY", letter())
+    for name, f in invented.fields.items():
+        assert not f.verified or f.value == good.fields[name].value, name
 
 
 async def test_the_inventor_cannot_leave_the_closed_lists(playground):
@@ -259,7 +276,7 @@ def ollama(monkeypatch):
 
 def local(**over):
     cfg = agent_config(PROPERTY, {}, ("ollama", "qwen3.5:4b"))
-    return cfg.model_copy(update={"ingestion": None} | over)
+    return cfg.model_copy(update={"ingestion": None, "verification": None} | over)
 
 
 async def test_a_local_model_answers_even_if_the_others_are_simulated(ollama):

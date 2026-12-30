@@ -186,18 +186,111 @@ OUTPUT_SCHEMA: dict[str, Any] = {
 }
 
 
+QUOTE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["page", "quote"],
+    "properties": {"page": {"type": "integer"}, "quote": {"type": "string"}},
+}
+
+
 # Lo que devuelve la Clasificación. Los tipos admitidos están en `classify.LABELS`.
 TYPE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["type", "confidence", "page", "quote", "why"],
+    "required": ["type", "confidence", "page", "quote", "why", "reference", "identity", "orders"],
     "properties": {
         "type": {"type": "string"},
         "confidence": {"type": "number"},
         "page": {"type": "integer"},
         "quote": {"type": "string"},
         "why": {"type": "string"},
+        # Cómo llama el bróker a esta solicitud. Vacío si no lo dice.
+        "reference": {"type": "string"},
+        # Lo que la distingue de otra solicitud igual del mismo cliente.
+        "identity": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "value"],
+                "properties": {"name": {"type": "string"}, "value": {"type": "string"}},
+            },
+        },
+        "orders": {"type": "array", "items": QUOTE_SCHEMA},
     },
+}
+
+
+# Lo que devuelve la Comprobación (ADR 020).
+CHECK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["checks", "missing", "orders"],
+    "properties": {
+        "checks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "verdict"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "verdict": {"type": "string", "enum": ["SUPPORTS", "CONTRADICTS", "UNCLEAR", "BLANK"]},
+                },
+            },
+        },
+        "missing": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "state", "page", "quote"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "state": {"type": "string", "enum": ["MENTIONED", "BLANK"]},
+                    "page": {"type": "integer"},
+                    "quote": {"type": "string"},
+                },
+            },
+        },
+        "orders": {"type": "array", "items": QUOTE_SCHEMA},
+    },
+}
+
+
+# Lo que devuelve Privacidad.
+PII_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["found", "health"],
+    "properties": {
+        "found": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["kind", "text"],
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["NOMBRE", "DIRECCION", "CONTACTO", "IDENTIFICADOR"],
+                    },
+                    "text": {"type": "string"},
+                },
+            },
+        },
+        "health": {"type": "boolean"},
+    },
+}
+
+
+# Lo que devuelve el agente de Correo.
+MAIL_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["previous", "reference"],
+    "properties": {"previous": {"type": "string"}, "reference": {"type": "string"}},
 }
 
 

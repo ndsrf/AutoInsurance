@@ -30,7 +30,7 @@ from ..db import (
     RuleVersion,
     Session,
 )
-from ..registry import INGESTION, READERS
+from ..registry import helpers_of
 from ..security.crypto import customer_ref, key_id_for
 from ..security.identity import current_identity
 from ..temporal import connect
@@ -52,7 +52,8 @@ async def active_agent_config(agent_id: str) -> AgentConfig:
 
 
 async def _config(agent_id: str, statuses: tuple[str, ...]) -> AgentConfig:
-    wanted = [agent_id, INGESTION] if agent_id in READERS else [agent_id]
+    helpers = helpers_of(agent_id)
+    wanted = [agent_id, *helpers.values()]
     async with Session() as s:
         found = list(
             await s.scalars(
@@ -65,7 +66,7 @@ async def _config(agent_id: str, statuses: tuple[str, ...]) -> AgentConfig:
         active, trial = by[agent_id, "active"], by.get((agent_id, "trial"))
         responsible = await staffing.person(s, (trial or active).responsible)
     shadow = by.get((agent_id, "shadow"))
-    ingestion = by.get((INGESTION, "trial")) or by.get((INGESTION, "active"))
+    used = {name: by.get((a, "trial")) or by.get((a, "active")) for name, a in helpers.items()}
     return config_of(
         trial or active,
         # Una prueba cambia el modelo y el prompt, nunca los límites ni las Consultas permitidas.
@@ -74,7 +75,7 @@ async def _config(agent_id: str, statuses: tuple[str, ...]) -> AgentConfig:
         shadow_version=shadow.version if shadow else None,
         shadow_thresholds=shadow.thresholds if shadow else None,
         responsible=responsible,
-        ingestion=config_of(ingestion) if ingestion and agent_id != INGESTION else None,
+        **{name: config_of(row) for name, row in used.items() if row},
     )
 
 

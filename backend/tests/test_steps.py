@@ -60,15 +60,24 @@ async def test_two_steps_read_the_same_as_one(kind, layout, calls):
     """Los Expedientes abiertos antes de separar los pasos siguen con uno solo y leen igual."""
     pdf = render(layout, kind, data(kind))
     both, _ = await read_document(cfg(kind), kind, pdf)
-    assert [step for step, *_ in calls] == [client.INGEST, client.INTERPRET]
+    assert [step for step, *_ in calls] == [
+        client.HIDE,
+        client.INGEST,
+        client.INTERPRET,
+        client.CHECK,
+    ]
     calls.clear()
     one, _ = await read_document(cfg(kind).model_copy(update={"ingestion": None}), kind, pdf)
-    assert [step for step, *_ in calls] == [client.READ]
+    assert [step for step, *_ in calls] == [client.HIDE, client.READ, client.CHECK]
     seen = [
         {k: (f.value, f.page, f.quote, f.verified, f.gap) for k, f in ex.fields.items()} for ex in (both, one)
     ]
     assert seen[0] == seen[1]
-    assert [s.agent_id for s in both.steps] == [registry.INGESTION, registry.AGENT_BY_KIND[kind]]
+    assert [s.agent_id for s in both.steps] == [
+        registry.INGESTION,
+        registry.AGENT_BY_KIND[kind],
+        registry.VERIFICATION,
+    ]
 
 
 async def test_each_step_uses_its_own_model(monkeypatch):
@@ -84,20 +93,35 @@ async def test_each_step_uses_its_own_model(monkeypatch):
     monkeypatch.setattr(config, "MOCK_LLM", False)
     monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "a")
     monkeypatch.setattr(config, "OPENAI_API_KEY", "b")
+    monkeypatch.setattr(config, "HEALTH_PROVIDERS", frozenset({"anthropic", "openai"}))
     for name in ("anthropic", "openai"):
         monkeypatch.setitem(client.PROVIDERS, name, provider(name))
     base = cfg()
     ingestion = base.ingestion.model_copy(update={"provider": "openai", "model": "lector", "version": "v7"})
-    base = base.model_copy(update={"provider": "anthropic", "model": "interprete", "ingestion": ingestion})
+    base = base.model_copy(
+        update={
+            "provider": "anthropic", "model": "interprete", "ingestion": ingestion,
+            "verification": base.verification.model_copy(update={"provider": "openai", "model": "revisor"}),
+        }
+    )  # fmt: skip
     ex, _ = await client.extract(base, "PROPERTY", pages_text(render("table", "PROPERTY", data("PROPERTY"))))
-    assert asked == [("openai", "lector", client.INGEST), ("anthropic", "interprete", client.INTERPRET)]
-    assert [(s.version, s.model) for s in ex.steps] == [("v7", "lector"), ("eval", "interprete")]
-    assert (ex.tokens_in, ex.tokens_out) == (20, 10)
+    # Privacidad no se llama: nadie ha autorizado a su proveedor a ver datos personales.
+    assert asked == [
+        ("openai", "lector", client.INGEST),
+        ("anthropic", "interprete", client.INTERPRET),
+        ("openai", "revisor", client.CHECK),
+    ]
+    assert [(s.version, s.model) for s in ex.steps] == [
+        ("v7", "lector"),
+        ("eval", "interprete"),
+        ("eval", "revisor"),
+    ]
+    assert (ex.tokens_in, ex.tokens_out) == (30, 15)
 
 
 async def test_the_second_step_only_sees_the_passages(calls):
     await client.extract(cfg(), "PROPERTY", pages_text(render("standard", "PROPERTY", data("PROPERTY"))))
-    whole, passages = (user for _, _, user in calls)
+    _, whole, passages, _ = (user for _, _, user in calls)
     assert "accesos controlados" in whole and "accesos controlados" not in passages
     assert '<fragmento campo="cubierta" pagina="3">' in passages
 
@@ -118,7 +142,7 @@ async def test_an_invented_passage_does_not_reach_the_second_step(monkeypatch, c
     monkeypatch.setitem(client.PROVIDERS, "mock", liar)
     ex, _ = await client.extract(cfg(), "PROPERTY", pages_text(render("table", "PROPERTY", data("PROPERTY"))))
     # Sin ningún fragmento válido no hay nada que interpretar, y los datos no se dan por ausentes.
-    assert len(calls) == 1 and ex.located == []
+    assert client.INTERPRET not in [step for step, *_ in calls] and ex.located == []
     assert ex.val("suma_asegurada") is None and ex.fields["suma_asegurada"].gap == Gap.UNCLEAR
 
 
@@ -299,8 +323,9 @@ async def test_agents_say_which_step_they_do(db):
     async with db.session() as s:
         steps = {a["agent_id"]: a["step"] for a in await governance.agents(s, CREATOR)}
     assert steps[registry.INGESTION] == "ingestion" and steps[PROPERTY] == "interpretation"
+    assert (steps[registry.PRIVACY], steps[registry.MAIL]) == ("privacy", "mail")
     assert steps["finance-payout-agent"] is None
-    assert cases_for(registry.INGESTION) == 23
+    assert cases_for(registry.INGESTION) == cases_for(registry.VERIFICATION) == 23
 
 
 # --- Solicitud solo por correo -------------------------------------------------------------

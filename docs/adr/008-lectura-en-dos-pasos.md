@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada.
+Aceptada. El [ADR 020](020-el-lenguaje-lo-entiende-la-ia.md) añade Privacidad antes y Comprobación después.
 
 ## Contexto
 

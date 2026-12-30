@@ -182,9 +182,10 @@ def readings() -> None:
     check("Otro formato: leído con IA y a una persona", "no estándar" in reasons(c), reasons(c))
     used = [s["agent_id"] for s in c["data"]["extraction"]["steps"]]
     check(
-        "...clasificado y leído en dos pasos, cada uno con su versión anotada",
-        [x["agent_id"] for x in c["llm_calls"]] == ["classification-agent", *used]
-        and used == ["ingestion-agent", "claims-agent"],
+        "...clasificado, leído y comprobado, cada paso con su versión anotada",
+        [a for x in c["llm_calls"] if (a := x["agent_id"]) not in ("privacy-agent", "mail-agent")]
+        == ["classification-agent", *used]
+        and used == ["ingestion-agent", "claims-agent", "verification-agent"],
         used,
     )
     path = f"/readings/{c['id']}/review"
@@ -286,8 +287,8 @@ def envelopes() -> None:
     finally:
         switch("classification-agent", False)
     check(
-        "Clasificación en pausa: se usan las palabras y lo mira una persona",
-        form["type"] == "OTHER" and form["sorting"]["by"] == "RESERVE",
+        "Clasificación en pausa: nadie lo adivina y lo mira una persona",
+        form["type"] == "OTHER" and form["sorting"]["by"] == "NOBODY",
         form,
     )
     ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de la Clasificación"))

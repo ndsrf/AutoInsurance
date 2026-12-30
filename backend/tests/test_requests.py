@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -10,20 +11,19 @@ from temporalio.client import WorkflowUpdateFailedError
 from test_product import correct_and_approve, last
 from test_workflows import APPROVE, rejected, result, reviewing, scenario, status
 
-from aip import history
+from aip import history, registry
 from aip.contracts import Action, BrokerReply, DocumentRef, Extraction, Gap, ReviewRequest
 from aip.db import AuditEvent, Case
 from aip.documents.generator import letter
 from aip.documents.reader import pages_text
 from aip.documents.variants import render
 from aip.evals import runner
-from aip.llm import traces
+from aip.llm import check, mail, mock_language
 from aip.llm.client import from_structured
 from aip.llm.reading import read_document
 from aip.llm.schemas import SPECS
 from aip.rules import requests
 from aip.samples import INJECTION, SCENARIOS
-from aip.services.gateway.ingest import written
 
 live = pytest.mark.asyncio(loop_scope="session")
 CFG = runner.agent_config("life-uw-agent", {})
@@ -99,7 +99,7 @@ async def test_something_written_but_not_understood_is_looked_at():
 
 async def test_every_critical_field_has_words_to_look_for():
     for kind, specs in SPECS.items():
-        assert not {s.name for s in specs if s.critical} - set(traces.WORDS), kind
+        assert not {s.name for s in specs if s.critical} - set(mock_language.WORDS), kind
 
 
 async def test_an_unread_page_may_hold_the_answer():
@@ -111,10 +111,11 @@ async def test_an_unread_page_may_hold_the_answer():
 
 async def test_the_golden_dataset_blocks_a_needless_request(monkeypatch):
     assert (await runner.run_evals())["needless_requests"] == []
-    # Sin la segunda mirada, lo que el modelo no encuentra parece que no está.
-    monkeypatch.setattr(traces, "explain_gaps", lambda kind, fields, *_: fields)
+    # Una Comprobación que no busca lo que falta hace creer que no está.
+    honest = check.read
+    monkeypatch.setattr(check, "read", lambda *a: replace(honest(*a), gaps={}))
     report = await runner.run_evals()
-    assert {"G14", "G15"} <= set(report["needless_requests"]) and not report["passed"]
+    assert "G14" in report["needless_requests"] and not report["passed"]
 
 
 # --- El texto ---------------------------------------------------------------------
@@ -135,8 +136,9 @@ def test_one_request_asks_for_everything():
         "De: Seguros <altas@seguros.example>\nFumador: Sí",
     ],
 )
-def test_the_quoted_request_is_not_an_answer(separator):
-    assert written(f"Edad: 40\n\n{separator}") == "Edad: 40"
+async def test_the_quoted_request_is_not_an_answer(separator):
+    cfg = runner.agent_config(registry.MAIL, {})
+    assert (await mail.read(cfg, "Re: SOL-2026-1", f"Edad: 40\n\n{separator}")).written == "Edad: 40"
 
 
 # --- Unir la respuesta --------------------------------------------------------------

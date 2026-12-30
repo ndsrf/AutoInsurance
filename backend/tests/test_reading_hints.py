@@ -112,7 +112,7 @@ async def test_new_hints_go_through_the_golden_datasets():
     found = (await report(hinted(**ALIAS)))["reading"]
     assert found["passed"] and found["cases"] == 5 and found["decision_cases"] == 5
     assert set(found["layouts"]) == {"Formato conocido", "Logo y tabla", "Escaneado", "Correo sin PDF"}
-    assert found["readers"] == {registry.LINE_AGENT: "eval", registry.INGESTION: "eval"}
+    assert set(found["readers"]) == {registry.LINE_AGENT, *registry.READING_HELPERS}
     (field,) = found["fields"]
     # Cuatro de lectura y tres de decisión: el Formato conocido lo lee el código y no prueba nada.
     assert (field["field"], field["cases"], field["untested"]) == ("facturacion", 7, [])
@@ -195,7 +195,10 @@ async def test_a_reading_can_be_tried_before_saving_it(api):  # noqa: F811
     assert not (await api.call(CARLOS, "POST", "/read", **sent(hinted(**ALIAS), known)))["with_ai"]
     # No guarda nada, salvo el consumo.
     assert await api.statuses() == {"v1": "active"} and not api.db.rows(select(Case))
-    assert {c.agent_id for c in api.db.rows(select(LlmCall))} == {registry.LINE_AGENT, registry.INGESTION}
+    assert {c.agent_id for c in api.db.rows(select(LlmCall))} == {
+        registry.LINE_AGENT,
+        *registry.READING_HELPERS,
+    }
     await api.call(CARLOS, "POST", "/read", 422, **sent(content(), section="siniestros"))
     await api.call(CARLOS, "POST", "/read", 422, **sent(content(), b"no es un PDF"))
     for who in (ANA, SUPER):

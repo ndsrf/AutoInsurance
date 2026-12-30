@@ -57,7 +57,7 @@ export interface CaseDocument {
 
 /** Quién dijo qué es un documento: el código, la IA o las palabras de reserva. */
 export interface Sorting {
-  by: "CODE" | "AI" | "RESERVE";
+  by: "CODE" | "AI" | "RESERVE" | "NOBODY";
   why: string;
   /** Por qué no se ha dado por bueno. */
   doubt: string | null;

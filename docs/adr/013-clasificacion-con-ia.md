@@ -3,6 +3,7 @@
 ## Estado
 
 Aceptada. Sustituye la parte del [ADR 010](010-varios-documentos-por-envio.md) que dejaba el tipo de cada documento solo al código.
+El [ADR 020](020-el-lenguaje-lo-entiende-la-ia.md) quita la reserva por palabras y la comprobación del título: sin IA lo dice una persona, y los datos de salud los reconoce Privacidad.
 
 ## Contexto
 

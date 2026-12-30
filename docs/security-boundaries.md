@@ -5,15 +5,15 @@
 Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 
 - Antes de abrir el Expediente se comprueba en cada documento que sea PDF, PNG o JPEG, su tamaño (15 MB), páginas (1 a 60), que se pueda abrir y la firma EICAR. Un Envío lleva como mucho 10 documentos, 100 páginas y 40 MB. Si uno falla, se rechaza entero. No hay antivirus real.
-- El prompt indica que el contenido es externo y que no se obedezcan sus instrucciones. Además, unos patrones buscan frases de prompt injection; si aparecen, el Expediente no se aprueba solo. Son pocos patrones y se pueden esquivar. En cualquier tipo de Expediente son motivo de revisión, salvo que antes se aplique un rechazo o una derivación a SIU.
+- El prompt indica que el contenido es externo y que no se obedezcan sus instrucciones. Además, unos patrones buscan frases de prompt injection; si aparecen, el Expediente no se aprueba solo. Son pocos patrones y se pueden esquivar; por eso la Comprobación también busca órdenes escondidas, y cuentan las que vea cualquiera de los dos. En cualquier tipo de Expediente son motivo de revisión, salvo que antes se aplique un rechazo o una derivación a SIU.
 - Solo un Formato conocido, leído por código, sigue sin una persona. Lo leído con IA u OCR espera a que alguien lo confirme, también si la decisión fuera un rechazo. La excepción es una factura cuyo número e importe coinciden con los del parte: no aporta datos, solo los confirma.
 - Un correo sin PDF pasa los mismos controles de remitente y nunca sigue solo. Su texto se guarda como documento cifrado.
 - La Interpretación solo recibe fragmentos que el código ha encontrado en la página. Una instrucción escondida fuera de ellos
   no le llega, pero sí a la Ingesta, que ve el documento entero ya redactado.
-- La Clasificación solo propone un tipo de una lista cerrada. Un documento que intenta dar instrucciones, o cuyo título es médico, no se libra de una persona por
-  lo que ella diga. Si puede ser médico, solo lo ve suscripción.
+- La Clasificación solo propone un tipo de una lista cerrada. Un documento que intenta dar instrucciones, o que habla de la salud de alguien, no se libra de una persona por
+  lo que ella diga. Sin la IA no se clasifica, y se trata como si pudiera ser médico. Si puede ser médico, solo lo ve suscripción.
 - En una página cubierta por una imagen se lee lo que se ve, con OCR, y no la capa de texto que traiga. El OCR es local y va antes de la redacción de datos personales. No se detecta texto oculto, por ejemplo blanco sobre blanco, en páginas sin escanear.
-- La salida del modelo se valida: esquema JSON, conversión de tipos y Cita verificada. Lo que no se verifica queda con confianza 0.
+- La salida del modelo se valida: esquema JSON, conversión de tipos y Cita verificada. La Comprobación no puede dar por bueno un texto o un NIF que no está en la cita, ni una cifra que la contradice; sí puede equivocarse en un sí o no. Lo que no se verifica queda con confianza 0.
 - Una respuesta del bróker solo se une a un Expediente abierto de ese mismo bróker; con la referencia de otro se contesta como si no existiera. Pasa los mismos controles que un envío nuevo, no sustituye un dato fiable sin que alguien elija y nunca termina en una decisión automática.
 - Un correo sin referencia solo se une solo si coincide con un único Expediente abierto de ese bróker y trae un dato que se esperaba. Un DNI no basta.
 - Un Correo sin asignar se guarda cifrado con una clave ligada al cliente que nombra. Si nombra a varios, solo al primero; si no nombra a ninguno, el Crypto-shredding no lo alcanza. Al unirlo se borra la copia; descartado, se conserva.
@@ -22,11 +22,15 @@ Los documentos de los brókeres y la respuesta del modelo se tratan como datos.
 
 ## Redacción de datos personales
 
-`backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. También oculta los nombres y domicilios que el documento identifica con un rótulo («Tomador:», «Dirección del riesgo:»), en todos los sitios donde se repitan. Sin rótulo, las direcciones y razones sociales se reconocen por su forma y las personas con un modelo local (spaCy `es_core_news_md`, `PII_MODEL`). Ninguno acierta siempre: `backend/tests/test_pii.py` mide lo que se escapa. La edad y los antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`, y los datos de salud solo a los de `HEALTH_PROVIDERS` (por defecto `anthropic`). Autorizar uno exige un contrato de tratamiento de datos, que este código no comprueba. Los rótulos son en español: en un documento en otro idioma el nombre puede no ocultarse.
+`backend/aip/llm/redaction.py` sustituye IBAN españoles, NIF/CIF, correos y teléfonos por marcadores antes de llamar al modelo. También oculta los nombres y domicilios que el documento identifica con un rótulo («Tomador:», «Dirección del riesgo:»), en todos los sitios donde se repitan. Sin rótulo, las direcciones y razones sociales se reconocen por su forma y las personas con un modelo local (spaCy `es_core_news_md`, `PII_MODEL`). Ninguno acierta siempre: `backend/tests/test_pii.py` mide lo que se escapa. La edad y los antecedentes médicos sí se envían al proveedor cuando `MOCK_LLM=false`, y los datos de salud solo a los de `HEALTH_PROVIDERS` (por defecto `anthropic`). Autorizar uno exige un contrato de tratamiento de datos, que este código no comprueba. Los rótulos son en español: en un documento en otro idioma el detector local puede no ver el nombre.
 
-La Clasificación recibe las 4 primeras páginas de todo documento sin Formato conocido, con la misma redacción. Lo hace al entrar, también si después no se abre ningún Expediente.
+Después, el agente de Privacidad busca lo que se ha escapado y dice si se habla de la salud de alguien. Para eso ve el texto con lo que el detector no ha ocultado, así que solo trabaja con un modelo local, o con un proveedor que esté a la vez en `PII_PROVIDERS` (vacía por
+defecto) y en `HEALTH_PROVIDERS`. Sin ninguno autorizado no se le envía nada: queda la redacción del detector local, y el texto se trata como dato de salud. Si está autorizado y falla, la lectura se detiene. Su traza no guarda ni el texto ni la respuesta. Tampoco acierta siempre.
+Ver [ADR 020](adr/020-el-lenguaje-lo-entiende-la-ia.md).
 
-Un modelo local de Ollama recibe lo mismo, ya redactado. El texto no sale a ningún proveedor: no hay reserva y los modelos de la nube de Ollama se rechazan por su nombre. Si `OLLAMA_URL`
+La Clasificación y el Correo reciben el texto con la misma redacción. La Clasificación recibe las 4 primeras páginas de todo documento sin Formato conocido. Lo hace al entrar, también si después no se abre ningún Expediente.
+
+Un modelo local de Ollama recibe lo mismo, ya redactado, salvo en Privacidad. El texto no sale a ningún proveedor: no hay reserva y los modelos de la nube de Ollama se rechazan por su nombre. Si `OLLAMA_URL`
 apunta a otra máquina, viaja hasta ella sin cifrar.
 
 ## Modo de pruebas

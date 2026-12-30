@@ -142,18 +142,19 @@ def with_rules(db: Database, package: Any, version: str = "v1") -> None:
 
 
 def with_classifier(db: Database, monkeypatch: Any) -> None:
-    """La Clasificación en marcha, con sus llamadas anotadas en `db` y sus trazas en ninguna parte."""
-    base = next(a for a in registry.AGENTS if a["agent_id"] == registry.CLASSIFICATION)
+    """Los agentes que miran un envío, con sus llamadas anotadas en `db` y sus trazas en ninguna parte."""
     with_rules(db, company_package("compania-a"))
-    given = {k: base[k] for k in ("prompt_version", "prompt_template", "tool_allowlist", "thresholds")}
     provider, model = registry.MODEL
-    db.seed(
-        KillSwitch(agent_id=registry.CLASSIFICATION, label="Clasificación", engaged=False),
-        AgentVersion(
-            agent_id=registry.CLASSIFICATION, version="v1", number=1, status="active", created_by="seed",
-            provider=provider, model=model, **given,
-        ),
-    )  # fmt: skip
+    at_the_door = {registry.CLASSIFICATION, registry.VERIFICATION, registry.PRIVACY, registry.MAIL}
+    for base in (a for a in registry.AGENTS if a["agent_id"] in at_the_door):
+        given = {k: base[k] for k in ("prompt_version", "prompt_template", "tool_allowlist", "thresholds")}
+        db.seed(
+            KillSwitch(agent_id=base["agent_id"], label=base["label"], engaged=False),
+            AgentVersion(
+                agent_id=base["agent_id"], version="v1", number=1, status="active", created_by="seed",
+                provider=provider, model=model, **given,
+            ),
+        )  # fmt: skip
 
     async def store_trace(key_id: str, record: dict[str, Any]) -> tuple[str, str]:
         return f"{key_id}/traza", "0"

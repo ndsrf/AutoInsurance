@@ -53,6 +53,9 @@ KMS_TOKEN = env("KMS_TOKEN")
 DATA_KEY = env("DATA_KEY")
 # Proveedores externos autorizados a recibir datos de salud. Los locales y el simulado siempre pueden.
 HEALTH_PROVIDERS = frozenset(env("HEALTH_PROVIDERS", "anthropic").split(","))
+# Proveedores externos autorizados a buscar datos personales, y por tanto a ver los que aún no están ocultos.
+# Vacío: solo un modelo local. También tienen que estar en HEALTH_PROVIDERS.
+PII_PROVIDERS = frozenset(env("PII_PROVIDERS").split(","))
 # Modelo local que reconoce nombres sin rótulo. «off»: solo reglas.
 PII_MODEL = env("PII_MODEL", "es_core_news_md").replace("off", "")
 # Cuánto se guardan las trazas de llamadas que no acaban en un Expediente.

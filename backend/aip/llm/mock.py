@@ -11,9 +11,7 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import Any
 
-from ..contracts import DocType
-from ..documents.classify import Known, classify_document, hints_of, titles_of
-from .schemas import HEDGES, FieldSpec, read_value, specs_of
+from .schemas import HEDGES, FieldSpec, is_blank, read_value, specs_of
 
 Specs = Sequence[FieldSpec] | None
 
@@ -54,8 +52,10 @@ ALIASES = {
 # Frases con las que una carta o un correo dan cada dato. `v` es el valor y `q` la cita.
 # Un nombre llega ya oculto como marcador.
 _NAME = r"(?-i:\[\[NOMBRE_\d+\]\]|(?!(?:DNI|NIF|CIF)\b)[A-ZÁÉÍÓÚÑ][\w&-]*(?: (?:(?:de|del|la|las|los|y) )*[A-ZÁÉÍÓÚÑ][\w&-]*)*)"
-_MONEY = r"\d{1,3}(?:\.\d{3})+(?:,\d{2})? ?(?:€|EUR|euros)|\d+(?:,\d{2})? ?(?:€|EUR|euros)"
-_DATE = r"\d{2}/\d{2}/\d{4}"
+_MONEY = r"\d+(?:,\d+)? (?:mil|millones de) (?:€|EUR|euros)|\d+(?:,\d+)? M€|\d{1,3}(?:\.\d{3})+(?:,\d{2})? ?(?:€|EUR|euros)|\d+(?:,\d{2})? ?(?:€|EUR|euros)"
+_MONTHS = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+           "diciembre")  # fmt: skip
+_DATE = rf"(?:\d{{2}}/\d{{2}}/\d{{4}}|\d{{1,2}} de (?:{'|'.join(_MONTHS)}) de \d{{4}})"
 _WHO = (
     rf"(?P<q>\b(?:a nombre de|la empresa) (?P<v>{_NAME}))",
     rf"(?P<q>\b(?:mi|nuestr[oa]|el|la) client[ea],? (?P<v>{_NAME}))",
@@ -73,7 +73,11 @@ PROSE = {
     "efecto": (rf"(?P<q>\b(?:efecto|a partir del|desde el)(?: (?:el|del|desde el))? (?P<v>{_DATE}))",),
     "edad": (r"(?P<q>\b(?:tiene|de) (?P<v>\d{2}) años)(?! de)",),
     "profesion": (r"(?P<q>\btrabaja (?:como|de) (?P<v>[^,.;]+?))(?=[,.;]| y |$)",),
-    "fumador": (r"(?P<q>\b(?P<v>no) (?:fuma|es fumador|es fumadora)\b)", r"(?P<q>\b(?P<v>sí),? fuma\b)"),
+    "fumador": (
+        r"(?P<q>\b(?P<v>fuma (?:\w+ )?(?:cigarrillos|puros)[^.;]*))",
+        r"(?P<q>\b(?P<v>no) (?:fuma|es fumador|es fumadora)\b)",
+        r"(?P<q>\b(?P<v>sí),? fuma\b)",
+    ),
     "imc": (r"(?P<q>\b(?:IMC|índice de masa corporal)(?: es)?(?: de)? (?P<v>\d{2}(?:,\d+)?))",),
     "antecedentes": (r"(?P<q>\bantecedentes médicos,? (?P<v>ninguno|[^,.;]+))",),
     "capital": (rf"(?P<q>\bcapital[^.;]{{0,40}}? (?P<v>{_MONEY}))",),
@@ -91,6 +95,25 @@ PROSE = {
     "ordenante": (rf"(?P<q>\bordenad[oa] por (?P<v>{_NAME}))",),
     "ref_banco": (r"(?P<q>\b(?P<v>TRF-\d+))",),
 }
+
+
+def in_words(text: str, type_: str) -> Any:
+    """Una cifra o una fecha escritas con palabras. None si no lleva ninguna."""
+    if type_ == "date" and (
+        m := re.search(rf"(\d{{1,2}}) de ({'|'.join(_MONTHS)}) (?:de|del) (\d{{4}})", text, re.IGNORECASE)
+    ):
+        return f"{m[3]}-{_MONTHS.index(m[2].lower()) + 1:02}-{int(m[1]):02}"
+    if type_ == "money" and (m := re.search(r"(\d+(?:,\d+)?) ?(mil\b|millones\b|M€)", text)):
+        return round(float(m[1].replace(",", ".")) * (1_000 if m[2] == "mil" else 1_000_000), 2)
+    return None
+
+
+def _canonical(spec: FieldSpec, value: str) -> str:
+    """Como lo pide el prompt: la fecha en ISO, el importe en cifras y la respuesta con un sí o un no."""
+    if spec.type == "bool" and re.match(r"fuma\b", value, re.IGNORECASE):
+        return "Sí"
+    written = in_words(value, spec.type)
+    return value if written is None else f"{written:.2f}" if isinstance(written, float) else written
 
 
 LONG = {"descripcion"}  # ocupa varios renglones
@@ -156,7 +179,7 @@ def _sentences(page: str) -> str:
 def _field(spec: FieldSpec, value: str, page: int, quote: str, conf: float) -> dict[str, Any]:
     return {
         "name": spec.name,
-        "value": value,
+        "value": "" if is_blank(value) else _canonical(spec, value),
         "page": page,
         "quote": quote,
         "confidence": round(conf, 2),
@@ -214,42 +237,6 @@ def choose(kind: str, material: list[Any], specs: Specs = None) -> dict[str, Any
         if tool in allowed and (tool, argument) not in done:
             return {"action": "LOOKUP", "tool": tool, "argument": argument, "why": why}
     return {"action": "FINISH", "tool": "", "argument": "", "why": "Ya no queda nada útil que consultar"}
-
-
-# Otros títulos con los que llega cada tipo, también en otros idiomas. Un modelo real no necesita esta lista.
-OTHER_TITLES = {
-    "MEDICAL": r"(?:health|medical) (?:questionnaire|report|history)|qüestionari (?:de salut|mèdic)"
-    r"|historial clínico|parte de urgencias|prueba de esfuerzo|tu estado de salud",
-    "NO_DATA": r"(?:general )?terms and conditions|folleto|información precontractual",
-    "INVOICE": r"invoice|minuta|nota de honorarios|presupuesto n\.º",
-    "REPORT": r"survey report|memoria técnica|nota simple|acta de comprobación",
-    "OTHER": r"currículum|orden del día|curriculum",
-    "LIFE": r"life insurance application|boletín de adhesión",
-    "ENDORSEMENT": r"cambios? en (?:mi|la) póliza|policy change request",
-    "CLAIM": r"notice of loss|claim form|aviso de avería",
-    "PREMIUM": r"remittance advice|comprobante de pago",
-    "PROPERTY": r"commercial property proposal|seguro para (?:mi|un) (?:local|comercio|nave)",
-}
-
-
-def sort(kind: str, pages: list[str], ramos: Sequence[Known] = ()) -> dict[str, Any]:
-    """La Clasificación: primero otros títulos y después las mismas palabras que la reserva."""
-    lines = [line.strip() for page in pages[:1] for line in page.splitlines() if line.strip()]
-    for line in lines[:4]:
-        for label, titles in OTHER_TITLES.items():
-            if len(line) < 90 and re.match(rf"(?:asunto: )?(?:{titles})", line, re.IGNORECASE):
-                return _sorted(label, 0.95, line, "Lo dice su título")
-    type_, application = classify_document(pages, ramos=ramos)
-    text = " ".join(" ".join(pages).split()).lower()
-    titled = any(re.search(title, text[:600]) for _, title in titles_of(ramos))
-    subjects = sum(sum(h in text for h in hints) >= 2 for hints in hints_of(ramos).values())
-    if type_ == DocType.OTHER or (application and not titled and subjects > 1):
-        return _sorted("UNKNOWN", 0.3, "", "No hay nada que diga qué es")
-    return _sorted(application or type_, 0.95, lines[0], "Lo dicen su título o su contenido")
-
-
-def _sorted(label: str, confidence: float, quote: str, why: str) -> dict[str, Any]:
-    return {"type": str(label), "confidence": confidence, "page": 1, "quote": quote, "why": why}
 
 
 def _one_per_line(pages: list[str], names: str) -> list[str]:

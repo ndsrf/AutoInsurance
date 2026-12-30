@@ -28,7 +28,7 @@ from ...contracts import (
     Sorting,
 )
 from ...db import AuditEvent, Broker, Case, CaseSequence, IngestKey, Policy, Session, idempotent
-from ...documents.classify import POLICY, SUGGESTS, identity
+from ...documents.classify import POLICY, SUGGESTS
 from ...documents.formats import MAIL_TITLE
 from ...documents.generator import letter
 from ...documents.reader import (
@@ -41,18 +41,19 @@ from ...documents.reader import (
     inspect,
     read_pages,
 )
+from ...llm.mail import MailText
 from ...llm.schemas import specs_of
-from ...llm.traces import mentioned
 from ...rules.envelope import Paper, Part, named, split
 from ...rules.matching import Candidate, Place, Verdict, place
 from ...rules.requests import critical
+from ...rules.sorting import may_be_medical
 from ...security.access import CASEWORK
 from ...security.identity import require
 from ...storage import store_document
 from ...temporal import connect
 from .deps import accepts, fields_now, workflow_update
-from .placement import Attachment, broker_reference, candidates, keep, nifs
-from .sorting import Calls, sort
+from .placement import Attachment, candidates, keep, nifs
+from .sorting import Calls, examine, mentioned, read_mail
 
 router = APIRouter(prefix="/ingest", tags=["Ingesta"])
 
@@ -83,12 +84,6 @@ Upload = tuple[str, bytes]
 
 # Identificador de un Expediente que admite respuestas del bróker.
 REFERENCE = re.compile(r"(?<![\w-])(?:SOL|SUP|CLM|PRI)-\d{4}-\d+(?![\w-])", re.IGNORECASE)
-# Donde empieza el correo anterior, que el bróker arrastra al contestar.
-QUOTED = re.compile(
-    r"^\s*(?:>|-+\s*(?:mensaje original|original message)|_{5,}|(?:El|On)\s.{4,120}(?:escribió|wrote):\s*$"
-    r"|(?:De|From):\s.*@)",
-    re.IGNORECASE | re.MULTILINE,
-)
 MAX_TEXT = 20_000
 
 # Quien maneja el simulador hace de bróker: por eso también puede el superusuario.
@@ -145,7 +140,7 @@ async def _start(
                 namespace=namespace,
                 channel=channel,
                 broker_id=broker_id,
-                broker_reference=own_reference or broker_reference(text),
+                broker_reference=own_reference or next((d.reference for d in documents if d.reference), None),
                 title=ref.filename if ref else "Entrada estructurada",
                 document=ref.model_dump() if ref else None,
                 data={},
@@ -179,16 +174,9 @@ async def _accepted(kind: str | None) -> bool:
         return await accepts(s, kind)
 
 
-def written(text: str) -> str:
-    """Lo que ha escrito el bróker, sin el correo anterior."""
-    m = QUOTED.search(text)
-    return (text[: m.start()] if m else text).strip()
-
-
-def said(text: str) -> str:
+def said(text: str, mail: MailText) -> str:
     """Lo que dice el correo. Lo arrastrado cuenta si es de un tercero, pero no si es nuestra petición."""
-    m = QUOTED.search(text)
-    return written(text) if m and REFERENCE.search(text[m.start() :]) else text.strip()
+    return mail.written if REFERENCE.search(mail.previous) else text.strip()
 
 
 async def _open_case(reference: str, broker_id: str) -> Case | None:
@@ -228,10 +216,13 @@ async def submit(
     reference: str | None = None,
     message: str = "",
     own_reference: str | None = None,
+    sent: dict[str, Any] | None = None,
+    calls: Calls | None = None,
 ) -> dict[str, Any]:
     """Abre un Expediente o, con `reference`, une el envío al que ya está abierto.
 
-    Si trae solicitudes distintas no hace ninguna de las dos cosas: lo reparte una persona.
+    Si trae solicitudes distintas no hace ninguna de las dos cosas: lo reparte una persona. `sent` es lo que se ha recibido, si
+    lo demás ya ha pasado por la IA: así un envío repetido se reconoce aunque ella conteste otra cosa.
     """
     await _broker(broker_id)
     case = None
@@ -244,12 +235,12 @@ async def submit(
     if case and message:
         text = f"{message}\n{text}"
     # Sin lo que diga la IA, que puede contestar otra cosa al repetir el envío.
-    body = {"broker": broker_id, "kind": kind, "text": text}
-    if case:
+    body = sent or {"broker": broker_id, "kind": kind, "text": text}
+    if case and not sent:
         body["case"] = case.id
     if replay := await _replay(broker_id, key, body):
         return replay
-    calls = Calls()
+    calls = calls or Calls()
     envelope = await sort_envelope(papers, calls)
     foreign = [k for k in envelope.kinds if case and k != case.kind]
     if case and foreign and len(files) == 1:
@@ -404,15 +395,16 @@ async def read_envelope(uploads: Sequence[Upload]) -> list[Received]:
 async def sort_envelope(papers: list[Received], calls: Calls) -> Envelope:
     """Dice qué es cada documento y propone cómo se reparten. Lo primero puede usar la IA; lo segundo, no."""
     found: list[tuple[Attachment, Paper]] = []
-    sorted_ = await asyncio.gather(*(sort(p.pages, p.sha256, calls) for p in papers))
-    for p, (type_, kind, sorting) in zip(papers, sorted_, strict=True):
+    sorted_ = await asyncio.gather(*(examine(p.pages, p.sha256, calls) for p in papers))
+    for p, x in zip(papers, sorted_, strict=True):
         subjects = frozenset([*nifs(p.text), *(m.upper() for m in POLICY.findall(p.text))])
-        ids = identity(kind, [page.text for page in p.pages]) if kind else {}
-        paper = Paper(type_, kind or SUGGESTS.get(type_), subjects, ids)
-        shown = paper.kind
-        if sorting.doubt and sorting.proposed == DocType.MEDICAL:
-            shown = SUGGESTS[DocType.MEDICAL]  # si puede ser médico, no lo ve cualquiera
-        found.append((Attachment(p.filename, p.data, p.count, type_, shown, sorting=sorting), paper))
+        paper = Paper(x.type, x.kind or SUGGESTS.get(x.type), subjects, x.identity)
+        # Si puede ser médico, no lo ve cualquiera.
+        shown = SUGGESTS[DocType.MEDICAL] if may_be_medical(x.sorting) else paper.kind
+        file = Attachment(
+            p.filename, p.data, p.count, x.type, shown, sorting=x.sorting, reference=x.reference
+        )
+        found.append((file, paper))
     parts, loose = split([paper for _, paper in found])
     files = [
         found[n][0]._replace(part=number, kind=part.kind or found[n][0].kind)
@@ -489,39 +481,46 @@ async def open_mail(
         structured=None,
         force_qa=force_qa,
         sla_seconds=None,
-        own_reference=own_reference or broker_reference(text),
+        own_reference=own_reference,
         calls=calls,
     )
 
 
 async def _unreferenced(
-    *, broker_id: str, text: str, files: Sequence[Upload], force_qa: bool, key: str, new: bool
+    *,
+    broker_id: str,
+    text: str,
+    files: Sequence[Upload],
+    force_qa: bool,
+    key: str,
+    new: bool,
+    sent: dict[str, Any],
+    calls: Calls,
+    reference: str | None = None,
 ) -> dict[str, Any]:
     """Un correo sin nuestra referencia: se une a su Expediente, abre otro o espera a una persona."""
     await _broker(broker_id)
     papers = await read_envelope(files)
-    body = {"broker": broker_id, "text": " ".join([text, *(p.text for p in papers)])}
-    if replay := await _replay(broker_id, key, body):
-        return replay
-    calls = Calls()
     envelope = await sort_envelope(papers, calls)
+    reference = reference or next((f.reference for f in envelope.files if f.reference), None)
     recognised, kind, sorting = envelope.kind, envelope.kind, None
     if not kind:
         digest = hashlib.sha256(text.encode()).hexdigest()
-        _, kind, sorting = await sort([Page(text)], digest, calls)
+        x = await examine([Page(text)], digest, calls)
+        kind, sorting, reference = x.kind, x.sorting, reference or x.reference
     complete = bool(recognised)
     if kind:
         async with Session() as s:
             specs = await fields_now(s, kind)
         needed = critical(kind, specs)
-        complete = complete or len(mentioned(kind, needed, [text], specs)) > len(needed) / 2
+        complete = complete or len(await mentioned(kind, needed, [text], specs, calls)) > len(needed) / 2
     unknown = None if files else REFERENCE.search(text)
     everything = [text, envelope.text] if files else [text]
 
     async def decide() -> tuple[Verdict, list[Candidate]]:
         if new and kind:
             return Verdict(Place.NEW, "Solicitud nueva"), []
-        found = await candidates(broker_id, everything)
+        found = await candidates(broker_id, everything, reference, calls)
         if unknown:
             # Parece una respuesta: abrir otro Expediente con ella lo duplicaría.
             why = f"Nombra {unknown.group().upper()}, que no es un Expediente abierto de ese bróker"
@@ -531,7 +530,7 @@ async def _unreferenced(
             kind=kind,
             complete=complete,
             pdf=bool(recognised),
-            identified=bool(nifs("\n".join(everything)) or broker_reference("\n".join(everything))),
+            identified=bool(nifs("\n".join(everything)) or reference),
         )
         if verdict.place == Place.NEW and files and not recognised:
             return Verdict(Place.INBOX, "No se reconoce ninguna solicitud en lo adjunto"), found
@@ -540,7 +539,7 @@ async def _unreferenced(
     async def execute() -> dict[str, Any]:
         if len(envelope.parts) > 1:
             return await _to_split(
-                envelope, broker_id=broker_id, channel=Channel.EMAIL, text=text, case=None, own=None
+                envelope, broker_id=broker_id, channel=Channel.EMAIL, text=text, case=None, own=reference
             )
         verdict, found = await decide()
         if verdict.place == Place.NEW:
@@ -551,6 +550,7 @@ async def _unreferenced(
                 text,
                 envelope.files,
                 force_qa,
+                own_reference=reference,
                 about=envelope.text,
                 sorting=sorting,
                 calls=calls,
@@ -581,9 +581,10 @@ async def _unreferenced(
             text=text,
             files=envelope.files,
             pages=everything,
+            own_reference=reference,
         )
 
-    return await _once(broker_id, key, body, execute)
+    return await _once(broker_id, key, sent, execute)
 
 
 def _acting_broker(ident: Identity, broker_id: str | None) -> str:
@@ -657,13 +658,36 @@ async def receive_email(
         broker = await s.scalar(select(Broker.id).where(Broker.email_domain == domain))
     if broker is None:
         raise HTTPException(403, f"El remitente {sender} no es un bróker registrado")
-    message = written(body[:MAX_TEXT])
+    # Lo recibido, sin lo que diga la IA, que puede contestar otra cosa al repetir el envío.
+    sent = {
+        "broker": broker,
+        "subject": subject,
+        "body": body,
+        "files": [hashlib.sha256(data).hexdigest() for _, data in files],
+    }
+    key = f"email:{message_id}"
+    if replay := await _replay(broker, key, sent):
+        return replay
+    calls, body_read = Calls(), body[:MAX_TEXT]
+    mail = await read_mail(subject, body_read, calls) if body.strip() else MailText("")
     reference = m.group() if (m := REFERENCE.search(subject)) else None
-    if not reference and (m := REFERENCE.search(message)):
+    if not reference and (m := REFERENCE.search(mail.written)):
         # En el texto puede ser una simple mención: solo cuenta si ese Expediente sigue abierto.
         case = await _open_case(m.group(), broker)
         reference = case.id if case and not case.closed_at else None
-    if not reference:
+    try:
+        if reference:
+            return await submit(
+                channel=Channel.EMAIL,
+                broker_id=broker,
+                files=files,
+                force_qa=force_qa,
+                key=key,
+                reference=reference,
+                message=mail.written,
+                sent=sent,
+                calls=calls,
+            )
         if not files and not body.strip():
             raise HTTPException(
                 422, "Escribe la solicitud en el correo, adjunta un PDF o pon en el asunto la referencia"
@@ -672,21 +696,17 @@ async def receive_email(
             raise HTTPException(422, "El correo es demasiado largo: envía la solicitud en un PDF")
         return await _unreferenced(
             broker_id=broker,
-            text=f"{subject.strip()}\n{said(body[:MAX_TEXT])}".strip(),
+            text=f"{subject.strip()}\n{said(body_read, mail)}".strip(),
             files=files,
             force_qa=force_qa,
-            key=f"email:{message_id}",
+            key=key,
             new=new,
+            sent=sent,
+            calls=calls,
+            reference=mail.reference,
         )
-    return await submit(
-        channel=Channel.EMAIL,
-        broker_id=broker,
-        files=files,
-        force_qa=force_qa,
-        key=f"email:{message_id}",
-        reference=reference,
-        message=message,
-    )
+    finally:
+        await calls.keep()
 
 
 @router.post("/email", status_code=202)

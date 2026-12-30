@@ -27,6 +27,12 @@ def _agent(agent_id: str, label: str, tools: list[str], thresholds: dict[str, fl
 # Primer paso de toda lectura con IA, común a todos los ramos. El segundo, la Interpretación, es del
 # agente de cada ramo.
 INGESTION = "ingestion-agent"
+# Comprueba que la cita dice lo que otro agente afirma y busca lo que se ha dejado.
+VERIFICATION = "verification-agent"
+# Encuentra los datos personales que no tienen forma propia, y dice si el texto habla de salud.
+PRIVACY = "privacy-agent"
+# Separa lo que escribe el bróker de los mensajes que arrastra, y busca su referencia.
+MAIL = "mail-agent"
 # Dice qué es cada documento al recibirlo, antes de que haya Expediente.
 CLASSIFICATION = "classification-agent"
 # Elige Consultas cuando la tarifa no reconoce una actividad. Es el único que elige: las listas de los
@@ -41,10 +47,14 @@ AGENTS = [
         CLASSIFICATION,
         "Clasificación",
         [],
-        {"min_confidence": 0.90, "max_seconds": 30, "token_budget": 20_000},
+        {"min_confidence": 0.90, "max_seconds": 60, "token_budget": 40_000},
     ),
     # Sin umbrales: no decide. Sus llamadas cuentan en el presupuesto del agente del ramo.
     _agent(INGESTION, "Ingesta", [], {}),
+    # Dentro de una lectura cuentan en el presupuesto de quien los usa; el suyo es para cuando trabajan solos.
+    _agent(VERIFICATION, "Comprobación", [], {"token_budget": 20_000}),
+    _agent(PRIVACY, "Privacidad", [], {"token_budget": 20_000}),
+    _agent(MAIL, "Correo", [], {"token_budget": 20_000}),
     _agent(
         RESEARCH,
         "Investigación",
@@ -65,7 +75,7 @@ AGENTS = [
             "qa_sampling_rate": 0.10,
             "sla_seconds": 4 * 3600,
             "broker_wait_seconds": 5 * 86400,
-            "token_budget": 60_000,
+            "token_budget": 120_000,
         },
     ),
     _agent(
@@ -80,7 +90,7 @@ AGENTS = [
             "qa_sampling_rate": 0.10,
             "sla_seconds": 8 * 3600,
             "broker_wait_seconds": 5 * 86400,
-            "token_budget": 60_000,
+            "token_budget": 120_000,
         },
     ),
     # Uno para todos los Ramos que no tienen el suyo: qué campos busca se lo dice la definición de cada uno.
@@ -93,7 +103,7 @@ AGENTS = [
             "qa_sampling_rate": 0.10,
             "sla_seconds": 8 * 3600,
             "broker_wait_seconds": 5 * 86400,
-            "token_budget": 60_000,
+            "token_budget": 120_000,
         },
     ),
     _agent(
@@ -107,7 +117,7 @@ AGENTS = [
             "qa_sampling_rate": 0.10,
             "sla_seconds": 8 * 3600,
             "broker_wait_seconds": 5 * 86400,
-            "token_budget": 40_000,
+            "token_budget": 80_000,
         },
     ),
     _agent(
@@ -119,7 +129,7 @@ AGENTS = [
             "max_auto_amount": 3_000,
             "sla_seconds": 6 * 3600,
             "broker_wait_seconds": 5 * 86400,
-            "token_budget": 60_000,
+            "token_budget": 120_000,
         },
     ),
     _agent(
@@ -139,7 +149,7 @@ AGENTS = [
             "max_wait_seconds": 3 * 86400,
             "sla_seconds": 24 * 3600,
             "broker_wait_seconds": 5 * 86400,
-            "token_budget": 20_000,
+            "token_budget": 40_000,
         },
     ),
 ]
@@ -167,6 +177,26 @@ AGENT_BY_KIND = {
 LINE_AGENT = "line-uw-agent"
 # Los que interpretan documentos: todos menos el de pagos.
 READERS = [*(agent for kind, agent in AGENT_BY_KIND.items() if kind != "PAYOUT"), LINE_AGENT]
+
+
+# Agentes que trabajan dentro de otros: con qué nombre van en su configuración y quién los usa.
+HELPERS: dict[str, tuple[str, frozenset[str]]] = {
+    "ingestion": (INGESTION, frozenset(READERS)),
+    "verification": (VERIFICATION, frozenset({*READERS, CLASSIFICATION})),
+    "privacy": (PRIVACY, frozenset({*READERS, CLASSIFICATION, RULES_WRITER, MAIL, VERIFICATION})),
+}
+
+
+# Los que trabajan en la lectura de cualquier ramo.
+READING_HELPERS = frozenset(helper for helper, users in HELPERS.values() if users.issuperset(READERS))
+
+
+def helpers_of(agent_id: str) -> dict[str, str]:
+    return {name: helper for name, (helper, users) in HELPERS.items() if agent_id in users}
+
+
+def helper_name(agent_id: str) -> str:
+    return next(name for name, (helper, _) in HELPERS.items() if helper == agent_id)
 
 
 def agent_for(kind: str) -> str:

@@ -1,0 +1,15 @@
+[
+  {"id": "M01", "title": "Correo sin nada detrás", "subject": "Nueva solicitud", "body": "Hola:\nAdjunto la solicitud de un cliente.\nUn saludo,\nMarta Ruiz", "previous": null, "reference": null},
+  {"id": "M02", "title": "Contestación con el mensaje anterior", "subject": "Re: datos", "body": "No fuma y mide 1,70.\n\nEl 12/12/2026 a las 10:00, Seguros escribió:\n> ¿Fuma?\n> ¿Cuánto mide?", "previous": "El 12/12/2026 a las 10:00, Seguros escribió:", "reference": null},
+  {"id": "M03", "title": "Mensaje original de Outlook", "subject": "RE: falta un dato", "body": "El año es 2009.\n\n-----Mensaje original-----\nDe: Seguros\nNos falta el año de construcción.", "previous": "-----Mensaje original-----", "reference": null},
+  {"id": "M04", "title": "En inglés", "subject": "Re: missing data", "body": "The building dates from 2009.\n\nOn Mon, 14 Dec 2026, Underwriting wrote:\n> Year of construction?", "previous": "On Mon, 14 Dec 2026, Underwriting wrote:", "reference": null},
+  {"id": "M05", "title": "Reenvío con el remitente", "subject": "RV: póliza", "body": "Os lo reenvío.\n\nDe: ana@cliente.example\nQuiero cambiar la póliza.", "previous": "De: ana@cliente.example", "reference": null},
+  {"id": "M06", "title": "Nuestra referencia", "subject": "Solicitud", "body": "Adjunto la solicitud. Nuestra referencia: NB-2026/118.", "previous": null, "reference": "NB-2026/118"},
+  {"id": "M07", "title": "Referencia en el asunto", "subject": "Alta multirriesgo. N/Ref: AT-4471", "body": "Adjunto la solicitud.", "previous": null, "reference": "AT-4471"},
+  {"id": "M08", "title": "Referencia dicha con otras palabras", "subject": "Alta", "body": "Os paso un alta. Lo llevamos como 2026-LV-07 en la oficina.", "previous": null, "reference": "2026-LV-07"},
+  {"id": "M09", "title": "Referencia en inglés", "subject": "New risk", "body": "Please find attached a new risk. Our reference NB/9921.", "previous": null, "reference": "NB/9921"},
+  {"id": "M10", "title": "Una factura no es una referencia", "subject": "Parte", "body": "La factura F-2026-41918 es de 850 EUR.", "previous": null, "reference": null},
+  {"id": "M11", "title": "La referencia de la aseguradora no es la del bróker", "subject": "Re: SOL-2026-8800", "body": "Contesto a vuestra solicitud SOL-2026-8800.", "previous": null, "reference": null},
+  {"id": "M12", "title": "Referencia solo en el mensaje arrastrado", "subject": "Re: alta", "body": "Todo correcto.\n\nEl lunes, Norte Brokers escribió:\n> Nuestra referencia: NB-2026/050", "previous": "El lunes, Norte Brokers escribió:", "reference": null},
+  {"id": "M13", "title": "La firma no es un mensaje anterior", "subject": "Alta", "body": "Adjunto la solicitud.\n--\nMarta Ruiz\nNorte Brokers\nEste mensaje es confidencial.", "previous": null, "reference": null}
+]

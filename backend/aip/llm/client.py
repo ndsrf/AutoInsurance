@@ -1,17 +1,17 @@
 """Cliente del agente de extracción.
 
-Son dos pasos, cada uno con su versión, su prompt y su modelo: la Ingesta localiza los fragmentos que
-hablan de cada dato y la Interpretación dice qué valor tienen.
+Son cuatro pasos, cada uno con su versión, su prompt y su modelo: Privacidad encuentra los datos personales que hay
+que ocultar, la Ingesta localiza los fragmentos que hablan de cada dato, la Interpretación dice qué valor tienen y la
+Comprobación mira si la cita lo dice de verdad y si se ha quedado algo sin leer.
 
-El modelo propone valores con cita. Este módulo (código determinista) comprueba que
-cada cita existe en la página indicada y convierte los tipos; lo que no se verifica
-queda con confianza 0.
+El modelo propone valores con cita. Este módulo (código determinista) comprueba que cada cita existe en la página
+indicada, que lo que se puede leer tal cual está escrito y convierte los tipos; lo que no se verifica queda con
+confianza 0.
 """
 
 import json
 import re
 import time
-import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -23,16 +23,17 @@ from opentelemetry import trace as otel
 
 from .. import config
 from ..contracts import AgentConfig, Evidence, Extraction, Gap, StepUse
-from ..documents.reader import contains_quote, whole_phrases
+from ..documents.reader import contains_quote
 from ..version import CODE_VERSION
-from . import mock, mock_models, traces
+from . import check, mock, mock_language, mock_models, privacy
 from .redaction import Redactor, injection_flags
 from .schemas import (
+    CHECK_SCHEMA,
     LOCATE_SCHEMA,
     OUTPUT_SCHEMA,
+    PII_SCHEMA,
     FieldSpec,
     expected,
-    is_blank,
     normalize,
     read_value,
     specs_of,
@@ -40,8 +41,9 @@ from .schemas import (
 
 MAX_OUTPUT_TOKENS = 8000
 EFFORT = "medium"
-# Dos llamadas, una por paso, caben en el plazo de la lectura.
+# Las cuatro llamadas de una lectura caben en su plazo, 400 segundos.
 OLLAMA_TIMEOUT = 95
+MAX_GAP_QUOTE = 160
 tracer = otel.get_tracer("aip.llm")
 # Lo que queda del presupuesto para la respuesta de la llamada en curso.
 OUTPUT_LIMIT: ContextVar[int] = ContextVar("aip_output_limit", default=MAX_OUTPUT_TOKENS)
@@ -93,6 +95,8 @@ class Step:
 
 INGEST = Step(LOCATE_SCHEMA, mock.locate)
 INTERPRET = Step(OUTPUT_SCHEMA, mock.interpret)
+CHECK = Step(CHECK_SCHEMA, mock_language.check, span="llm.check")
+HIDE = Step(PII_SCHEMA, mock_language.hide, span="llm.hide")
 READ = Step(OUTPUT_SCHEMA, mock.extract)  # los dos a la vez: Expedientes anteriores a la separación
 
 Tracer = Callable[[Attempt], Awaitable[None]]
@@ -288,7 +292,7 @@ def _parse(text: str, schema: dict[str, Any]) -> dict[str, Any]:
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise ProviderError("JSON no válido") from e
-    kinds = {"string": str, "array": list, "number": (int, float), "integer": int}
+    kinds = {"string": str, "array": list, "number": (int, float), "integer": int, "boolean": bool}
     if not isinstance(data, dict) or not all(
         isinstance(data.get(name), kinds[schema["properties"][name]["type"]]) for name in schema["required"]
     ):
@@ -333,16 +337,12 @@ def _chain(cfg: AgentConfig) -> list[tuple[str, str]]:
     return chain
 
 
-# Documentos que traen datos de salud aunque el ramo aún no se sepa.
-HEALTH = re.compile(
-    r"(?i)antecedentes m[eé]dicos|cuestionario (?:m[eé]dico|de salud)|informe m[eé]dico|fumador"
-)
 LOCAL = {"mock", "ollama"}
 
 
-def allowed_for(kind: str, text: str, chain: list[tuple[str, str]]) -> list[tuple[str, str]]:
+def allowed_for(health: bool, chain: list[tuple[str, str]]) -> list[tuple[str, str]]:
     """Los datos de salud solo salen hacia un proveedor autorizado para ellos, tampoco como respaldo."""
-    if kind != "LIFE" and not HEALTH.search(text):
+    if not health:
         return chain
     allowed = [(p, m) for p, m in chain if p in LOCAL or p in config.HEALTH_PROVIDERS]
     if not allowed:
@@ -358,12 +358,20 @@ async def ask_model(
     material: list[Any],
     reserve: Callable[[int], Awaitable[None]] | None,
     trace: Tracer | None,
+    *,
+    health: bool = True,
+    unhidden: bool = False,
 ) -> RawAnswer:
-    """Una respuesta utilizable, del proveedor principal o del de respaldo de esta versión."""
+    """Una respuesta utilizable, del proveedor principal o del de respaldo de esta versión.
+
+    `health`: el texto lleva datos de salud, o nadie ha dicho que no. `unhidden`: puede llevar datos personales sin
+    ocultar, así que no se guarda en la traza.
+    """
     system, user = prompt
+    kept = "" if unhidden else user
     who = (cfg.agent_id, cfg.version, cfg.prompt_version)
     last: ProviderError | None = None
-    for provider, model in allowed_for(kind, user, _chain(cfg)):
+    for provider, model in allowed_for(health, _chain(cfg)):
         if reserve:
             await reserve(estimate_tokens(system + user))
         params = {
@@ -371,6 +379,7 @@ async def ask_model(
             "max_tokens": OUTPUT_LIMIT.get(),
             "effort": EFFORT,
             "code": CODE_VERSION,
+            "health": health,
         }
         started = time.monotonic()
         with tracer.start_as_current_span(step.span) as span:
@@ -391,7 +400,7 @@ async def ask_model(
                 if trace:
                     elapsed = int((time.monotonic() - started) * 1000)
                     await trace(
-                        Attempt(provider, model, system, user, None, str(e), 0, 0, elapsed, *who, params)
+                        Attempt(provider, model, system, kept, None, str(e), 0, 0, elapsed, *who, params)
                     )
                 continue
             span.set_attributes(
@@ -404,8 +413,8 @@ async def ask_model(
                     raw.provider,
                     raw.model,
                     system,
-                    user,
-                    raw.payload,
+                    kept,
+                    None if unhidden else raw.payload,
                     None,
                     raw.tokens_in,
                     raw.tokens_out,
@@ -445,21 +454,21 @@ async def extract(
     """
     own, specs = specs is not None, specs_of(kind) if specs is None else specs
     redactor = Redactor()
-    safe = redactor.redact_pages(pages)
+    safe, health = await privacy.hide(cfg.privacy, redactor, redactor.redact_pages(pages), reserve, trace)
+    health = health is not False or kind == "LIFE"
     answers: list[tuple[AgentConfig, RawAnswer]] = []
 
     async def ask(who: AgentConfig, step: Step, prompt: tuple[str, str], material: list[Any]) -> RawAnswer:
         if own:
             step = replace(step, mock=partial(step.mock, specs=specs))
-        raw = await ask_model(who, step, kind, prompt, material, reserve, trace)
+        raw = await ask_model(who, step, kind, prompt, material, reserve, trace, health=health)
         answers.append((who, raw))
         return raw
 
-    located: list[str] = []
+    found: list[mock.Passage] = []
     if cfg.ingestion:
         raw = await ask(cfg.ingestion, INGEST, build_prompt(cfg.ingestion, kind, safe, specs), safe)
         found = passages(specs, raw.payload["fields"], safe)
-        located = list(dict.fromkeys(p.name for p in found))
         proposed: dict[str, Any] = {"fields": [], "summary": "La Ingesta no ha encontrado ningún dato."}
         if found:
             proposed = (await ask(cfg, INTERPRET, interpretation_prompt(cfg, specs, found), found)).payload
@@ -467,10 +476,16 @@ async def extract(
         proposed = (await ask(cfg, READ, build_prompt(cfg, kind, safe, specs), safe)).payload
 
     last = answers[-1][1]
+    checked = None
+    if cfg.verification:
+        claims, missing = check.to_check(specs, proposed["fields"], safe)
+        prompt = check.build_prompt(cfg.verification, claims, missing, safe)
+        raw = await ask(cfg.verification, CHECK, prompt, [kind, claims, missing, safe])
+        checked = check.read(raw.payload, safe)
     result = Extraction(
-        fields=traces.explain_gaps(kind, verify(specs, proposed["fields"], pages, redactor), pages, specs),
+        fields=verify(specs, proposed["fields"], pages, redactor, checked, found),
         summary=redactor.restore(str(proposed.get("summary", ""))),
-        injection_flags=injection_flags(pages),
+        injection_flags=merged_flags(pages, checked.orders if checked else []),
         redacted=redactor.counts,
         provider=last.provider,
         model=last.model,
@@ -487,73 +502,125 @@ async def extract(
             )
             for who, a in answers
         ],
-        located=located,
+        located=list(dict.fromkeys(p.name for p in found)),
     )
     return result, sum(a.latency_ms for _, a in answers)
 
 
 FIGURE = re.compile(r"[A-Z]?\d[\d.,/-]*[A-Z]?")
-# «Si» sin tilde solo es una respuesta si no sigue nada: «Si fuma, indique cuánto» es una condición.
-YES = re.compile(r"\b(?:sí|yes|true)\b|\bsi(?=\s*(?:[.,;)\n]|$))", re.IGNORECASE)
-NO = re.compile(r"\b(?:no|not|nunca|jamás|false)\b", re.IGNORECASE)
-NOT_AN_ANSWER = re.compile(
-    r"\bno\s+(?:(?:lo\s+)?(?:sé|sabe)|consta|contest\w+|respond\w+|aplica|procede|(?:se\s+)?(?:indica|informa|especifica"
-    r"|facilita)\w*|disponible)\b",
-    re.IGNORECASE,
-)
+# Una cifra con sus miles separados dice cuánto es: nadie la puede leer de otra manera.
+FULL_FIGURE = re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?(?![\d.,]?\d)")
+LITERAL = ("text", "nif", "iban")
+FIGURES = ("money", "int", "number", "date")
 
 
-def _answer_in(phrase: str) -> bool | None:
-    """Lo que contesta una frase a una pregunta de sí o no. None si no lo dice, o si dice las dos cosas."""
-    phrase = unicodedata.normalize("NFC", phrase)
-    yes, no = YES.search(phrase), NO.search(phrase)
-    return None if NOT_AN_ANSWER.search(phrase) or bool(yes) == bool(no) else bool(yes)
+def _compact(text: str) -> str:
+    return "".join(c for c in text if c.isalnum()).upper()
 
 
-def _answers(value: bool, quote: str, page: str) -> bool:
-    """La cita dice de qué habla, y su frase entera contesta lo mismo que el modelo."""
-    if not re.search(r"\w", NO.sub("", YES.sub("", unicodedata.normalize("NFC", quote)))):
-        return False
-    return all(_answer_in(phrase) is value for phrase in whole_phrases(page, quote))
-
-
-def _supported(value: Any, quote: str, kind: str, page: str) -> bool:
-    """El valor tiene que leerse en la propia cita, no solo en la misma página."""
+def _read_in(value: Any, quote: str, kind: str) -> bool:
+    """Si el valor está escrito tal cual en la cita. Lo que solo se puede entender lo dice la Comprobación."""
     if kind == "text":
         # Sin esto, un modelo podía citar el renglón de los antecedentes y responder «Ninguno».
         return contains_quote(quote, str(value))
-    if kind == "bool":
-        return _answers(value, quote, page)
-    if kind not in ("money", "int", "number", "date", "nif"):
-        return True
-    return any(normalize(t.rstrip(".,/-"), kind) == value for t in FIGURE.findall(quote))
+    if kind in ("nif", "iban"):
+        return str(value) in _compact(quote)
+    return kind in FIGURES and any(normalize(t.rstrip(".,/-"), kind) == value for t in FIGURE.findall(quote))
+
+
+def _contradicted(value: Any, quote: str, kind: str) -> bool:
+    """Si las cifras de la cita no pueden ser ese valor: ninguna segunda opinión lo arregla.
+
+    Una cifra solo cambia con palabras por miles o por millones, como «900 mil» o «1,2 M€».
+    """
+    if kind == "date":
+        numbers = {int(n) for n in re.findall(r"\d+", quote)}
+        year, _, day = map(int, value.split("-"))
+        return bool(numbers) and (day not in numbers or not numbers & {year, year % 100})
+    if kind not in ("money", "int", "number"):
+        return False
+    if full := [normalize(t, kind) for t in FULL_FIGURE.findall(quote)]:
+        return value not in full
+    figures = [normalize(t.rstrip(".,/-"), "number") for t in FIGURE.findall(quote)]
+    scaled = [round(f * by, 2) for f in figures if f is not None for by in (1, 1_000, 1_000_000)]
+    return bool(scaled) and round(float(value), 2) not in scaled
+
+
+def _objection(value: Any, quote: str, kind: str, verdict: str | None, checked: bool) -> str | None:
+    """Por qué el valor no se puede dar por bueno. Hace falta que lo diga la cita y que nadie lo contradiga."""
+    literal = _read_in(value, quote, kind)
+    if (kind in LITERAL and not literal) or _contradicted(value, quote, kind):
+        return "La cita no contiene ese valor"
+    if verdict == check.SUPPORTS or (literal and not checked):
+        return None
+    if checked and verdict is None:
+        return "La Comprobación no ha dicho si la cita apoya ese valor"
+    return "La cita no apoya esa respuesta" if kind in ("bool", "option") else "La cita no apoya ese valor"
+
+
+def merged_flags(pages: list[str], orders: Sequence[str]) -> list[str]:
+    """Las frases conocidas avisan siempre, diga lo que diga la IA. Lo que ella encuentre se suma."""
+    return list(dict.fromkeys([*injection_flags(pages), *orders]))
+
+
+def _gap(
+    spec: FieldSpec, checked: "check.Checked | None", found: Sequence[mock.Passage], redactor: Redactor
+) -> Evidence:
+    """Por qué falta un dato. Al bróker solo se le pide lo que nadie ha visto en el documento."""
+    seen = checked.gaps.get(spec.name) if checked else None
+    if seen and seen.blank:
+        return Evidence(
+            note="El documento lo deja sin contestar",
+            gap=Gap.BLANK,
+            page=seen.page,
+            quote=redactor.restore(seen.quote),
+        )
+    where = seen or next((p for p in found if p.name == spec.name), None)
+    if where:
+        return Evidence(
+            note="Puede estar en el documento, pero no se ha entendido",
+            gap=Gap.UNCLEAR,
+            page=where.page,
+            quote=redactor.restore(where.quote)[:MAX_GAP_QUOTE],
+        )
+    if checked is None:
+        return Evidence(note="No se ha encontrado, y nadie lo ha comprobado", gap=Gap.UNCLEAR)
+    return Evidence(note="No aparece en el documento", gap=Gap.ABSENT)
 
 
 def verify(
-    specs: Sequence[FieldSpec], proposed: list[dict[str, Any]], pages: list[str], redactor: Redactor
+    specs: Sequence[FieldSpec],
+    proposed: list[dict[str, Any]],
+    pages: list[str],
+    redactor: Redactor,
+    checked: "check.Checked | None" = None,
+    found: Sequence[mock.Passage] = (),
 ) -> dict[str, Evidence]:
+    """`checked`: lo que dice la Comprobación. `found`: lo que localizó la Ingesta."""
     by_name = {f.get("name"): f for f in proposed if isinstance(f, dict)}
     out: dict[str, Evidence] = {}
     for spec in specs:
         f = by_name.get(spec.name) or {}
-        raw = redactor.restore(str(f.get("value") or ""))
-        if is_blank(raw):
-            out[spec.name] = Evidence(note="No aparece en el documento", gap=Gap.ABSENT)
-            continue
+        raw = redactor.restore(str(f.get("value") or "")).strip()
         quote = redactor.restore(str(f.get("quote") or ""))
         page = f.get("page")
         cited = isinstance(page, int) and 1 <= page <= len(pages) and contains_quote(pages[page - 1], quote)
+        verdict = checked.verdicts.get(spec.name) if checked else None
+        if not raw:
+            out[spec.name] = _gap(spec, checked, found, redactor)
+            continue
+        if cited and verdict == check.BLANK:
+            out[spec.name] = Evidence(
+                note="El documento lo deja sin contestar", gap=Gap.BLANK, page=page, quote=quote
+            )
+            continue
         value = read_value(spec, raw)
         if not cited:
             note = "La cita no aparece en la página indicada"
         elif value is None:
             note = f"Lo escrito no se entiende como {expected(spec)}"
-        elif not _supported(value, quote, spec.type, pages[page - 1]):
-            note = (
-                "La cita no apoya esa respuesta" if spec.type == "bool" else "La cita no contiene ese valor"
-            )
         else:
-            note = None
+            note = _objection(value, quote, spec.type, verdict, checked is not None)
         conf = min(max(float(f.get("confidence") or 0), 0), 1) if note is None else 0.0
         out[spec.name] = Evidence(
             value=value,
@@ -587,7 +654,9 @@ async def repeat(recorded: dict[str, Any]) -> RawAnswer:
     if provider == "mock":
         raise ProviderError("El lector simulado no se repite: ya responde siempre igual")
     # La autorización para datos de salud se comprueba con la lista de hoy, no con la de entonces.
-    allowed_for("", recorded["user"], [(provider, recorded["model"])])
+    if not recorded["user"]:
+        raise ProviderError("Esta llamada no se puede repetir: su texto no se guarda")
+    allowed_for(params.get("health", True), [(provider, recorded["model"])])
     OUTPUT_LIMIT.set(params["max_tokens"])
     step = Step(params["schema"], mock.extract)
     return await PROVIDERS[provider](recorded["model"], "", recorded["system"], recorded["user"], [], step)

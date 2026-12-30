@@ -16,7 +16,7 @@ from ..documents.reader import contains_quote
 from ..rulebook import OPERATORS_FOR, OwnField, Package, Rule, actions_of, is_claims, is_cover, line_of
 from ..rulebook import Step as PriceStep
 from ..rulebook_files import InvalidPackage, check, dump, load
-from . import mock_manual
+from . import mock_manual, privacy
 from .client import FIGURE, Step, Tracer, ask_model
 from .redaction import Redactor, injection_flags
 from .schemas import RULES_SCHEMA, normalize
@@ -73,8 +73,10 @@ async def propose(
     trace: Tracer | None = None,
 ) -> Reading:
     redactor = Redactor()
-    safe = redactor.redact_pages(pages)
-    raw = await ask_model(cfg, WRITE, "RULES", build_prompt(cfg, safe, package), safe, reserve, trace)
+    safe, _ = await privacy.hide(cfg.privacy, redactor, redactor.redact_pages(pages), reserve, trace)
+    # Habla de enfermedades, pero no de las de nadie.
+    prompt = build_prompt(cfg, safe, package)
+    raw = await ask_model(cfg, WRITE, "RULES", prompt, safe, reserve, trace, health=False)
     found, discarded = [], 0
     for item in raw.payload["proposals"][:MAX_PROPOSALS]:
         if p := _verified(item, pages, package, redactor):

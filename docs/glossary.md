@@ -53,6 +53,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Caso guardado | `core.golden_cases` | Texto anonimizado de un Expediente raro, con el resultado que suscripción sénior considera correcto: la decisión y los datos, o el tipo de un documento. Se suma al Golden Dataset de ese agente. |
 | Modelo simulado | `MODELS` en `backend/aip/llm/mock_models.py` | Sustituto de un modelo de IA que responde siempre igual. Los hay con defectos a propósito: `inventor`, `descuidado`… |
 | Modelo local | Proveedor `ollama` | Modelo de IA de verdad que se ejecuta con Ollama en una máquina propia, sin claves. |
+| Langfuse | `backend/aip/langfuse.py` | Visor opcional con una copia ya redactada de las llamadas a la IA, para mirarlas y comparar modelos. No decide ni guarda versiones. |
 | Modo de pruebas | `MODEL_PLAYGROUND`, estado `trial` | Permite en la demo que un agente use un Modelo simulado o local sin pasar por el Golden Dataset. La versión activa no cambia. |
 | Superusuario | `super.lectura`, rol `superuser` | Usuario que consulta todo y gestiona los usuarios. No puede aprobar ni cambiar nada más. Maneja el simulador. |
 | Perfil | `PROFILES` en `backend/aip/security/access.py` | Lo que se elige al dar de alta a una persona: suscripción, siniestros o Finanzas, cada una también sénior, Gobierno IA o Superusuario. Lleva sus roles, no sus límites. |

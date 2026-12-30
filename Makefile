@@ -1,4 +1,4 @@
-.PHONY: ollama audit backup restore up down reset logs ps check lint test eval spec portal gates demo load e2e capturas diagramas tools histories
+.PHONY: ollama langfuse comparar audit backup restore up down reset logs ps check lint test eval spec portal gates demo load e2e capturas diagramas tools histories
 
 TESTS = docker compose run --rm --no-deps tests
 
@@ -14,11 +14,20 @@ ollama: ## Arranca Ollama y descarga un modelo local: make ollama MODEL=qwen3.5:
 	docker compose up -d --wait ollama
 	docker compose exec ollama ollama pull $(or $(MODEL),qwen3.5:4b)
 
+langfuse: ## Arranca Langfuse (http://localhost:3001) y le envía una copia de las llamadas a la IA
+	LANGFUSE_URL=http://langfuse:3000 docker compose --profile langfuse up --build -d --wait
+	@echo
+	@echo "  Langfuse ...... http://localhost:3001  (demo@aip.local / langfuse-dev-only)"
+	@echo
+
+comparar: ## Compara modelos en Langfuse con el Golden Dataset de lectura: make comparar MODELOS="perfecto inventor"
+	docker compose run --rm --no-deps langfuse-compare $(MODELOS)
+
 down: ## Para los servicios y conserva los datos
-	docker compose down
+	docker compose --profile langfuse down
 
 reset: ## Para los servicios y borra todos los datos de la demo
-	docker compose down -v
+	docker compose --profile langfuse down -v
 
 backup: ## Para todo, copia los datos y las claves a data/backups y vuelve a arrancar
 	./scripts/backup.sh copiar "data/backups/$$(date +%Y%m%d-%H%M%S)"

@@ -576,6 +576,43 @@ Solo se nota en lo que lee la IA, no en los formatos conocidos. Desde la termina
 
 El modo es solo para la demo: no existe con `MOCK_LLM=false`, y apagarlo deja sin efecto lo que estuviera en pruebas. Ver [ADR 019](adr/019-modelos-de-prueba-y-locales.md).
 
+## Ver las llamadas a la IA en Langfuse
+
+[Langfuse](https://langfuse.com) enseña cada llamada a la IA de un expediente, con lo que se le envió y lo que contestó. Es opcional y corre en tu máquina, sin claves:
+
+```bash
+make langfuse   # la primera vez descarga unos 750 MB; necesita unos 2 GB más de memoria
+```
+
+Abre <http://localhost:3001> y entra con `demo@aip.local` y `langfuse-dev-only`. Desde ese momento, las llamadas de los expedientes nuevos aparecen en **Tracing** unos segundos después.
+Para enseñarlo:
+
+1. Con Laura Medina, en «Correo de un bróker», envía `12_claim_otro_formato.pdf`. Ese formato lo lee la IA.
+2. En **Tracing**, abre la traza con el número del expediente. A la izquierda, cada agente por orden; a la derecha, su prompt y su respuesta, con marcadores como `[[NIF_1]]` en lugar de los
+   datos personales.
+3. Haz lo mismo con «Life con antecedentes médicos»: constan las llamadas, pero no su texto, porque lleva datos de salud.
+
+![Traza de un siniestro en Langfuse: las llamadas de cada agente y el texto con los datos personales ocultos](capturas/langfuse.webp)
+
+**Comparar modelos.** Lee los mismos documentos ficticios con cada modelo y sube los resultados:
+
+```bash
+make comparar                                          # perfecto, inventor y descuidado
+make comparar MODELOS="perfecto ollama/qwen3.5:4b"     # también uno local, si lo has descargado
+```
+
+En **Experiments**, marca las ejecuciones y pulsa **Compare**. «Aciertos» es la proporción de datos bien leídos y verificados. «Falsos dados por buenos» cuenta los valores equivocados que
+ningún control ha detenido. Solo cambia el modelo de la Interpretación; los demás pasos usan el de siempre.
+
+![Los mismos documentos leídos por tres modelos simulados, con sus aciertos lado a lado](capturas/langfuse-comparar.webp)
+
+- Con la IA simulada no hay costes y los tokens son una estimación: esas llamadas llevan el entorno `ia-simulada`.
+- Los prompts y las versiones se siguen cambiando en **Gobierno IA**. Lo que se toque en Langfuse no afecta a la plataforma.
+- Las copias se borran a los 30 días y con el derecho al olvido. Si un cliente tiene copias, Langfuse tiene que estar arrancado para borrarlo.
+- `make up` deja de enviar copias. Para que siga encendido, pon `LANGFUSE_URL=http://langfuse:3000` en `.env`. `make down` lo para todo.
+
+Ver [ADR 022](adr/022-langfuse-como-visor.md).
+
 ## Más pantallas
 
 | **Remitente desconocido**. Solo entran los brókeres registrados. | **Fuera de apetito**. Una regla rechaza la actividad excluida. |

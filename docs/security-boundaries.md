@@ -112,6 +112,11 @@ y no existe con `MOCK_LLM=false`. Solo admite modelos simulados y locales, no ca
   o los tramos ya copiados a WORM.
 - La traza de cada llamada al modelo se cifra con la clave del Expediente, así que el Crypto-shredding también la
   borra. Solo la leen Gobierno IA y el superusuario. Una clasificación cuyo Envío no abre ningún Expediente no deja traza, solo su consumo. Las trazas OpenTelemetry no llevan texto de documentos.
+- Langfuse es opcional y está apagado (`make langfuse`, [ADR 022](adr/022-langfuse-como-visor.md)). Recibe una copia, en claro, del texto ya redactado de cada llamada de un Expediente. Las que
+  pueden llevar datos de salud y las de Privacidad van sin texto. Lo que se le escape a la redacción queda también ahí.
+- El Crypto-shredding borra esas copias, y se rechaza entero si las hay y Langfuse no responde. ClickHouse solo las marca: dejan de verse, pero siguen en su disco hasta que reescribe ese trozo.
+  El envío en bruto se queda uno o dos días en el bucket `langfuse`. Sin borrado, caducan a los 30 días.
+- Quien entra en Langfuse ve todas las copias, con una cuenta única de demo y sin que quede en la auditoría.
 - El Codec Server solo descifra datos del namespace que se le pide. El usuario sigue necesitando el rol de acceso, y Gobierno IA no lo tiene.
 
 ## Atajos de demo que no deben llegar a producción

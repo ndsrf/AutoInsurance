@@ -11,7 +11,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import Client
 
-from ... import config, registry, rulebook_store
+from ... import config, langfuse, registry, rulebook_store
 from ...activities.core import active_agent_config, config_of
 from ...alerting import CHAIN_CHECK
 from ...contracts import AgentConfig, Identity, Role
@@ -638,6 +638,12 @@ async def shred(ref: str, request: Request, s: Db, ident: Identity = Depends(adm
     cases = list(await s.scalars(select(Case).where(Case.customer_ref == ref).with_for_update()))
     if pending := [c.id for c in cases if c.closed_at is None]:
         raise HTTPException(409, f"Cierra antes los expedientes abiertos: {', '.join(pending)}")
+    try:
+        # Antes que las claves: si aquí falla, no se ha destruido nada y se puede repetir.
+        copies = await langfuse.forget(s, [c.id for c in cases])
+    except langfuse.Unavailable as e:
+        detail = f"{e}. Tiene copias de llamadas a la IA de este cliente: arráncalo con «make langfuse» y repite el borrado"
+        raise HTTPException(503, detail) from e
     result = await http(
         "POST",
         f"{config.CODEC_URL}/kms/customers/{ref}/shred",
@@ -650,6 +656,8 @@ async def shred(ref: str, request: Request, s: Db, ident: Identity = Depends(adm
             c.document = {k: v for k, v in c.document.items() if k != "sorting"}
     customer.display_name = "[Cliente borrado]"
     customer.shredded_at, customer.shredded_by = datetime.now(UTC), ident.sub
-    await _audit(s, ident, "CRYPTO_SHREDDING", {"customer": ref, "keys": result["destroyed"]})
+    await _audit(
+        s, ident, "CRYPTO_SHREDDING", {"customer": ref, "keys": result["destroyed"], "copies": copies}
+    )
     await s.commit()
     return {"customer_ref": ref, "destroyed_keys": result["destroyed"]}

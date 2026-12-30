@@ -164,7 +164,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 ## `observability` · Observabilidad
 
 **Especificación:** [openspec/specs/observability/spec.md](../openspec/specs/observability/spec.md)  
-**Código:** `backend/aip/telemetry.py`, `backend/aip/activities/llm.py`, `backend/aip/llm/client.py`, `backend/aip/storage.py`, `backend/aip/services/gateway/cases.py`, `backend/tests/test_controls.py`, `scripts/cli.py`
+**Código:** `backend/aip/telemetry.py`, `backend/aip/langfuse.py`, `backend/aip/langfuse_setup.py`, `backend/aip/langfuse_compare.py`, `backend/tests/test_langfuse.py`, `backend/aip/activities/llm.py`, `backend/aip/llm/client.py`, `backend/aip/storage.py`, `backend/aip/services/gateway/cases.py`, `backend/tests/test_controls.py`, `scripts/cli.py`
 
 ## `recovery` · Recuperación
 

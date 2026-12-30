@@ -337,7 +337,7 @@ function Detail({ id }: { id: string }) {
         {rating && (
           <Panel
             title="Prima calculada por reglas"
-            aside={<span className="font-semibold">{eur(c.premium && !diff && !c.data.renewal ? c.premium : rating.premium)}</span>}
+            aside={<span className="font-semibold">{eur(c.premium && !diff && !c.data.renewal && !c.data.offers?.length ? c.premium : rating.premium)}</span>}
           >
             <dl className="py-2">
               {rating.breakdown.map((s) => (

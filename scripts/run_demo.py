@@ -102,7 +102,9 @@ def services() -> None:
 
 def underwriting() -> str:
     section("2. Underwriting multirramo por cuatro canales")
-    c = issued(launch("property_auto", "EMAIL", force_qa=True))
+    offered = wait(launch("property_auto", "EMAIL", force_qa=True), "OFFER_SENT")
+    check("Formato conocido: leído sin llamar al modelo", agents_used(offered) == [], agents_used(offered))
+    c = issued(offered["id"])
     check(
         "Email: Property auto-aprobada y, aceptada la oferta, volcada al PAS",
         c["route"] == "AUTO_APPROVE" and bool(c["policy_id"]),
@@ -111,13 +113,12 @@ def underwriting() -> str:
     check("Marcada para QA Sampling", c["qa_sampled"])
     cited = [f for f in c["data"]["extraction"]["fields"].values() if f["verified"]]
     check("Cada dato lleva página y cita literal", all(f["page"] and f["quote"] for f in cited), cited)
-    check("Formato conocido: leído sin llamar al modelo", agents_used(c) == [], agents_used(c))
     signed_policy = c["policy_id"]
     qa_case = c["id"]
 
     c = wait(launch("property_reject", "SFTP"), "REJECTED")
     check("SFTP: actividad excluida auto-rechazada", c["route"] == "AUTO_REJECT", reasons(c))
-    c = issued(launch("life_auto", "API_JSON"))
+    c = wait(launch("life_auto", "API_JSON"), "OFFER_SENT")
     check("API JSON: Life aprobada sin leer nada con IA", agents_used(c) == [], agents_used(c))
 
     c = wait(launch("property_low_confidence", "API_DOC"), "PENDING_REVIEW")
@@ -131,7 +132,7 @@ def underwriting() -> str:
     c = issued(c["id"])
     check("Aprobada por la suscriptora con prima ajustada", c["premium"] == 15_500, c["premium"])
 
-    c = issued(launch("property_rare_activity"))
+    c = wait(launch("property_rare_activity"), "OFFER_SENT")
     found = c["data"]["enrichment"]
     check(
         "Actividad fuera de la tarifa: el agente consulta y las reglas la clasifican",

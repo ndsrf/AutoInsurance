@@ -1,10 +1,11 @@
 """Ofertas al bróker (ADR 023): la póliza se emite solo si acepta la última que ha recibido."""
 
 import asyncio
+import re
 from datetime import date, timedelta
 
 import pytest
-from conftest import ANA, CARLOS, LAURA, case_input
+from conftest import ANA, CARLOS, COMPANY_A, LAURA, case_input
 from temporalio.client import WorkflowUpdateFailedError
 from test_workflows import APPROVE, letter, result, reviewing, scenario, status
 
@@ -25,6 +26,7 @@ from aip.contracts import (
 from aip.llm import offers as agent
 from aip.llm.client import from_structured
 from aip.rulebook import DeductibleOption
+from aip.rulebook_files import InvalidPackage, check, dump, parse
 from aip.rules import offers as rules
 
 live = pytest.mark.asyncio(loop_scope="session")
@@ -36,6 +38,26 @@ def test_other_deductibles_never_cost_more_nor_less_than_the_minimum():
     assert [(q.deductible, q.premium) for q in rules.options(1000, others, 600)] == [(500, 930), (1000, 600)]
     # Si la prima ofrecida ya estaba por debajo de la mínima, porque la ajustó una persona, no sube.
     assert [q.premium for q in rules.options(550, others, 600)] == [550, 550]
+
+
+@pytest.mark.parametrize(
+    ("options", "why"),
+    [
+        ("{100: 0.9}", "mayores que la del ramo"),
+        ("{1000: 0.9, 500: 0.95}", "de menor a mayor"),
+        ("{500: 0.9, 1000: 0.95}", "la prima no puede subir"),
+        ("{500: 1.1}", "la prima no puede subir"),
+    ],
+)
+def test_deductibles_that_make_no_sense_are_rejected(options, why):
+    files = dump(COMPANY_A)
+    terms = files["ramos/property/condiciones.yaml"]
+    changed = re.sub(
+        r"(?s)otras_franquicias:.*?(?=^\w)", f"otras_franquicias: {options}\n", terms, flags=re.M
+    )
+    assert changed != terms
+    with pytest.raises(InvalidPackage, match=why):
+        check(parse(files | {"ramos/property/condiciones.yaml": changed}))
 
 
 def proposal(**kw) -> Proposal:

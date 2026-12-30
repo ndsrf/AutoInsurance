@@ -98,7 +98,7 @@ Un envío por la API JSON DEBE (SHALL) procesarse sin llamar al Agente de extrac
 
 - **GIVEN** una solicitud de Life aprobable enviada como JSON
 - **WHEN** se procesa
-- **THEN** llega a `PENDING_SIGNATURE` sin ninguna llamada al modelo
+- **THEN** llega a `OFFER_SENT` sin ninguna llamada al modelo
 
 Prueba: `scripts/run_demo.py`
 
@@ -523,3 +523,15 @@ Prueba: `backend/tests/test_mails.py::test_a_reference_must_be_written_and_carry
 - **THEN** lo supera, sin cortar nada de lo que ha escrito el bróker
 
 Prueba: `backend/tests/test_support_agents.py::test_the_initial_version_passes_its_dataset`
+
+### Requirement: La respuesta a una Oferta
+
+La respuesta de un bróker a una Oferta DEBE (SHALL) unirse a su Expediente con los mismos controles que cualquier otra. Solo DEBE (SHALL) admitirse la del bróker que hizo la solicitud.
+
+#### Scenario: Contesta otro bróker
+
+- **GIVEN** una Oferta enviada a un bróker
+- **WHEN** otro la acepta con la misma referencia
+- **THEN** se rechaza y no se emite nada
+
+Prueba: `backend/tests/test_offers.py::test_another_broker_cannot_answer`

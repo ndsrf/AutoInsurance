@@ -423,6 +423,7 @@ ANSWERED = {
 
 
 def followed(c: dict[str, Any], seen: int) -> bool:
+    """Hay un paso posterior a la respuesta. En revisión no basta el estado: ya era ese antes de contestar."""
     return bool(ANSWERED & {e["event"] for e in c["audit"][seen:]})
 
 

@@ -27,8 +27,8 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 **Bróker.** Trabaja en otra empresa y no entra en el portal.
 
 - **Cómo trabaja:** envía por correo, SFTP o API, con uno o varios documentos, y contesta a los correos que recibe.
-- **Qué necesita:** no repetir datos que ya mandó, recibir una sola petición con todo lo que falta y poder usar su propia referencia.
-- **Qué no puede hacer:** decidir nada. Lo que contesta lo confirma una persona antes de usarse.
+- **Qué necesita:** no repetir datos que ya mandó, recibir una sola petición con todo lo que falta, saber el precio antes de que se emita nada y poder usar su propia referencia.
+- **Qué no puede hacer:** decidir nada. Los datos que contesta los confirma una persona antes de usarse. Sí acepta o rechaza su Oferta: sin su sí no hay póliza.
 - **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Renovaciones](../openspec/specs/renewals/spec.md), [Siniestros](../openspec/specs/claims/spec.md)
 
 ## `underwriter`

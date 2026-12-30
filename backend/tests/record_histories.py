@@ -97,7 +97,7 @@ async def property_rules_changed_open(h):
     handle = await start_case(h, "LineUnderwritingWorkflow", "PROPERTY", "SOL", "property_high_sum")
     await reviewing(h, handle)
     await h.update(handle, ANA, "submit_decision", APPROVE)
-    h.world.use_rules("property", franquicia=500)
+    h.world.use_rules("property", franquicia=300)
     h.world.limits[MARTA.sub] = {"PROPERTY": 1}
     await h.update(handle, MARTA, "change_rules", ChangeRules(reason="El cliente pide la franquicia nueva"))
     await event(h, "RULES_CHANGED")

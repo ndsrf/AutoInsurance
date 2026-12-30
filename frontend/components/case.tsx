@@ -375,7 +375,7 @@ export function Reasons({ c }: { c: CaseDetail }) {
           </li>
         ))}
       </ul>
-      {c.data.automatic && (
+      {c.data.automatic && c.status !== "PENDING_REVIEW" && (
         <div className="border-t border-line px-4 py-2 text-xs text-muted">
           <p>Lo han decidido las reglas, sin intervención de nadie:</p>
           <ul>

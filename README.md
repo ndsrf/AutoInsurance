@@ -21,6 +21,7 @@ La lectura de la cubierta es dudosa, así que el caso espera a una persona, con 
 | [Entrada](#entra-un-envío) | Correo, API y SFTP. Rechaza correos suplantados y brókeres sin registrar. Admite varios documentos por envío y clasifica cada uno |
 | [Lectura](docs/manual.md#cómo-se-lee-un-pdf) | Saca cada dato con su página y su cita. Los formatos conocidos se leen con código; los demás, los escaneados y los correos sin PDF, con IA, y los confirma una persona |
 | [Suscripción](#se-decide-la-solicitud) | Property, Life y Ciber, sus suplementos y sus renovaciones. Calcula la prima, consulta fuentes externas e investiga las actividades que la tarifa no conoce |
+| [Oferta](docs/manual.md#la-oferta-al-bróker) | Envía el precio al bróker, que acepta, elige otra franquicia o pide otro cambio. La póliza se emite solo si acepta |
 | [Datos que faltan](docs/manual.md#qué-pasa-si-falta-un-dato) | Se los pide solo al bróker y une su respuesta al expediente |
 | [Siniestros y dinero](#se-paga-un-siniestro-y-se-cobra-una-prima) | Detecta fraude, paga sin repetir, exige dos firmas y concilia las primas con el banco |
 | [Reparto y permisos](#cada-persona-lo-suyo) | Cada caso va a quien tiene límite suficiente y menos carga. Cada rol ve solo lo suyo, y cada sénior, el resumen de su área |
@@ -83,7 +84,7 @@ Capturas de la demo en marcha, con datos ficticios. Pulsa una imagen para amplia
 
 ### Se decide la solicitud
 
-**Lo que está claro se aprueba solo.** Al pulsar un dato se resalta su cita en el PDF, y consta quién responde de las reglas aplicadas.
+**Lo que está claro se aprueba solo,** y el bróker recibe el precio. Al pulsar un dato se resalta su cita en el PDF, y consta quién responde de las reglas aplicadas.
 
 ![Expediente aprobado sin intervención, con la suma asegurada resaltada en el PDF](docs/capturas/auto-aprobado.webp)
 
@@ -92,6 +93,10 @@ Capturas de la demo en marcha, con datos ficticios. Pulsa una imagen para amplia
 | ![Solicitud de Ciber aprobada, con sus datos, sus consultas y su prima](docs/capturas/ciber.webp) | ![Expediente de Life que espera al bróker, con el dato que falta](docs/capturas/dato-que-falta.webp) |
 | **Suplemento con mucho aumento**. Compara la póliza vigente con lo pedido. | **4 ojos**. Por encima de cierta suma hacen falta dos firmas de personas distintas. |
 | ![Suma asegurada antes y después, con el cambio de prima](docs/capturas/suplemento-cambios.webp) | ![Decisión con dos firmas: una hecha y otra pendiente](docs/capturas/suscripcion-4-ojos.webp) |
+
+**La póliza se emite solo si el bróker acepta.** Aquí ha preferido otra franquicia y ha recibido otra oferta. Contesta con sus palabras; si pone una condición o no está claro, decide una persona.
+
+<img src="docs/capturas/oferta.webp" alt="Segunda oferta a un bróker, con su prima, la franquicia que ha pedido y la oferta anterior" width="480">
 
 **Las pólizas que vencen se revisan solas.** Se suman sus siniestros, se recalcula la prima y se propone renovar igual, cambiar condiciones o no renovar. Lo segundo y lo tercero los decide una persona, y nada
 cambia hasta que el bróker acepta la oferta.
@@ -215,7 +220,8 @@ El panel **Simulador Demo**, a la derecha, hace de bróker, de firmante y de ban
 
 1. **Llega un correo.** Con Ana García, en «Correo de un bróker», deja `01_property_auto_aprobable.pdf` y pulsa
    **Enviar correo**. En la pestaña **Todos** aparece el expediente aprobado sin intervención, con la página y la cita de cada
-   dato. En «Firma externa (PAS)», pulsa **Firmar**.
+   dato, y la oferta enviada. En **Contesta a**, elige el expediente, pulsa **Prefiere 500 € de franquicia** y envía: sale otra oferta con su precio.
+   Acéptala igual y se emite la póliza. En «Firma externa (PAS)», pulsa **Firmar**.
 2. **Un correo falso.** Marca **Suplantado** y envíalo otra vez: se rechaza y no se crea ningún expediente. Desmárcalo.
 3. **La IA duda.** Envía `02_property_baja_confianza.pdf`. Se asigna a quien tenga menos carga: si no está en
    **Mi cola**, ábrelo en **Equipo** y entra como su responsable. Verás la frase ambigua resaltada en el PDF y los motivos. Pulsa **Corregir datos**, cambia la cubierta a «Hormigón», guarda y **Aprobar**.
@@ -245,6 +251,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros ver SOL-2026-8800                                    # datos, citas, motivos y eventos
 ./seguros corregir SOL-2026-8800 cubierta=Hormigón
 ./seguros decidir SOL-2026-8800 aprobar
+./seguros responder SOL-2026-8800 --texto "Aceptamos la oferta 1"   # sin su sí no se emite la póliza
 ./seguros historial POL-2026-1001
 ./seguros verificar                                            # los 36 casos contra su resultado esperado
 ```
@@ -380,7 +387,7 @@ El mismo workflow para Property, Life, Ciber y cualquier ramo nuevo.
 
 <img src="docs/diagramas/suscripcion.webp" alt="Los pasos de suscripción, con la configuración que entra en cada uno" width="600">
 
-Si lo único que falta es un dato, se le pide solo al bróker. Desde qué suma firman dos personas lo dice `condiciones.yaml`.
+Una solicitud aprobada sale como oferta y la póliza se emite solo si el bróker la acepta. Si lo único que falta es un dato, se le pide. Desde qué suma firman dos personas lo dice `condiciones.yaml`.
 
 #### Siniestros
 
@@ -400,7 +407,7 @@ Sin IA en ningún paso.
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 25 casos del Golden Dataset, los 26 de lectura, los 11 de Investigación, los 43 de Clasificación y las 156 preguntas a los agentes de apoyo. Una aprobación indebida o un dato inventado lo bloquean |
+| `make eval` | Los 25 casos del Golden Dataset, los 26 de lectura, los 11 de Investigación, los 43 de Clasificación y las 214 preguntas a los agentes de apoyo. Una aprobación indebida o un dato inventado lo bloquean |
 | `make gates` | Rompe 22 reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |

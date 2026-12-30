@@ -25,7 +25,7 @@ function Terms({ o }: { o: Offer }) {
       {[
         ["Prima anual", eur(o.premium)],
         ["Franquicia", eur(o.deductible)],
-        ...o.lines,
+        ...o.lines.map(([label, value]) => [label, value.replace(/ EUR$/, " €")]),
         ["Fecha de efecto", new Date(o.effective_from).toLocaleDateString("es-ES")],
         ["Válida hasta", when(o.valid_until)],
       ].map(([label, value]) => (
@@ -84,7 +84,7 @@ export function OfferPanel({ c, reload }: { c: CaseDetail; reload: () => void })
     <Panel title={`Oferta ${last.number}`} aside={<Badge tone={tone}>{label}</Badge>}>
       <div className="space-y-3 p-4 text-sm">
         <Terms o={last} />
-        {last.options.length > 0 && (
+        {last.status === "SENT" && last.options.length > 0 && (
           <div>
             <p className="text-muted">El bróker también puede elegir</p>
             <ul>

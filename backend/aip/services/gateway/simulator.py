@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import config
 from ...contracts import Channel, Identity
-from ...db import Case, Endorsement, IncomingTransfer, Policy
+from ...db import Case, Endorsement, IncomingTransfer, Policy, Renewal
 from ...documents.variants import extras, prose, render, sample_pdf, with_own
 from ...llm.schemas import specs_of
 from ...reference import BLOCKED_BROKER, BROKERS
@@ -272,10 +272,14 @@ async def pending(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
         .where(Endorsement.status == "PENDING_SIGNATURE")
         .order_by(Endorsement.created_at.desc())
     )
+    renewals = await s.scalars(
+        select(Renewal).where(Renewal.status == "PENDING_SIGNATURE").order_by(Renewal.created_at.desc())
+    )
     transit = await s.scalars(select(IncomingTransfer).where(IncomingTransfer.status == "IN_TRANSIT"))
     return {
         "signatures": [
             *({"reference": e.id, "label": f"Suplemento de {e.policy_id}"} for e in endorsements),
+            *({"reference": r.id, "label": f"Renovación de {r.policy_id}"} for r in renewals),
             *({"reference": p.id, "label": p.holder_name} for p in policies),
         ]
         if opens(ident, "ENDORSEMENT")

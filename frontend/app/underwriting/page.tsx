@@ -18,10 +18,10 @@ import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
 import { AskCase } from "@/components/questions";
 import { Assignment } from "@/components/team";
-import { Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
-import { ANSWER, KIND, LINE_LOOKUP, LOOKUP, RESEARCH_END, STATUS, eur, eur0, show, timeLeft, when } from "@/lib/format";
+import { Badge, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
+import { ANSWER, KIND, LINE_LOOKUP, LOOKUP, RENEWAL, RESEARCH_END, STATUS, day, eur, eur0, num, pct, show, signed, timeLeft, when } from "@/lib/format";
 import { useApi, useSession } from "@/lib/session";
-import type { CaseDetail, CaseRow, Research, User } from "@/lib/types";
+import type { CaseData, CaseDetail, CaseRow, RenewalProposal, Research, User } from "@/lib/types";
 
 const TERMS: Record<string, string> = {
   suma_asegurada: "Suma asegurada",
@@ -46,7 +46,7 @@ export default function Page() {
 
 function Workbench() {
   const { user, users, lines } = useSession();
-  const kinds = [...lines.map((l) => l.kind), "ENDORSEMENT"];
+  const kinds = [...lines.map((l) => l.kind), "ENDORSEMENT", "RENEWAL"];
   const uw = kinds.join(",");
   // Desde el Resumen del área se llega con un expediente ya elegido, que puede ser de cualquiera.
   const asked = useSearchParams().get("case");
@@ -204,6 +204,35 @@ function ResearchPanel({ research, activity }: { research: Research; activity?: 
   );
 }
 
+function RenewalPanel({ renewal: r, policy }: { renewal: RenewalProposal; policy: CaseData["policy"] }) {
+  const [label, tone] = RENEWAL[r.outcome];
+  return (
+    <Panel title="Propuesta de renovación" aside={<Badge tone={tone}>{label}</Badge>}>
+      <dl className="py-2">
+        <Row label="Póliza">{policy?.id}</Row>
+        {policy?.effective_to && <Row label="Vence">{day(policy.effective_to)}</Row>}
+        <Row label="Último día para no renovar">{day(r.notice_limit)}</Row>
+        <Row label="Siniestros del periodo">{num(r.claims.count)}</Row>
+        {r.claims.count > 0 && (
+          <Row label="Coste y siniestralidad">
+            {eur(r.claims.amount)}, {pct(r.claims.ratio)} de la prima
+          </Row>
+        )}
+        {r.claims.open > 0 && <Row label="Todavía abiertos">{num(r.claims.open)}</Row>}
+        {r.claims.siu > 0 && <Row label="Investigados por SIU">{num(r.claims.siu)}</Row>}
+        <Row label="Prima actual">{eur(r.premium_before)}</Row>
+        <Row label={r.outcome === "LAPSE" ? "Prima si se renueva" : "Prima propuesta"}>
+          {r.premium === null ? "Sin calcular" : `${eur(r.premium)} (${signed(r.premium / r.premium_before - 1)})`}
+        </Row>
+        {r.loading > 0 && <Row label="Recargo incluido">{pct(r.loading)}</Row>}
+        <Row label="Franquicia">
+          {r.deductible === r.deductible_before ? eur(r.deductible) : `${eur(r.deductible_before)} ahora, ${eur(r.deductible)} propuesta`}
+        </Row>
+      </dl>
+    </Panel>
+  );
+}
+
 function Detail({ id }: { id: string }) {
   const { data: c, error, reload } = useApi<CaseDetail>(`/cases/${id}`);
   const [focus, setFocus] = useFocus(c);
@@ -222,6 +251,7 @@ function Detail({ id }: { id: string }) {
       </div>
       <div className="min-w-0 space-y-4">
         <Reasons c={c} />
+        {c.data.renewal && <RenewalPanel renewal={c.data.renewal} policy={c.data.policy} />}
         <AskCase key={`ask-${c.id}`} c={c} onFocus={setFocus} />
         {diff && (
           <Panel title="Cambios sobre la póliza vigente">
@@ -309,7 +339,7 @@ function Detail({ id }: { id: string }) {
         {rating && (
           <Panel
             title="Prima calculada por reglas"
-            aside={<span className="font-semibold">{eur(c.premium && !diff && !c.data.offers?.length ? c.premium : rating.premium)}</span>}
+            aside={<span className="font-semibold">{eur(c.premium && !diff && !c.data.renewal && !c.data.offers?.length ? c.premium : rating.premium)}</span>}
           >
             <dl className="py-2">
               {rating.breakdown.map((s) => (

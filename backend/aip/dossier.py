@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from .contracts import Identity, Place, Source
 from .db import Case
-from .history import BANK, FRAUD, LABELS, ROUTES
+from .history import BANK, FRAUD, LABELS, RENEWAL, ROUTES
 from .llm.schemas import FieldSpec
 from .lookups import CATALOGUE, LINE_LOOKUPS
 from .money import euros
@@ -38,6 +38,7 @@ STATUS = {
     "BLOCKED": "Bloqueado",
     "IN_TRANSIT": "Esperando fondos",
     "PREMIUM_PAID": "Prima cobrada",
+    "NOT_RENEWED": "No se renueva",
 }
 OFFERS = {
     "SENT": "enviada, sin aceptar",
@@ -106,6 +107,7 @@ def facts(
     data, names, out = case.data or {}, names or {}, _Facts()
     _situation(out, case, line)
     _decision(out, case, data)
+    _renewal(out, data)
     _offers(out, data)
     _turn(out, case, data, asker)
     _fields(out, data, specs)
@@ -141,6 +143,32 @@ def _turn(out: _Facts, case: Case, data: dict[str, Any], asker: Identity | None)
         out.add("Plazo", f"El plazo para decidir vence el {moment(case.sla_due_at)}.")
     if data.get("sla_breached"):
         out.add("Plazo", "El plazo para decidir ha vencido.")
+
+
+def _renewal(out: _Facts, data: dict[str, Any]) -> None:
+    if not (r := data.get("renewal")):
+        return
+    out.add("Propuesta de renovación", f"Las reglas proponen {RENEWAL[r['outcome']]}.")
+    c = r["claims"]
+    out.add(
+        "Siniestros del periodo",
+        f"Siniestros del periodo que vence: {c['count']}, por {euros(c['amount'])}. Abiertos: {c['open']}. "
+        f"Siniestralidad: {c['ratio']:.0%} de la prima. Derivados a SIU, que no cuentan: {c['siu']}.",
+    )
+    if r["premium"] is not None:
+        loading = f" Incluye un recargo del {r['loading']:.0%}." if r["loading"] else ""
+        out.add(
+            "Prima de la renovación",
+            f"Prima anual: de {euros(r['premium_before'])} a {euros(r['premium'])}.{loading}",
+        )
+    if r["deductible"] != r["deductible_before"]:
+        out.add(
+            "Franquicia de la renovación",
+            f"Franquicia: de {euros(r['deductible_before'])} a {euros(r['deductible'])}.",
+        )
+    out.add(
+        "Límite para no renovar", f"Último día para comunicar que no se renueva: {day(r['notice_limit'])}."
+    )
 
 
 def _offers(out: _Facts, data: dict[str, Any]) -> None:

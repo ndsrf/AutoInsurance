@@ -73,6 +73,9 @@ PAS_API_KEY = env("PAS_API_KEY")
 BANK_API_KEY = env("BANK_API_KEY")
 INGEST_TOKEN = env("INGEST_TOKEN")
 
+# Cada cuánto se buscan pólizas que vencen. Los plazos, en las reglas de la Compañía.
+RENEWALS_SECONDS = float(env("RENEWALS_SECONDS", "3600"))
+
 MOCK_LLM = env("MOCK_LLM", "true").lower() != "false"
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
 OPENAI_API_KEY = env("OPENAI_API_KEY")

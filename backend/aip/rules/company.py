@@ -27,6 +27,7 @@ from .underwriting import (
     unverified,
 )
 
+REJECTION = "Propuesta de rechazo. "
 APPROVED = "Riesgo dentro de apetito y datos verificados"
 LIGHTS = {"GREEN": "verde", "AMBER": "ambar"}
 # Si la póliza no guarda uno de estos, el mismo valor supuesto va en el antes y en el después: no cambia la variación.
@@ -177,7 +178,7 @@ def _underwrite(
     if rejects and not package.section(section).proposes_rejection:
         return verdict.rating, Decision(route=Route.AUTO_REJECT, reasons=rejects)
 
-    reasons = [f"Propuesta de rechazo. {r}" for r in rejects]
+    reasons = [f"{REJECTION}{r}" for r in rejects]
     reasons += [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]
     reasons += doubts(kind, ex, package, minimum, fits=fits)
     researched = (enrichment.get("research") or {}).get("reasons", [])
@@ -349,7 +350,7 @@ def decide_endorsement(
         why = "La póliza no está firmada y vigente"
         line = package.line(section_of(policy["lob"]))
         if line.proposes_rejection if line else section_of(policy["lob"]) in lines.ON_PEOPLE:
-            return Decision(route=Route.HUMAN_REVIEW, reasons=[f"Propuesta de rechazo. {why}"])
+            return Decision(route=Route.HUMAN_REVIEW, reasons=[f"{REJECTION}{why}"])
         return Decision(route=Route.AUTO_REJECT, reasons=[why])
 
     reasons = [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]

@@ -1,0 +1,2 @@
+buscar_con_dias: 90              # antes del vencimiento
+variacion_automatica: 0.15       # de prima, arriba o abajo, sin una persona

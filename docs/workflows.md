@@ -5,7 +5,7 @@ Es lo que hace un Expediente nuevo; los abiertos siguen con [su versión](adr/00
 
 - [De dónde sale la configuración](#de-dónde-sale-la-configuración)
 - Pasos comunes: [leer un documento](#leer-un-documento) y [esperar a una persona](#esperar-a-una-persona)
-- [Suscripción](#suscripción), [Suplementos](#suplementos), [Siniestros](#siniestros), [Pagos](#pagos) y [Primas](#primas)
+- [Suscripción](#suscripción), [Suplementos](#suplementos), [Renovaciones](#renovaciones), [Siniestros](#siniestros), [Pagos](#pagos) y [Primas](#primas)
 
 En azul, código; en morado, pasos que pueden usar IA; en amarillo, personas. Las flechas de puntos son la configuración:
 en **verde**, la que se fija y no cambia aunque después se apruebe otra versión; en **rosa**, la que se lee en ese momento. En azul y redondeado, un sistema externo.
@@ -59,6 +59,14 @@ Oferta. Lo demás vuelve a la persona que lleva el Expediente. Si caduca o la re
 <img src="diagramas/suplementos.webp" alt="Los pasos de un Suplemento, con la configuración que entra en cada uno" width="600">
 
 Si la póliza no existe o no está en vigor, se rechaza. En un seguro de personas, lo decide una persona.
+
+## Renovaciones
+
+`RenewalWorkflow`. Lo abre un proceso aparte, `backend/aip/renewals.py`, que mira cada hora qué pólizas vencen. Los datos salen de la póliza, no de un documento.
+
+<img src="diagramas/renovaciones.webp" alt="Los pasos de una renovación, con la configuración que entra en cada uno" width="600">
+
+La prima sale de la tarifa vigente. Si la compañía ha retirado el ramo, de las reglas de la póliza. Si el bróker no contesta, o la póliza cambia antes de que acepte, vuelve a una persona.
 
 ## Siniestros
 

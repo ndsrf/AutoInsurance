@@ -47,8 +47,8 @@ async def test_recorded_histories_replay(path):
 
 
 def test_histories_cover_every_workflow():
-    # El de los Ramos nace en la versión 11 y, desde la 12, también es el de Property y Life.
-    names = {w.__name__ for w in ALL_WORKFLOWS} - {"LineUnderwritingWorkflow"}
+    # El de los Ramos nace en la versión 11 y, desde la 12, también es el de Property y Life. El de renovación, en la 16.
+    names = {w.__name__ for w in ALL_WORKFLOWS} - {"LineUnderwritingWorkflow", "RenewalWorkflow"}
     assert len(names) == 6
     for version in workflow_versions.VERSIONS:
         assert list(HISTORIES.glob(f"v{version.number}/*.json")), f"Graba la versión {version.number}"
@@ -90,14 +90,14 @@ def pinned(harness) -> list[int | None]:
 
 @live
 async def test_new_case_gets_the_current_version(harness):
-    assert workflow_versions.CURRENT == 15
+    assert workflow_versions.CURRENT == 16
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
     case = await harness.start("LineUnderwritingWorkflow", inp, inp.case_id)
     await result(case)
     order = await start_payout(harness, payout(480))
     await result(order)
-    assert [await version_of(case), await version_of(order)] == [15, 15]
-    assert pinned(harness) == [15, 15]
+    assert [await version_of(case), await version_of(order)] == [16, 16]
+    assert pinned(harness) == [16, 16]
 
 
 @live
@@ -121,8 +121,8 @@ async def test_version_survives_continue_as_new(harness):
         )  # activar otras reglas no cambia las del cobro abierto
     await status(latest, "IN_TRANSIT")
     assert (await latest.describe()).run_id != case.first_execution_run_id
-    assert await version_of(latest) == 15
-    assert pinned(harness) == [15, 15]
+    assert await version_of(latest) == 16
+    assert pinned(harness) == [16, 16]
     assert [p.rules_version for p in harness.world.patches if p.rules_version] == ["v1", "v1"]
     await latest.terminate()
 
@@ -162,7 +162,8 @@ def test_open_cases_by_version():
         (12, 0, False),
         (13, 0, False),
         (14, 0, False),
-        (15, 0, True),
+        (15, 0, False),
+        (16, 0, True),
     ]
 
 

@@ -227,6 +227,15 @@ services:
     environment: { <<: [*env, *kms, *pool], BANK_API_KEY: dev-bank-key }
     depends_on: { <<: *after-bootstrap }
 
+  # Cada hora abre la renovación de las pólizas que se acercan a su vencimiento.
+  renewals:
+    <<: *backend
+    command: python -m aip.renewals
+    environment: { <<: [*env, *kms], RENEWALS_SECONDS: "${RENEWALS_SECONDS:-3600}" }
+    depends_on:
+      <<: *after-bootstrap
+      pas: { condition: service_healthy }
+
   # Copia los historiales cerrados, ya cifrados, al bucket WORM. No necesita claves.
   archiver:
     <<: *backend

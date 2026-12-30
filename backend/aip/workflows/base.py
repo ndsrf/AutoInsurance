@@ -191,6 +191,10 @@ class CaseWorkflow:
         missing = [spec.label for spec in self.specs if spec.critical and self.ex.val(spec.name) is None]
         return f"Completa antes estos datos: {', '.join(missing)}" if missing else None
 
+    def refusal(self, req: ReviewRequest) -> str | None:
+        """Motivo propio de este trámite para no admitir esa decisión."""
+        return None
+
     def needed(self) -> list[str]:
         """Datos sin los que el Expediente no puede seguir."""
         return requests.critical(self.kind, self.specs)
@@ -871,6 +875,8 @@ class CaseWorkflow:
                 raise ValueError("Justifica el ajuste de prima")
         if req.action == Action.APPROVE and (blocker := self.blocker()):
             raise ValueError(blocker)
+        if why := self.refusal(req):
+            raise ValueError(why)
 
     @workflow.update
     async def correct_fields(self, corrections: dict[str, str]) -> None:

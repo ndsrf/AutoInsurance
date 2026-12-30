@@ -37,6 +37,7 @@ def without_cases(raw: dict) -> dict:
     for line in raw["ramos"]:
         for later in ("otras_franquicias", "validez_oferta_dias"):  # son de la Oferta (ADR 023)
             line["condiciones"].pop(later)
+    raw.pop("renovaciones")  # es una sección nueva (ADR 024)
     return raw | {"ramos": sorted(raw["ramos"], key=lambda x: x["id"])}
 
 
@@ -49,7 +50,7 @@ def changed(base=COMPANY_A, line: str = "property", **over) -> dict:
 # --- Lo guardado con el formato anterior ---------------------------------------------------------------
 @pytest.mark.parametrize("name", sorted(NOW))
 def test_the_old_rules_say_the_same_as_the_new_ones(name):
-    """Solo se han añadido casos de prueba y las condiciones de la Oferta: criterios, condiciones, campos y prima son los mismos."""
+    """Solo se han añadido casos de prueba, las condiciones de la Oferta y las renovaciones: criterios, condiciones, campos y prima son los mismos."""
     old, new = check(OLD_RULES[name]).model_dump(mode="json"), NOW[name].model_dump(mode="json")
     assert OLD_RULES[name]["formato"] == 1 and old["formato"] == 2
     assert without_cases(old) == without_cases(new)

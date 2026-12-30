@@ -1,0 +1,37 @@
+casos:
+  - id: sin-siniestros
+    titulo: Sin siniestros y con la prima casi igual
+    datos: {ramo: property, siniestros: 0, importe_siniestros: 0, siniestralidad: 0, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: sí, variacion_prima: 0.03}
+    esperado: {decision: aprobar}
+  - id: justo-en-el-limite
+    titulo: La prima sube justo lo que puede subir sola
+    datos: {ramo: property, siniestros: 0, importe_siniestros: 0, siniestralidad: 0, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: sí, variacion_prima: 0.15}
+    esperado: {decision: aprobar}
+  - id: bajada-grande
+    titulo: Una bajada grande también se mira
+    datos: {ramo: property, siniestros: 0, importe_siniestros: 0, siniestralidad: 0, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: sí, variacion_prima: -0.3}
+    esperado: {decision: revisar}
+  - id: siniestralidad-alta
+    titulo: Un siniestro caro
+    datos: {ramo: property, siniestros: 1, importe_siniestros: 900, siniestralidad: 0.9, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: sí, variacion_prima: 0.12}
+    esperado: {decision: cambiar}
+  - id: varios-pequenos
+    titulo: Dos siniestros pequeños
+    datos: {ramo: property, siniestros: 2, importe_siniestros: 300, siniestralidad: 0.3, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: sí, variacion_prima: 0.1}
+    esperado: {decision: cambiar}
+  - id: insostenible
+    titulo: Tres siniestros que suman más de tres primas
+    datos: {ramo: property, siniestros: 3, importe_siniestros: 4000, siniestralidad: 4, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: sí, variacion_prima: 0.36}
+    esperado: {decision: no_renovar}
+  - id: en-siu
+    titulo: Un siniestro en investigación
+    datos: {ramo: property, siniestros: 0, importe_siniestros: 0, siniestralidad: 0, siniestros_abiertos: 0, siniestros_en_siu: 1, prima_cobrada: sí, variacion_prima: 0}
+    esperado: {decision: revisar}
+  - id: siniestro-abierto
+    titulo: Un siniestro sin cerrar
+    datos: {ramo: life, siniestros: 1, importe_siniestros: 0, siniestralidad: 0, siniestros_abiertos: 1, siniestros_en_siu: 0, prima_cobrada: sí, variacion_prima: 0}
+    esperado: {decision: revisar}
+  - id: sin-cobrar
+    titulo: Prima sin cobrar
+    datos: {ramo: property, siniestros: 0, importe_siniestros: 0, siniestralidad: 0, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: no, variacion_prima: 0}
+    esperado: {decision: revisar}

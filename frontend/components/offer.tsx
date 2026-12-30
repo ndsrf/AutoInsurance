@@ -14,6 +14,10 @@ const DONE = {
   WITHDRAWN: "Oferta retirada. El expediente vuelve a la cola.",
 };
 type Answer = keyof typeof DONE;
+const RENEWED: Partial<typeof DONE> = {
+  ACCEPTED: "Aceptación registrada. Se renueva la póliza.",
+  DECLINED: "Rechazo registrado. La póliza no se renueva.",
+};
 
 function Terms({ o }: { o: Offer }) {
   return (
@@ -73,7 +77,7 @@ export function OfferPanel({ c, reload }: { c: CaseDetail; reload: () => void })
       await call(`/cases/${c.id}/offer`, "POST", { offer: last.number, answer, justification: text });
       setText("");
       setTimeout(reload, 800);
-      return DONE[answer];
+      return (c.kind === "RENEWAL" && RENEWED[answer]) || DONE[answer];
     });
 
   return (
@@ -116,7 +120,7 @@ export function OfferPanel({ c, reload }: { c: CaseDetail; reload: () => void })
             <p>
               {waiting
                 ? "Se espera la respuesta por correo. Si te la dicen por teléfono, regístrala aquí."
-                : "Esta oferta sigue en pie. Si el bróker la acepta tal cual, regístralo y se emite."}
+                : "Esta oferta sigue en pie. Si el bróker la acepta tal cual, regístralo."}
             </p>
             {able ? (
               <>

@@ -37,7 +37,13 @@ NAMES = {
     DocType.REPORT: "Informe",
     DocType.INVOICE: "Factura",
 }
-TRAMITES = {"ENDORSEMENT": "Suplemento", "CLAIM": "Siniestro", "PAYOUT": "Pago", "PREMIUM": "Prima"}
+TRAMITES = {
+    "ENDORSEMENT": "Suplemento",
+    "RENEWAL": "Renovación",
+    "CLAIM": "Siniestro",
+    "PAYOUT": "Pago",
+    "PREMIUM": "Prima",
+}
 MESSAGES = {
     Outcome.ANSWERED: "",
     Outcome.NOT_FOUND: "El expediente no lo dice, o no he entendido la pregunta.",

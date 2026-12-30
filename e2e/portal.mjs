@@ -219,7 +219,44 @@ await step("Alta suma: dos firmas de personas distintas", async () => {
   await gone(item(id));
 });
 
+await step("Renovaciones: una sale sola, y cambiar condiciones o no renovar lo decide una persona", async () => {
+  await as("ana.underwriter");
+  await module("Renovaciones");
+  const open = async (holder) => {
+    await module("Renovaciones");
+    const link = row(holder).getByRole("link", { name: /^Abrir REN-/ });
+    const id = (await link.innerText()).replace("Abrir ", "");
+    await link.click();
+    await main.getByText(`${id} · `).waitFor();
+    return id;
+  };
+  await row("Papelería Indautxu").getByText("Oferta enviada").waitFor(); // sin siniestros: nadie ha tenido que mirarla
+  await row("Elena Robles").getByText("Esperando al bróker").waitFor(); // la póliza no guarda si fuma
+  await shot("31-renovaciones");
+  const changed = await open("Consultora Chamartín");
+  await main.getByText("Siniestralidad del 79%").first().waitFor();
+  await shot("32-renovacion-con-cambios");
+  await openAsResponsible(changed);
+  await button("Ofrecer la renovación").click();
+  await gone(item(changed));
+  await open("Consultora Chamartín");
+  await main.getByRole("heading", { name: "Oferta 1" }).waitFor();
+  await main.getByText("Ver el mensaje enviado").click();
+  await main.getByText("La póliza no se renueva hasta que acepte").waitFor();
+  await shot("33-renovacion-ofrecida");
+  const ended = await open("Maderas Campillo");
+  await openAsResponsible(ended);
+  await button("Ofrecer la renovación").click();
+  await toast("justifica por qué se renueva").waitFor();
+  await main.getByLabel(/Justificación|Motivo/).first().fill("Tres siniestros en un año");
+  await button(/^No renovar$/).click();
+  await gone(item(ended));
+  await module("Renovaciones");
+  await row("Maderas Campillo").getByText("No se renueva").waitFor();
+});
+
 await step("QA: una discrepancia pasa a candidata del Golden Dataset", async () => {
+  await as("carlos.qa");
   await simulator.getByLabel("Forzar muestra QA").check();
   const id = await launch("Property auto-aprobable");
   await simulator.getByLabel("Forzar muestra QA").uncheck();
@@ -314,10 +351,11 @@ await step("Varios documentos: el que falta sale del cuestionario, y dos solicit
   const add = (name) => simulator.getByLabel("Añadir otro documento").selectOption(name);
   // Los casos preparados eligen bróker al azar, y si el mismo cliente espera un dato con ese bróker, el correo va con
   // razón a «Correos sin asignar». Solo estorban las peticiones de Life: las de otros ramos son de empresas.
+  // La renovación que espera un dato es de otra clienta, así que no cuenta.
   const mailbox = await (await page.waitForResponse((r) => r.url().endsWith("/sim/mailbox") && r.ok())).json();
   const free = ["Atlas Correduría", "Norte Brokers", "Mediación Sur"].find((name) => {
     const { address } = mailbox.senders.find((s) => s.name === name);
-    return !mailbox.requests.some((r) => r.sender === address && r.labels.includes("Fumador"));
+    return !mailbox.requests.some((r) => r.sender === address && r.labels.includes("Fumador") && !r.case_id.startsWith("REN-"));
   });
   if (!free) throw new Error("Todos los brókers tienen peticiones de Life abiertas: empieza con make reset");
   await mail("19_life_con_cuestionario.pdf", free); // el simulador ya le añade su cuestionario y las condiciones
@@ -795,7 +833,7 @@ await step("Cada persona ve solo lo suyo y el superusuario lo ve todo", async ()
   await shot("21-sin-acceso");
   await as("super.lectura");
   await main.getByRole("heading", { name: "Pólizas" }).waitFor();
-  if ((await menu()).length !== 12) throw new Error("Al superusuario le faltan pantallas");
+  if ((await menu()).length !== 13) throw new Error("Al superusuario le faltan pantallas");
   await module("Underwriter Workbench");
   await main.getByText(/^Todos/).first().click();
   await item(issued).click();
@@ -858,7 +896,7 @@ await step("Cada sénior empieza en el resumen de su área y abre desde él lo u
   await as("carlos.qa");
   await main.getByRole("heading", { name: "Resumen de Suscripción" }).waitFor();
   const first = main.locator("section", { has: page.getByRole("heading", { name: "Lo más urgente" }) }).last().locator("li").first();
-  const id = (await first.innerText()).match(/SOL-\d{4}-\d+/)[0];
+  const id = (await first.innerText()).match(/[A-Z]{3}-\d{4}-\d+/)[0];
   await first.getByRole("link").click();
   await page.waitForURL(`**/underwriting?case=${id}`);
   await main.getByText(`${id} · `).waitFor();
@@ -888,7 +926,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 await step("Las pantallas caben en un móvil", async () => {
   await as("super.lectura");
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/dashboard", "/underwriting", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/rules", "/governance", "/users"]) {
+  for (const path of ["/dashboard", "/underwriting", "/renewals", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/rules", "/governance", "/users"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

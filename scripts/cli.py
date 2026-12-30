@@ -35,6 +35,7 @@ PORTAL = "http://localhost:3000"
 SETTLED = (
     "PENDING_REVIEW", "PENDING_SIGNATURE", "REJECTED", "PAID", "SIU", "PREMIUM_PAID", "IN_TRANSIT",
     "BLOCKED", "PAYMENT_BLOCKED", "WAITING_BROKER", "OFFER_SENT", "OFFER_DECLINED", "OFFER_EXPIRED",
+    "NOT_RENEWED",
 )  # fmt: skip
 KINDS = ("PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM")
 PROFILES = [
@@ -53,6 +54,7 @@ ACTIONS = {
     "pedir-informacion": "REQUEST_INFO",
     "derivar-siu": "SEND_TO_SIU",
 }
+PROPOSALS = {"RENEW": "renovar", "CHANGE": "cambiar condiciones", "LAPSE": "no renovar"}
 REVIEWER = {
     "UNDERWRITING": "ana.underwriter",
     "CLAIMS": "laura.claims",
@@ -414,18 +416,20 @@ def heard(c: dict[str, Any], seen: int) -> bool:
     return "BROKER_REPLIED" in events or ("OFFER_ANSWERED" in events and settled(c, seen))
 
 
-def settled(c: dict[str, Any], seen: int) -> bool:
-    """Lo que ha contestado el bróker ya tiene consecuencia."""
-    return followed(c, seen) or c["status"] == "PENDING_REVIEW"
+ANSWERED = {
+    "OFFER_SENT", "ESCALATED_TO_HUMAN", "POLICY_SENT_TO_PAS", "OFFER_DECLINED", "APPLICATION_REJECTED",
+    "RENEWAL_SENT_TO_PAS",
+}  # fmt: skip
 
 
 def followed(c: dict[str, Any], seen: int) -> bool:
     """Hay un paso posterior a la respuesta. En revisión no basta el estado: ya era ese antes de contestar."""
-    ends = {
-        "OFFER_SENT", "ESCALATED_TO_HUMAN", "POLICY_SENT_TO_PAS", "OFFER_DECLINED", "APPLICATION_REJECTED",
-    }  # fmt: skip
-    after = [e["event"] for e in c["audit"][seen:]]
-    return bool(ends & set(after))
+    return bool(ANSWERED & {e["event"] for e in c["audit"][seen:]})
+
+
+def settled(c: dict[str, Any], seen: int) -> bool:
+    """Lo que ha contestado el bróker ya tiene consecuencia."""
+    return followed(c, seen) or c["status"] == "PENDING_REVIEW"
 
 
 RECORDED = {"aceptada": "ACCEPTED", "rechazada": "DECLINED", "retirar": "WITHDRAWN"}
@@ -678,6 +682,36 @@ def cmd_resumen(args: argparse.Namespace) -> Any:
     found = ok(api(args.como or READER, "GET", path))
     found["daily"] = [d for d in found["daily"] if d["received"] or d["automatic"] or d["people"]]
     return found
+
+
+def cmd_renovaciones(args: argparse.Namespace) -> Any:
+    """Las pólizas que vencen pronto, con lo que se propone para cada una."""
+    out: dict[str, Any] = {}
+    if args.buscar:
+        out["abiertas"] = ok(api(args.como or REVIEWER["UNDERWRITING"], "POST", "/renewals/scan"))["opened"]
+        for case_id in out["abiertas"]:
+            settle(case_id, args)
+    found = ok(api(args.como or READER, "GET", "/renewals"))
+    out["se_buscan_con_dias"] = found["search_days"]
+    out["renovaciones"] = [renewal_view(r) for r in found["renewals"]]
+    return out
+
+
+def renewal_view(r: dict[str, Any]) -> dict[str, Any]:
+    now, p = r["case"] or {}, r["proposal"] or {}
+    return {
+        "poliza": r["policy_id"],
+        "tomador": r["holder_name"],
+        "vence": r["effective_to"],
+        "ultimo_dia_para_no_renovar": r["notice_limit"],
+        "expediente": now.get("id"),
+        "estado": now.get("status", "SIN_REVISAR"),
+        "propuesta": PROPOSALS.get(p.get("outcome", "")),
+        "siniestros": p.get("claims"),
+        "prima": {"actual": p["premium_before"], "propuesta": p["premium"]} if p else None,
+        "franquicia": {"actual": p["deductible_before"], "propuesta": p["deductible"]} if p else None,
+        "motivos": now.get("reasons", []),
+    }
 
 
 def cmd_usuarios(args: argparse.Namespace) -> Any:
@@ -1299,6 +1333,15 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("area", choices=SUMMARIES)
     s.add_argument("--dias", choices=["7", "30"], default="30")
     s.add_argument("--como", metavar="USUARIO", help="por defecto, el superusuario")
+    s = add("renovaciones", cmd_renovaciones, "Pólizas que vencen pronto y qué se propone para cada una")
+    s.add_argument(
+        "--buscar", action="store_true", help="busca ahora los vencimientos, sin esperar a la hora"
+    )
+    s.add_argument(
+        "--como", metavar="USUARIO", help="por defecto, quien suscribe si busca, y si no el superusuario"
+    )
+    s.add_argument("--espera", type=float, default=60, help="segundos que espera a cada propuesta")
+    s.set_defaults(no_esperar=False)
     s = add(
         "equipo",
         cmd_equipo,

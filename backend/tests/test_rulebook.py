@@ -20,7 +20,7 @@ from aip.llm.client import extract, from_structured
 from aip.llm.schemas import SPECS
 from aip.reference import EXCLUDED_ACTIVITIES, EXCLUDED_PROFESSIONS, SITES
 from aip.rulebook import SECTIONS, Condition, changed_sections, differences, problems
-from aip.rulebook_files import FILES, InvalidPackage, check, dump, parse, read_folder
+from aip.rulebook_files import FILES, PARTS, InvalidPackage, check, dump, parse, read_folder
 from aip.rules import claims, company, requests, underwriting
 from aip.rules.engine import try_example
 from aip.rules.form import fields
@@ -49,7 +49,8 @@ def edited(base=A, **changes):
 @pytest.mark.parametrize("package", [A, B], ids=["A", "B"])
 def test_a_package_survives_the_round_trip(package):
     files = dump(package)
-    assert sorted(f for f in files if not f.startswith("ramos/")) == sorted(FILES)
+    renewals = [f"renovaciones/{part}" for part in PARTS]
+    assert sorted(f for f in files if not f.startswith("ramos/")) == sorted([*FILES, *renewals])
     assert parse(files) == package
     assert check(package.model_dump(mode="json")).digest() == package.digest()
     assert problems(package) == []

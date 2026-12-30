@@ -21,7 +21,7 @@ from ...security.crypto import KeyDestroyed
 from ...security.identity import require
 from ...storage import delete_sealed, load_sealed
 from ..common import Db
-from .deps import accepts, check_visible, opens
+from .deps import accepts, check_visible, form_of, opens
 from .ingest import KEYED, join_mail, open_mail
 from .placement import Attachment, mail_key
 
@@ -54,7 +54,7 @@ def _view(mail: Mail, cases: dict[str, Case], ident: Identity) -> dict[str, Any]
                 "title": c.title,
                 "status": c.status,
                 "broker_reference": c.broker_reference,
-                "awaiting": labels(c.kind, awaited(c.status, c.data or {})),
+                "awaiting": labels(form_of(c), awaited(c.status, c.data or {})),
                 "open": c.closed_at is None,
             }
             for c in seen

@@ -27,7 +27,7 @@ TIMELINE = ENTERS | ASKED | {DECIDED, LATE}
 APPROVED = frozenset(
     {"PENDING_SIGNATURE", "SIGNED", "PAYMENT_PENDING", "PAYMENT_BLOCKED", "PAID", "PREMIUM_PAID"}
 )
-REJECTED = frozenset({"REJECTED", "BLOCKED"})
+REJECTED = frozenset({"REJECTED", "BLOCKED", "NOT_RENEWED"})
 NOT_TAKEN = frozenset({"OFFER_DECLINED", "OFFER_EXPIRED"})  # el bróker no ha querido la póliza
 SOON = timedelta(hours=1)
 BY_WORDS = "Por sus palabras: "  # ver `rules/fitting.py`

@@ -122,6 +122,19 @@ def test_the_facts_tell_the_offer_and_what_the_broker_answered():
     assert "703,80" in found["Prima"]  # el cálculo es el de las reglas, no el de la franquicia elegida
 
 
+def test_the_facts_tell_what_a_renewal_proposes():
+    renewal = {
+        "outcome": "CHANGE", "premium_before": 1000, "premium": 1200, "loading": 0.2, "deductible_before": 300, "deductible": 600,
+        "claims": {"count": 2, "amount": 790, "ratio": 0.79, "open": 1, "siu": 0}, "added": 0, "notice_limit": "2027-01-14",
+    }  # fmt: skip
+    found = told(dossier.facts(case("RENEWAL", data={"renewal": renewal}), SPECS))
+    assert found["Propuesta de renovación"] == "Las reglas proponen renovar con otras condiciones."
+    assert "2, por 790,00" in found["Siniestros del periodo"] and "79%" in found["Siniestros del periodo"]
+    assert "1.200,00" in found["Prima de la renovación"] and "20%" in found["Prima de la renovación"]
+    assert "600,00" in found["Franquicia de la renovación"]
+    assert found["Límite para no renovar"].endswith("14/01/2027.")
+
+
 def test_the_history_leaves_out_other_questions():
     def step(event: str, actor: str = "") -> dict:
         return {"event": event, "at": NOW, "actor": actor, "detail": "Campos: capital"}

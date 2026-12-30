@@ -69,6 +69,9 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Crypto-shredding | `backend/aip/services/codec_server.py` | Destrucción de las claves de un cliente para que sus datos cifrados sean irrecuperables. |
 | WORM | Bucket `audit-worm` | Almacenamiento de escritura única con Object Lock en modo COMPLIANCE. |
 | Suplemento | `pas.endorsements` | Modificación de una póliza vigente, pendiente de firma hasta que se aplica. |
+| Renovación | Expediente `REN-…`, `backend/aip/workflows/renewal.py`, `pas.renewals` | Revisión de una póliza que vence: siniestros, prima y una propuesta de renovar igual, cambiar condiciones o no renovar. Si el bróker acepta, el PAS guarda el periodo siguiente. |
+| Vencimiento | `effective_to` en `pas.policies`, `backend/aip/renewals.py` | Último día del periodo de una póliza. |
+| Siniestralidad | `ratio` de `ClaimsRecord` en `backend/aip/contracts.py` | Importe de los siniestros del periodo dividido entre la prima. Con 3, los siniestros han costado tres primas. |
 | Conciliación de primas | `PremiumReconciliationWorkflow` | Cotejo de una transferencia recibida con la prima pendiente en el PAS. |
 | Historial | `backend/aip/history.py` | Pasos de una póliza o de un Expediente en orden, cada uno automático, de una persona o de un tercero (bróker, firmante o banco). |
 | Versión de workflow | `backend/aip/workflow_versions.py` | Número entero del comportamiento con el que arrancó un Expediente; lo conserva hasta que se cierra. No es la versión de un agente. |

@@ -28,8 +28,8 @@ from .llm.schemas import FieldSpec, line_specs
 from .lookups import LINE_LOOKUPS
 
 FORMAT = 2
-Then = Literal["rechazar", "revisar", "siu"]
-Outcome = Literal["aprobar", "revisar", "rechazar", "siu"]
+Then = Literal["rechazar", "revisar", "siu", "cambiar", "no_renovar"]
+Outcome = Literal["aprobar", "revisar", "rechazar", "siu", "cambiar", "no_renovar"]
 
 
 # --- Datos que el producto conoce ---------------------------------------------------
@@ -76,6 +76,18 @@ _FACTS: dict[str, tuple[Fact, ...]] = {
         Fact("importe_recibido", "Importe recibido", "dinero"),
         Fact("diferencia", "Diferencia, sin signo", "dinero"),
     ),
+    "renovaciones": (
+        Fact("ramo", "Ramo de la póliza", "opcion"),
+        Fact("siniestros", "Siniestros del periodo", "numero"),
+        Fact("importe_siniestros", "Importe de los siniestros del periodo", "dinero"),
+        Fact("siniestralidad", "Siniestralidad: siniestros entre prima", "proporcion"),
+        Fact("siniestros_abiertos", "Siniestros sin cerrar", "numero"),
+        Fact("siniestros_en_siu", "Siniestros derivados a SIU", "numero"),
+        Fact("prima_cobrada", "La prima del periodo está cobrada", "si_no"),
+        Fact("prima_actual", "Prima actual", "dinero"),
+        Fact("prima_tarifa", "Prima con la tarifa de hoy", "dinero", may_miss=True),
+        Fact("variacion_prima", "Variación de la prima con la tarifa de hoy", "proporcion", may_miss=True),
+    ),
 }  # fmt: skip
 FACTS = {section: {f.name: f for f in facts} for section, facts in _FACTS.items()}
 # Lo que aporta cada Consulta de un Ramo: clave de la respuesta -> dato.
@@ -108,12 +120,16 @@ SECTIONS = {
     "siniestros": "Siniestros",
     "pagos": "Pagos",
     "primas": "Primas",
+    "renovaciones": "Renovaciones",
 }
+# Las que un paquete puede no tener: los anteriores a que existieran se siguen leyendo.
+OPTIONAL = ("renovaciones",)
 SECTION_OF = {
     "ENDORSEMENT": "suplementos",
     "CLAIM": "siniestros",
     "PAYOUT": "pagos",
     "PREMIUM": "primas",
+    "RENEWAL": "renovaciones",
 }
 KIND_OF = {section: kind for kind, section in SECTION_OF.items()}
 # Solo suscripción rechaza por una regla de la Compañía. El dinero que ya se debe no lo niega una regla: lo mira
@@ -124,6 +140,7 @@ ACTIONS: dict[str, tuple[Then, ...]] = {
     "siniestros": ("revisar", "siu"),
     "pagos": ("revisar",),
     "primas": ("revisar",),
+    "renovaciones": ("cambiar", "no_renovar", "revisar"),
 }
 
 
@@ -460,6 +477,22 @@ class Examples(Strict):
     documentos: dict[str, Outcome] = {}
 
 
+class Changes(Strict):
+    """Lo que cambia en una póliza al renovarla. Si saltan varios criterios, los recargos se suman y manda la Franquicia mayor."""
+
+    recargo: float | None = None  # proporción sobre la prima con la tarifa de hoy
+    franquicia: float | None = None  # si la póliza ya tiene una mayor, se queda la suya
+
+
+class RenewalRule(Rule):
+    cambios: Changes | None = None  # con `cambiar`, y solo entonces
+
+
+class RenewalTerms(Strict):
+    buscar_con_dias: int  # antes del vencimiento
+    variacion_automatica: float  # proporción de prima, arriba o abajo, que no necesita a una persona
+
+
 class Section(Strict):
     criterios: list[Rule] = []
     pruebas: Examples = Examples()
@@ -479,6 +512,11 @@ class PayoutSection(Section):
 
 class PremiumSection(Section):
     condiciones: PremiumTerms
+
+
+class RenewalSection(Section):
+    criterios: list[RenewalRule] = []
+    condiciones: RenewalTerms
 
 
 # --- Ramos: un producto entero escrito con datos (ADR 015 y 016) ----------------------------------------
@@ -604,6 +642,7 @@ class Package(Strict):
     siniestros: ClaimSection
     pagos: PayoutSection
     primas: PremiumSection
+    renovaciones: RenewalSection | None = None  # sin ella, no se tramitan
 
     # Por orden de id: dos paquetes con los mismos Ramos son iguales se escriban como se escriban.
     ramos: Annotated[list[Line], AfterValidator(lambda found: sorted(found, key=lambda x: x.id))] = Field(
@@ -626,11 +665,13 @@ class Package(Strict):
             out[x.id] = x.nombre
             if x.siniestros:
                 out[f"{lines.CLAIMS}{x.id}"] = f"Siniestros de {x.nombre}"
-        return out | SECTIONS
+        return out | {k: v for k, v in SECTIONS.items() if k not in OPTIONAL or getattr(self, k)}
 
     def section(self, name: str) -> Any:
         if name in SECTIONS:
-            return getattr(self, name)
+            if (fixed := getattr(self, name)) is None:
+                raise KeyError(name)
+            return fixed
         found = self.line(line_of(name))
         out = found.siniestros if found and is_claims(name) else found
         if out is None:
@@ -646,7 +687,7 @@ class Package(Strict):
 
     def known_facts(self, name: str) -> dict[str, Fact]:
         """Los datos que el producto conoce en una sección."""
-        if name == "suplementos":
+        if name in ("suplementos", "renovaciones"):
             ramo = FACTS[name]["ramo"]
             return FACTS[name] | {"ramo": replace(ramo, options=(*ramo.options, *(x.id for x in self.ramos)))}
         if name in FACTS:
@@ -684,6 +725,9 @@ class Package(Strict):
     def digest(self) -> str:
         """Huella del contenido. Dos versiones con la misma dicen lo mismo."""
         content = self.model_dump(mode="json")
+        for name in OPTIONAL:
+            if content[name] is None:
+                del content[name]
         for line in content["ramos"]:
             for f in (line["suma"], *line["campos"]):
                 for k in HINTS:
@@ -702,6 +746,8 @@ def line_facts(total: SumField) -> tuple[Fact, ...]:
 
 
 # --- Comprobaciones que dependen del catálogo de datos --------------------------------------------------
+# Días. Dos meses son 62 como mucho, y hace falta tiempo para decidir.
+MIN_NOTICE, MAX_NOTICE = 62, 180
 PLACEHOLDER = re.compile(r"\{(\w*)\}")
 
 
@@ -824,6 +870,14 @@ def _rules(section: str, label: str, rules: list[Rule], facts: dict[str, Fact], 
             check.fail("no tiene ninguna condición")
         for c in r.conditions():
             _condition(c, facts, check)
+        if (r.entonces == "cambiar") != (getattr(r, "cambios", None) is not None):
+            check.fail("«cambios» acompaña a «cambiar», y solo a «cambiar»")
+        if changes := getattr(r, "cambios", None):
+            if changes.recargo is None and changes.franquicia is None:
+                check.fail("indica un recargo, una franquicia o los dos")
+            for key, value in changes:
+                if value is not None:
+                    check.number(key, value)
         numeric = any(isinstance(c.valor, float) and not isinstance(c.valor, bool) for c in r.conditions())
         words = any(c.op == "contiene" for c in r.conditions())
         for name in PLACEHOLDER.findall(r.motivo):
@@ -939,7 +993,11 @@ def _examples(
     ids = [c.id for c in e.casos]
     if len(set(ids)) < len(ids):
         out.append(f"{label}: hay casos con el mismo id")
-    needed = {"pagos": ["importe"], "primas": ["importe_esperado", "importe_recibido"]}
+    needed = {
+        "renovaciones": ["variacion_prima"],
+        "pagos": ["importe"],
+        "primas": ["importe_esperado", "importe_recibido"],
+    }
     if is_claims(section):
         needed[section] = ["importe_a_pagar"]
     elif is_cover(section):
@@ -1038,7 +1096,11 @@ def problems(p: Package) -> list[str]:
         for key, value in section.condiciones:
             if isinstance(value, float):
                 # Con 0, nada se aprueba solo: es una decisión válida.
-                check.number(key, value, zero=key in ("franquicia", "tolerancia", "automatico_hasta"))
+                check.number(
+                    key,
+                    value,
+                    zero=key in ("franquicia", "tolerancia", "automatico_hasta", "variacion_automatica"),
+                )
         out += check.found
         if is_cover(name):
             _line(section, out)
@@ -1057,6 +1119,11 @@ def problems(p: Package) -> list[str]:
     for line in p.ramos:
         if not line.siniestros and (other := [c for c in line.condiciones.coberturas if c not in mapped]):
             out.append(f"{line.nombre}: ningún tipo de siniestro corresponde a {', '.join(other)}")
+    if p.renovaciones and not MIN_NOTICE < p.renovaciones.condiciones.buscar_con_dias <= MAX_NOTICE:
+        out.append(
+            f"Renovaciones, condiciones: «buscar_con_dias» va de {MIN_NOTICE + 1} a {MAX_NOTICE}: "
+            "un cambio o una oposición se comunican con dos meses"
+        )
     if p.pagos.condiciones.automatico_hasta > p.pagos.condiciones.tope_diario:
         out.append("Pagos, condiciones: un pago automático no puede superar el tope diario")
     return out

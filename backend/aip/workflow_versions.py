@@ -58,6 +58,11 @@ VERSIONS = (
         "workflow-v15",
         "Una solicitud aprobada sale como Oferta y la póliza se emite solo si el bróker la acepta",
     ),
+    Version(
+        16,
+        "workflow-v16",
+        "Las pólizas se renuevan, y un siniestro se comprueba con la póliza del día en que ocurrió",
+    ),
 )
 CURRENT = VERSIONS[-1].number
 

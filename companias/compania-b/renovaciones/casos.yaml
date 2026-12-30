@@ -1,0 +1,17 @@
+casos:
+  - id: sin-siniestros
+    titulo: Sin siniestros
+    datos: {ramo: property, siniestros: 0, importe_siniestros: 0, siniestralidad: 0, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: sí, variacion_prima: 0.05}
+    esperado: {decision: aprobar}
+  - id: un-siniestro
+    titulo: Lo que A renueva igual, aquí cambia
+    datos: {ramo: property, siniestros: 1, importe_siniestros: 100, siniestralidad: 0.1, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: sí, variacion_prima: 0}
+    esperado: {decision: cambiar}
+  - id: siniestralidad
+    titulo: Siniestralidad del 200 %
+    datos: {ramo: property, siniestros: 1, importe_siniestros: 900, siniestralidad: 2, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: sí, variacion_prima: 0}
+    esperado: {decision: no_renovar}
+  - id: sin-cobrar
+    titulo: Prima sin cobrar
+    datos: {ramo: property, siniestros: 0, importe_siniestros: 0, siniestralidad: 0, siniestros_abiertos: 0, siniestros_en_siu: 0, prima_cobrada: no, variacion_prima: 0}
+    esperado: {decision: revisar}

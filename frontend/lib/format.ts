@@ -7,6 +7,9 @@ export const eur = (v: number | null | undefined) => (v == null ? "–" : money.
 export const eur0 = (v: number | null | undefined) => (v == null ? "–" : whole.format(v));
 export const pct = (v: number, digits = 0) =>
   new Intl.NumberFormat("es-ES", { style: "percent", maximumFractionDigits: digits }).format(v);
+/** «+4 %» o «−10 %». */
+export const signed = (v: number) =>
+  new Intl.NumberFormat("es-ES", { style: "percent", maximumFractionDigits: 0, signDisplay: "exceptZero" }).format(v);
 export const num = (v: number) => new Intl.NumberFormat("es-ES", { useGrouping: "always" }).format(v);
 
 /** Lee «1.250,50», «1250,50», «1.250» o «1250.5». NaN si no es un importe. */
@@ -14,6 +17,10 @@ export const parseEur = (text: string) => {
   const t = text.trim();
   return Number(t.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replaceAll(".", "").replace(",", ".") : t);
 };
+
+/** Un día sin hora: «2027-03-25». */
+export const day = (iso: string) =>
+  new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(iso));
 
 export const when = (iso: string | null) =>
   iso
@@ -36,9 +43,10 @@ export const KIND: Record<string, string> = {
   CLAIM: "Siniestro",
   PAYOUT: "Pago",
   PREMIUM: "Prima",
+  RENEWAL: "Renovación",
 };
 
-const FIXED = ["ENDORSEMENT", "CLAIM", "PAYOUT", "PREMIUM"];
+const FIXED = ["ENDORSEMENT", "CLAIM", "PAYOUT", "PREMIUM", "RENEWAL"];
 export const isLine = (kind: string) => !FIXED.includes(kind);
 
 /** Los Ramos se llaman como dice la Compañía: se añaden al entrar y cuando cambian. */
@@ -78,6 +86,7 @@ export const STATUS: Record<string, [string, Tone]> = {
   BLOCKED: ["Bloqueado", "bad"],
   IN_TRANSIT: ["Esperando fondos", "warn"],
   PREMIUM_PAID: ["Prima cobrada", "ok"],
+  NOT_RENEWED: ["No se renueva", "bad"],
 };
 
 export const OFFER: Record<string, [string, Tone]> = {
@@ -94,6 +103,12 @@ export const ROUTE: Record<string, string> = {
   AUTO_REJECT: "Auto-rechazado",
   HUMAN_REVIEW: "Revisión humana",
   SIU: "SIU",
+};
+
+export const RENEWAL: Record<string, [string, Tone]> = {
+  RENEW: ["Renovar igual", "ok"],
+  CHANGE: ["Cambiar condiciones", "warn"],
+  LAPSE: ["No renovar", "bad"],
 };
 
 export const DOCUMENT: Record<string, string> = {
@@ -196,8 +211,8 @@ export const EVENT: Record<string, string> = {
   OFFER_ANSWERED: "El bróker contesta a la oferta",
   OFFER_ANSWER_RECORDED: "Respuesta a la oferta, registrada por una persona",
   OFFER_ACCEPTED: "Oferta aceptada",
-  OFFER_DECLINED: "Oferta rechazada: se cierra sin póliza",
-  OFFER_EXPIRED: "Oferta caducada: se cierra sin póliza",
+  OFFER_DECLINED: "Oferta rechazada por el bróker",
+  OFFER_EXPIRED: "Oferta caducada",
   OFFER_WITHDRAWN: "Oferta retirada",
   MAIL_MATCHED: "Correo sin referencia, unido por sus datos",
   MAIL_ASSIGNED: "Correo asignado por una persona",
@@ -212,6 +227,11 @@ export const EVENT: Record<string, string> = {
   ENDORSEMENT_SENT_TO_PAS: "Suplemento volcado al PAS",
   APPLICATION_REJECTED: "Solicitud rechazada",
   ENDORSEMENT_REJECTED: "Suplemento rechazado",
+  RENEWAL_OPENED: "Vencimiento detectado",
+  RENEWAL_ASSESSED: "Renovación evaluada",
+  RENEWAL_SENT_TO_PAS: "Renovación volcada al PAS",
+  RENEWAL_IN_FORCE: "Renovación en vigor",
+  POLICY_NOT_RENEWED: "La póliza no se renueva",
   CLAIM_APPROVED: "Siniestro aprobado",
   CLAIM_REJECTED: "Siniestro rechazado",
   REFERRED_TO_SIU: "Derivado a SIU",

@@ -33,6 +33,7 @@ PROFILES: dict[str, list[Role]] = {
 # Trámites que puede abrir cada rol. Las solicitudes de cualquier Ramo, suscripción.
 VIEW: dict[str, frozenset[Role]] = {
     "ENDORSEMENT": UW,
+    "RENEWAL": UW,
     "CLAIM": OPS,
     "PAYOUT": OPS,
     "PREMIUM": OPS,
@@ -49,6 +50,7 @@ DASHBOARDS: dict[str, frozenset[Role]] = {
 SCREENS: dict[str, frozenset[Role]] = {
     "/dashboard": SENIORS,
     "/underwriting": UW,
+    "/renewals": UW,
     "/operations": OPS,
     "/mails": CASEWORK,
     "/policies": CASEWORK,

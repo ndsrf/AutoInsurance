@@ -1,7 +1,7 @@
 # AutoInsurance
 
 Demo completa de una plataforma de seguros con agentes de IA. Recibe las solicitudes de los brókeres, lee sus documentos, decide lo que
-está claro y lleva a la persona adecuada lo que no. Cubre suscripción, suplementos, siniestros, pagos y cobro de primas. Los sistemas
+está claro y lleva a la persona adecuada lo que no. Cubre suscripción, suplementos, renovaciones, siniestros, pagos y cobro de primas. Los sistemas
 externos son simulados y todo funciona en tu máquina, sin claves ni configuración.
 
 El principio que la ordena: **el modelo propone, el código determinista decide.**
@@ -20,7 +20,7 @@ La lectura de la cubierta es dudosa, así que el caso espera a una persona, con 
 | --- | --- |
 | [Entrada](#entra-un-envío) | Correo, API y SFTP. Rechaza correos suplantados y brókeres sin registrar. Admite varios documentos por envío y clasifica cada uno |
 | [Lectura](docs/manual.md#cómo-se-lee-un-pdf) | Saca cada dato con su página y su cita. Los formatos conocidos se leen con código; los demás, los escaneados y los correos sin PDF, con IA, y los confirma una persona |
-| [Suscripción](#se-decide-la-solicitud) | Property, Life y Ciber, y sus suplementos. Calcula la prima, consulta fuentes externas e investiga las actividades que la tarifa no conoce |
+| [Suscripción](#se-decide-la-solicitud) | Property, Life y Ciber, sus suplementos y sus renovaciones. Calcula la prima, consulta fuentes externas e investiga las actividades que la tarifa no conoce |
 | [Oferta](docs/manual.md#la-oferta-al-bróker) | Envía el precio al bróker, que acepta, elige otra franquicia o pide otro cambio. La póliza se emite solo si acepta |
 | [Preguntas](#se-decide-la-solicitud) | Contesta a «¿por qué ha llegado a mí?» o «¿qué falta?» con la cita de cada frase. No decide |
 | [Datos que faltan](docs/manual.md#qué-pasa-si-falta-un-dato) | Se los pide solo al bróker y une su respuesta al expediente |
@@ -98,6 +98,11 @@ Capturas de la demo en marcha, con datos ficticios. Pulsa una imagen para amplia
 **La póliza se emite solo si el bróker acepta.** Aquí ha preferido otra franquicia y ha recibido otra oferta. Contesta con sus palabras; si pone una condición o no está claro, decide una persona.
 
 <img src="docs/capturas/oferta.webp" alt="Segunda oferta a un bróker, con su prima, la franquicia que ha pedido y la oferta anterior" width="480">
+
+**Las pólizas que vencen se revisan solas.** Se suman sus siniestros, se recalcula la prima y se propone renovar igual, cambiar condiciones o no renovar. Lo segundo y lo tercero los decide una persona, y nada
+cambia hasta que el bróker acepta la oferta.
+
+![Pantalla Renovaciones: cuatro pólizas que vencen, con sus siniestros, su prima y la propuesta](docs/capturas/renovaciones.webp)
 
 **Si la tarifa no conoce la actividad, un agente la investiga.** Elige qué consultar de una lista cerrada; las reglas concluyen y ponen el precio.
 
@@ -379,7 +384,7 @@ En azul, código; en morado, pasos que pueden usar IA; en amarillo, personas. La
 en **verde**, la que se fija y no cambia aunque después se apruebe otra versión; en **rosa**, la que se lee en ese momento. En azul y redondeado, un sistema externo.
 Bajo cada paso está el nombre de su función en `backend/aip`.
 
-Los `.yaml`, y las carpetas como `pagos/`, son las reglas de cada compañía, en `companias/`. En [docs/workflows.md](docs/workflows.md) están también los Suplementos, el cobro de primas, cómo se lee un
+Los `.yaml`, y las carpetas como `pagos/`, son las reglas de cada compañía, en `companias/`. En [docs/workflows.md](docs/workflows.md) están también los Suplementos, las Renovaciones, el cobro de primas, cómo se lee un
 documento, cómo se espera a una persona y quién puede cambiar cada configuración.
 
 #### Suscripción

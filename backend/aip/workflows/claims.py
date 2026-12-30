@@ -82,7 +82,11 @@ class ClaimsProcessingWorkflow(CaseWorkflow):
     async def assess(self) -> None:
         claim = rules.risk_values(self.ex)
         number = claim.get("poliza")
-        self.policy = await run(pas.pas_get_policy, str(number), queue=config.TQ_PAS) if number else None
+        # Una póliza renovada pudo tener otras condiciones: cuentan las del día en que ocurrió.
+        when = [str(claim["fecha"])] if self.version >= 16 and claim.get("fecha") else []
+        self.policy = (
+            await run(pas.pas_get_policy, str(number), *when, queue=config.TQ_PAS) if number else None
+        )
         self.gate = rules.verify_policy(self.policy, number, claim.get("fecha"))
         data: dict[str, Any] = {}
         if self.policy:

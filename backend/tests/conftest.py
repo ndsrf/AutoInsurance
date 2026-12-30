@@ -107,6 +107,9 @@ class World:
         # Las reglas de la Compañía A en vigor; `use_rules` publica otra versión.
         self.rules = {"v1": COMPANY_A}
         self.policies: dict[str, dict[str, Any]] = {}
+        self.endorsements: list[dict[str, Any]] = []
+        self.claims: list[dict[str, Any]] = []  # los siniestros que constan de la póliza que se renueva
+        self.asked_on: list[str | None] = []  # el día por el que se pregunta al PAS
         self.fraud = {"score": 0.04, "level": "GREEN", "alerts": []}
         self.cap_available = True
         self.lose_responses = 0
@@ -318,7 +321,8 @@ class World:
             return w.fraud
 
         @activity.defn
-        async def pas_get_policy(policy_id: str) -> dict[str, Any] | None:
+        async def pas_get_policy(policy_id: str, on: str | None = None) -> dict[str, Any] | None:
+            w.asked_on.append(on)
             if policy_id in w.policies:
                 return w.policies[policy_id]
             return policy(policy_id) if any(p["id"] == policy_id for p in SEED_POLICIES) else None
@@ -346,6 +350,20 @@ class World:
         async def pas_create_endorsement(policy_id: str, body: dict[str, Any]) -> dict[str, Any]:
             w.pas["endorsement"] = body
             return {"id": "END-TEST-1", "status": "PENDING_SIGNATURE"}
+
+        @activity.defn
+        async def pas_get_endorsements(policy_id: str) -> list[dict[str, Any]]:
+            return w.endorsements
+
+        @activity.defn
+        async def pas_create_renewal(policy_id: str, body: dict[str, Any]) -> dict[str, Any]:
+            seen("pas_create_renewal")
+            w.pas["renewal"] = body
+            return {"id": "RNV-TEST-1", "status": "PENDING_SIGNATURE"}
+
+        @activity.defn
+        async def policy_claims(policy_id: str) -> list[dict[str, Any]]:
+            return w.claims
 
         @activity.defn
         async def pas_register_premium(reference: str, body: dict[str, Any]) -> dict[str, Any]:

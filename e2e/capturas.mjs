@@ -337,6 +337,16 @@ await step("firmas", async () => {
   await shot("suscripcion-4-ojos");
 });
 
+await step("renovaciones", async () => {
+  await as("ana.underwriter");
+  await module("Renovaciones");
+  await row("Papelería Indautxu").getByText("Oferta enviada").waitFor();
+  await shot("renovaciones", { of: main, pad: 0, w: 1400, h: 700 });
+  await row("Consultora Chamartín").getByRole("link", { name: /^Abrir REN-/ }).click();
+  await main.getByRole("heading", { name: "Propuesta de renovación" }).waitFor();
+  await shot("renovacion-propuesta");
+});
+
 await step("equipo", async () => {
   await as("super.lectura"); // ve las tres áreas
   await module("Equipo");

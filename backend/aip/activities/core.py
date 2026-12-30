@@ -240,6 +240,23 @@ async def notify_broker(case_id: str, step: str, subject: str, body: str) -> Non
 
 
 @activity.defn
+async def policy_claims(policy_id: str) -> list[dict[str, Any]]:
+    """Los siniestros de una póliza, solo con lo que hace falta para sumarlos."""
+    async with Session() as s:
+        rows = await s.scalars(select(Case).where(Case.kind == "CLAIM", Case.policy_id == policy_id))
+        return [found for case in rows if (found := claim_figures(case))]
+
+
+def claim_figures(case: Case) -> dict[str, Any] | None:
+    """Sin la fecha leída, cuenta el día en que llegó: un siniestro sin fecha no se pierde."""
+    read = ((case.data or {}).get("extraction") or {}).get("fields", {})
+    occurred = (read.get("fecha") or {}).get("value") or case.created_at.date().isoformat()
+    claimed = (read.get("importe") or {}).get("value")
+    amount = case.amount if case.amount is not None else claimed or 0
+    return {"status": case.status, "amount": float(amount), "occurred": str(occurred)[:10]}
+
+
+@activity.defn
 async def start_payout(order: PayoutInput) -> str:
     """Cruza al namespace de Finanzas. El workflow_id determinista evita duplicados."""
     workflow_id = f"payout-{order.claim_id}"
@@ -287,4 +304,5 @@ ACTIVITIES = [
     assign_case,
     project_case,
     notify_broker,
+    policy_claims,
 ]

@@ -17,6 +17,7 @@ interface KindRow {
   automatic: number;
   approved: number;
   rejected: number;
+  not_taken: number;
   siu: number;
   amount: number;
   premium: number;
@@ -53,7 +54,7 @@ interface Summary {
   areas: AreaId[];
   days: number;
   at: string;
-  now: { pending: number; pending_amount: number; overdue: number; due_soon: number; unassigned: number; waiting_broker: number };
+  now: { pending: number; pending_amount: number; overdue: number; due_soon: number; unassigned: number; waiting_broker: number; offers: number };
   flow: {
     received: number;
     closed: number;
@@ -207,6 +208,7 @@ function Now({ d }: { d: Summary }) {
         />
       )}
       {!f && <Stat label="Esperando al bróker" value={num(now.waiting_broker)} hint="Con datos pedidos y sin contestar" />}
+      {d.area === "UNDERWRITING" && <Stat label="Ofertas sin contestar" value={num(now.offers)} hint="La póliza se emite si las aceptan" />}
       {d.area === "CLAIMS" && (
         <Stat label="Importe pendiente" value={eur0(now.pending_amount)} hint="Suma de los siniestros que esperan una decisión" />
       )}
@@ -380,6 +382,7 @@ function Kinds({ d }: { d: Summary }) {
             "Recibidos",
             "Aprobados",
             "Rechazados",
+            ...(money === "premium" ? ["Sin aceptar"] : []),
             ...(siu ? ["SIU"] : []),
             "Sin intervención",
             money === "premium" ? "Prima" : "Importe",
@@ -392,6 +395,7 @@ function Kinds({ d }: { d: Summary }) {
               <Cell>{num(k.received)}</Cell>
               <Cell>{num(k.approved)}</Cell>
               <Cell>{num(k.rejected)}</Cell>
+              {money === "premium" && <Cell>{num(k.not_taken)}</Cell>}
               {siu && <Cell>{num(k.siu)}</Cell>}
               <Cell>{k.closed ? pct(k.automatic / k.closed) : "–"}</Cell>
               <Cell className="whitespace-nowrap">{eur0(k[money])}</Cell>

@@ -500,6 +500,20 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
                 </div>
               </div>
             )}
+            {review?.proposal && (
+              <div className="rounded-md bg-brand-soft px-3 py-2">
+                <p>
+                  Al aprobar sale una oferta al bróker, válida {review.proposal.valid_days} días. La póliza se emite solo si la acepta.
+                </p>
+                {review.proposal.options.length > 0 && (
+                  <p className="mt-1">
+                    Podrá cambiar la franquicia de {eur(review.proposal.deductible)} por{" "}
+                    {review.proposal.options.map((q) => `${eur(q.deductible)} (${eur(q.premium)} al año)`).join(" o ")}. Si ajustas la prima,
+                    cambian en proporción.
+                  </p>
+                )}
+              </div>
+            )}
             {underwriting && approvals.length === 0 && (
               <label className="block">
                 <span className="text-muted">Ajuste de prima (opcional, EUR al año)</span>

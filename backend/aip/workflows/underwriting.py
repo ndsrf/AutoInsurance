@@ -260,6 +260,14 @@ class UnderwritingWorkflow(OfferWorkflow):
             automatic=automatic,
         )
 
+    def _review_view(self) -> dict[str, Any]:
+        """Quien aprueba firma también los precios de las demás Franquicias: los ve antes."""
+        view = super()._review_view()
+        if self.version >= 15 and self.rating:
+            p = self._proposal(automatic=False)
+            view["proposal"] = p.model_dump(mode="json", include={"deductible", "options", "valid_days"})
+        return view
+
     async def _research(self, risk: dict[str, Any]) -> dict[str, Any]:
         """Lo que averigua el agente y lo que las reglas concluyen. No se repite si sus datos no cambian."""
         assert self.cfg

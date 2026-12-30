@@ -44,6 +44,32 @@ export interface Review {
   amount?: number;
   /** Solo en suscripción. Nulo: nadie puede llevarlo ahora. */
   assignee?: { sub: string; name: string } | null;
+  /** La oferta que el bróker todavía puede aceptar tal como salió. */
+  offer?: number;
+  /** Desde la versión 15: con qué franquicias saldría la oferta al aprobar. */
+  proposal?: { deductible: number; options: Quote[]; valid_days: number };
+}
+
+export interface Quote {
+  deductible: number;
+  premium: number;
+}
+
+export interface Offer extends Quote {
+  number: number;
+  options: Quote[];
+  coverages: string[];
+  lines: [string, string][];
+  effective_from: string;
+  text: string;
+  sent_at: string;
+  valid_until: string;
+  status: string;
+  answer: {
+    intent: string;
+    quote: string;
+    points: { kind: "CHANGE" | "CONDITION" | "QUESTION"; quote: string }[];
+  } | null;
 }
 
 export interface CaseDocument {
@@ -237,6 +263,7 @@ export interface CaseData {
   reconciliation?: Reconciliation;
   request?: { fields: string[]; text: string; automatic: boolean; at: string; due_at: string };
   replies?: Enclosure[];
+  offers?: Offer[];
 }
 
 export type Mode = "AUTOMATIC" | "MANUAL" | "EXTERNAL";

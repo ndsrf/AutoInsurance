@@ -392,11 +392,7 @@ def cmd_asignar_correo(args: argparse.Namespace) -> Any:
         return [settle(c["case_id"], args) for c in cases]
     seen = len(case(args.a)["audit"])
     ok(api(args.como, "POST", f"{path}/assign", json={"case_id": args.a}))
-
-    def joined() -> bool:
-        return any(e["event"] == "BROKER_REPLIED" for e in case(args.a)["audit"][seen:])
-
-    poll(joined, "lectura del correo", 60)
+    poll(lambda: heard(case(args.a), seen), "lectura del correo", 60)
     return evidence(case(args.a))
 
 
@@ -408,15 +404,14 @@ def cmd_responder(args: argparse.Namespace) -> Any:
         files = [("solicitud_completa.pdf", complete_application(args.expediente))]
     seen = len(case(args.expediente)["audit"])
     ok(reply(args.expediente, args.texto, files, who))
-
-    def joined() -> bool:
-        now = case(args.expediente)
-        events = {e["event"] for e in now["audit"][seen:]}
-        # Tras contestar a una oferta queda por ver en qué acaba.
-        return "BROKER_REPLIED" in events or ("OFFER_ANSWERED" in events and settled(now, seen))
-
-    poll(joined, "lectura de la respuesta", 60)
+    poll(lambda: heard(case(args.expediente), seen), "lectura de la respuesta", 60)
     return evidence(case(args.expediente))
+
+
+def heard(c: dict[str, Any], seen: int) -> bool:
+    """La respuesta ya está leída. Si era sobre una oferta, además se sabe en qué acaba."""
+    events = {e["event"] for e in c["audit"][seen:]}
+    return "BROKER_REPLIED" in events or ("OFFER_ANSWERED" in events and settled(c, seen))
 
 
 def settled(c: dict[str, Any], seen: int) -> bool:
@@ -1183,7 +1178,7 @@ def parser() -> argparse.ArgumentParser:
     s = add(
         "responder",
         cmd_responder,
-        "Contesta como bróker a la petición de un expediente",
+        "Contesta como bróker a la petición o a la oferta de un expediente",
     )
     s.add_argument("expediente")
     what = s.add_mutually_exclusive_group()
@@ -1191,6 +1186,11 @@ def parser() -> argparse.ArgumentParser:
     what.add_argument("--completa", action="store_true", help="reenvía la solicitud con todo relleno")
     s.add_argument("--texto", default="", help='por ejemplo "Fumador: No"')
     s.add_argument("--de", metavar="REMITENTE", help="por defecto, el bróker del expediente")
+    s = add("oferta", cmd_oferta, "Registra lo que el bróker ha dicho por teléfono de su oferta, o la retira")
+    s.add_argument("expediente")
+    s.add_argument("respuesta", choices=RECORDED)
+    s.add_argument("--motivo", required=True)
+    s.add_argument("--como", metavar="USUARIO", help="por defecto, quien lleva el expediente")
     s = add("ver", cmd_ver, "Estado, motivos, citas y eventos de un expediente")
     s.add_argument("expediente")
     s = add("traza", cmd_traza, "Lo que se envió al modelo en cada llamada de un expediente")

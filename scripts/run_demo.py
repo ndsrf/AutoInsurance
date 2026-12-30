@@ -1189,6 +1189,7 @@ def main() -> int:
         model_trials()
         golden_cases()
         company_rules()
+        learning()
         configurable_lines()
         team()
         accounts()

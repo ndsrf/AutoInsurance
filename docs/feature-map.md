@@ -124,6 +124,12 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Pantalla:** `/policies`, y al abrir un Expediente en las demás  
 **Código:** `backend/aip/history.py`, `backend/aip/services/gateway/history.py`, `backend/aip/services/pas.py`, `frontend/app/policies/page.tsx`, `frontend/components/history.tsx`, `scripts/cli.py`
 
+## `area-dashboard` · Resumen del área
+
+**Especificación:** [openspec/specs/area-dashboard/spec.md](../openspec/specs/area-dashboard/spec.md)  
+**Pantalla:** `/dashboard`  
+**Código:** `backend/aip/dashboard.py`, `backend/aip/services/gateway/dashboard.py`, `backend/aip/security/access.py`, `backend/tests/test_dashboard.py`, `scripts/cli.py`, `frontend/app/dashboard/page.tsx`, `frontend/components/closed-by-day.tsx`
+
 ## `qa-sampling` · QA Sampling
 
 **Especificación:** [openspec/specs/qa-sampling/spec.md](../openspec/specs/qa-sampling/spec.md)  

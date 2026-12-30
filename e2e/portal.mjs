@@ -746,7 +746,7 @@ await step("Cada persona ve solo lo suyo y el superusuario lo ve todo", async ()
   await shot("21-sin-acceso");
   await as("super.lectura");
   await main.getByRole("heading", { name: "Pólizas" }).waitFor();
-  if ((await menu()).length !== 11) throw new Error("Al superusuario le faltan pantallas");
+  if ((await menu()).length !== 12) throw new Error("Al superusuario le faltan pantallas");
   await module("Underwriter Workbench");
   await main.getByText(/^Todos/).first().click();
   await item(issued).click();
@@ -792,6 +792,34 @@ await step("Usuarios: el superusuario da de alta, edita, borra y recupera a una 
   await person.getByRole("button", { name: "Recuperar" }).waitFor();
 });
 
+await step("Cada sénior empieza en el resumen de su área y abre desde él lo urgente", async () => {
+  for (const [username, area, shown, name] of [
+    ["carlos.qa", "Suscripción", "Por ramo", "29-resumen-suscripcion"],
+    ["rosa.claims", "Siniestros", "Semáforo de fraude", "30-resumen-siniestros"],
+    ["pablo.finance", "Finanzas", "Tope diario de pagos automáticos", "31-resumen-finanzas"],
+  ]) {
+    await as(username);
+    await page.waitForFunction((name) => localStorage.getItem("aip-user") === name, username); // antes de recargar
+    await page.goto(PORTAL);
+    await page.waitForURL("**/dashboard");
+    await main.getByRole("heading", { name: `Resumen de ${area}` }).waitFor();
+    await main.getByText(shown).first().waitFor();
+    await shot(name);
+  }
+  await as("carlos.qa");
+  await main.getByRole("heading", { name: "Resumen de Suscripción" }).waitFor();
+  const first = main.locator("section", { has: page.getByRole("heading", { name: "Lo más urgente" }) }).last().locator("li").first();
+  const id = (await first.innerText()).match(/SOL-\d{4}-\d+/)[0];
+  await first.getByRole("link").click();
+  await page.waitForURL(`**/underwriting?case=${id}`);
+  await main.getByText(`${id} · `).waitFor();
+  await as("super.lectura");
+  await module("Resumen del área");
+  await main.getByLabel("Área").selectOption("CLAIMS");
+  await main.getByRole("heading", { name: "Resumen de Siniestros" }).waitFor();
+  await as("admin.arch");
+});
+
 await step("Temporal UI descifra el historial con la sesión del portal", async () => {
   const temporal = await context.newPage();
   await temporal.goto(`http://localhost:8233/namespaces/uw-property/workflows/${issued}`);
@@ -812,7 +840,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 await step("Las pantallas caben en un móvil", async () => {
   await as("super.lectura");
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/underwriting", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/rules", "/governance", "/users"]) {
+  for (const path of ["/dashboard", "/underwriting", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/rules", "/governance", "/users"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

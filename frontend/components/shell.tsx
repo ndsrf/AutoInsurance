@@ -10,6 +10,7 @@ import { NoAccess } from "./ui";
 
 /** Qué pantallas ve cada persona lo dice el servidor: `backend/aip/security/access.py`. */
 const LABEL: Record<string, string> = {
+  "/dashboard": "Resumen del área",
   "/underwriting": "Underwriter Workbench",
   "/operations": "Claims y Finanzas",
   "/mails": "Correos sin asignar",

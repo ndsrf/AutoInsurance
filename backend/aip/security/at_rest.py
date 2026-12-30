@@ -27,7 +27,7 @@ class EncryptedJson(TypeDecorator):
     impl = JSONB
     cache_ok = True
 
-    def process_bind_param(self, value: Any, dialect: Any) -> Any:
+    def process_bind_param(self, value: Any, _dialect: Any) -> Any:
         if not value or not config.DATA_KEY:
             return value
         nonce = os.urandom(12)
@@ -41,7 +41,7 @@ class EncryptedJson(TypeDecorator):
             sealed["extraction"] = {"reading": {"format": reading["format"]}}
         return sealed
 
-    def process_result_value(self, value: Any, dialect: Any) -> Any:
+    def process_result_value(self, value: Any, _dialect: Any) -> Any:
         if not isinstance(value, dict) or MARK not in value:
             return value  # filas anteriores al cifrado
         if not config.DATA_KEY:

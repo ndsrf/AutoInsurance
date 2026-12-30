@@ -71,7 +71,7 @@ async def list_cases(
     limit: int = 100,
     ident: Identity = Depends(caseworker),
 ) -> list[dict[str, Any]]:
-    """`kind` admite varios valores separados por comas."""
+    """`kind` y `status` admiten varios valores separados por comas."""
     q = select(Case).where(visible(ident))
     if kind:
         q = q.where(Case.kind.in_(kind.split(",")))
@@ -81,7 +81,7 @@ async def list_cases(
     else:
         q = q.order_by(Case.created_at.desc())
     if status:
-        q = q.where(Case.status == status)
+        q = q.where(Case.status.in_(status.split(",")))
     return [case_view(c) for c in await s.scalars(q.limit(min(limit, 500)))]
 
 

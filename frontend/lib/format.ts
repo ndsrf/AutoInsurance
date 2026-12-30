@@ -73,6 +73,9 @@ export const STATUS: Record<string, [string, Tone]> = {
   PROCESSING: ["En proceso", "info"],
   PENDING_REVIEW: ["Pendiente de decisión", "warn"],
   WAITING_BROKER: ["Esperando al bróker", "info"],
+  OFFER_SENT: ["Oferta enviada", "info"],
+  OFFER_DECLINED: ["Oferta rechazada", "idle"],
+  OFFER_EXPIRED: ["Oferta caducada", "idle"],
   PENDING_SIGNATURE: ["Pendiente de firma", "ok"],
   SIGNED: ["Firmada", "ok"],
   REJECTED: ["Rechazado", "bad"],
@@ -84,6 +87,15 @@ export const STATUS: Record<string, [string, Tone]> = {
   IN_TRANSIT: ["Esperando fondos", "warn"],
   PREMIUM_PAID: ["Prima cobrada", "ok"],
   NOT_RENEWED: ["No se renueva", "bad"],
+};
+
+export const OFFER: Record<string, [string, Tone]> = {
+  SENT: ["Enviada", "info"],
+  REPLACED: ["Sustituida por otra", "idle"],
+  ACCEPTED: ["Aceptada", "ok"],
+  DECLINED: ["Rechazada", "bad"],
+  EXPIRED: ["Caducada", "idle"],
+  WITHDRAWN: ["Retirada", "warn"],
 };
 
 export const ROUTE: Record<string, string> = {
@@ -195,6 +207,13 @@ export const EVENT: Record<string, string> = {
   INFO_REQUESTED: "Información solicitada al bróker",
   INFO_REQUESTED_AUTOMATICALLY: "Datos que faltan, pedidos al bróker",
   BROKER_REPLIED: "Respuesta del bróker",
+  OFFER_SENT: "Oferta enviada al bróker",
+  OFFER_ANSWERED: "El bróker contesta a la oferta",
+  OFFER_ANSWER_RECORDED: "Respuesta a la oferta, registrada por una persona",
+  OFFER_ACCEPTED: "Oferta aceptada",
+  OFFER_DECLINED: "Oferta rechazada: se cierra sin póliza",
+  OFFER_EXPIRED: "Oferta caducada: se cierra sin póliza",
+  OFFER_WITHDRAWN: "Oferta retirada",
   MAIL_MATCHED: "Correo sin referencia, unido por sus datos",
   MAIL_ASSIGNED: "Correo asignado por una persona",
   MAIL_UNASSIGNED: "Correo sin asignar recibido",

@@ -70,7 +70,7 @@ interface Version {
 interface Agent {
   shadow: { compared: number; differ: number } | null;
   agent_id: string;
-  step: "classification" | "ingestion" | "interpretation" | "research" | "verification" | "privacy" | "mail" | "matching" | null;
+  step: "classification" | "ingestion" | "interpretation" | "research" | "verification" | "privacy" | "mail" | "matching" | "offer" | null;
   label: string;
   kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
   versions: Version[];
@@ -195,6 +195,11 @@ const STEPS = [
     step: "research",
     title: "Investigación",
     text: "Elige qué consultar cuando la tarifa no reconoce una actividad. Solo puede usar su lista; el precio lo ponen las reglas.",
+  },
+  {
+    step: "offer",
+    title: "Ofertas",
+    text: "Dice qué contesta el bróker a una oferta. Emitir, enviar otra o avisar a una persona lo decide el código.",
   },
   { step: null, title: "Sin lectura", text: "No leen documentos de expedientes." },
 ] as const;

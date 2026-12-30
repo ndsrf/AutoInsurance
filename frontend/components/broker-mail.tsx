@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { KIND, STATUS } from "@/lib/format";
+import { KIND, STATUS, eur0 } from "@/lib/format";
 import { useAction, useApi, useSession } from "@/lib/session";
 import { Button } from "./ui";
 
@@ -10,7 +10,7 @@ interface Mailbox {
   samples: { name: string; label: string; expected: string; with: string[] }[];
   extras: string[];
   emails: { kind: string; subject: string; body: string }[];
-  requests: { case_id: string; sender: string; text: string; labels: string[]; can_complete: boolean }[];
+  requests: { case_id: string; sender: string; text: string; labels: string[]; can_complete: boolean; offer: number | null; deductibles?: number[] }[];
 }
 
 const UPLOAD = "upload";
@@ -51,7 +51,7 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
     setReplyTo(id);
     attach("");
     setSubject("");
-    setText(next ? next.labels.map((l) => `${l}: `).join("\n") : "");
+    setText(next?.offer ? `Aceptamos la oferta ${next.offer}.` : next ? next.labels.map((l) => `${l}: `).join("\n") : "");
   };
 
   const example = (kind: string) => {
@@ -82,7 +82,7 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
       form.set("dkim", "pass");
       form.set("dmarc", spoofed ? "fail" : "pass");
       for (const file of files) form.append("file", file);
-      form.set("subject", request ? `RE: ${request.case_id}: necesitamos información` : subject);
+      form.set("subject", request ? `RE: ${request.case_id}` : subject);
       form.set("body", text);
       const r = await call<{ case_id: string | null; reason?: string }>("/ingest/email", "POST", form);
       answer("");
@@ -112,7 +112,7 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
             <option value="">Nada, es un envío nuevo</option>
             {data.requests.map((r) => (
               <option key={r.case_id} value={r.case_id}>
-                {[r.case_id, ...r.labels].join(" · ")}
+                {[r.case_id, ...(r.offer ? [`oferta ${r.offer}`] : r.labels)].join(" · ")}
               </option>
             ))}
           </select>
@@ -134,6 +134,20 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
           <summary className="cursor-pointer font-medium text-brand">Lo que ha recibido el bróker</summary>
           <p className="mt-1 whitespace-pre-line">{request.text}</p>
         </details>
+      )}
+      {request?.offer && (
+        <div className="flex flex-wrap gap-2">
+          {[
+            ["Acepta", `Aceptamos la oferta ${request.offer}.`],
+            ...(request.deductibles ?? []).map((d) => [`Prefiere ${eur0(d)} de franquicia`, `Preferimos la franquicia de ${d} euros.`]),
+            ["Pone una condición", "Aceptamos, siempre que cubra el robo."],
+            ["No la quiere", "No aceptamos la oferta, gracias."],
+          ].map(([label, body]) => (
+            <button key={label} type="button" className="text-xs font-medium text-brand underline" onClick={() => setText(body)}>
+              {label}
+            </button>
+          ))}
+        </div>
       )}
       {!request && (
         <>

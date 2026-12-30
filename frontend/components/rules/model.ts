@@ -117,7 +117,12 @@ export interface Sublimit {
   cobertura: string;
   hasta: number | null;
 }
-export type Terms = Record<string, number | string[] | Mapping[] | Sublimit[] | null>;
+/** Otra franquicia que puede elegir el bróker, y por cuánto multiplica la prima. */
+export interface DeductibleOption {
+  importe: number | null;
+  vale: number | null;
+}
+export type Terms = Record<string, number | string[] | Mapping[] | Sublimit[] | DeductibleOption[] | null>;
 export interface Section {
   criterios: Rule[];
   pruebas: { casos: Example[]; documentos: Record<string, Outcome> };
@@ -347,7 +352,7 @@ export function emptyLine(nombre: string, id: string): RuleLine {
     titulos: [`seguro de ${nombre.toLowerCase()}`],
     palabras: [],
     consultas: [],
-    ...section({ automatico_hasta: null, dos_firmas_por_encima_de: null, coberturas: [], franquicia: null, sublimites: [] }),
+    ...section({ automatico_hasta: null, dos_firmas_por_encima_de: null, coberturas: [], franquicia: null, otras_franquicias: [], validez_oferta_dias: 30, sublimites: [] }),
     campos: [],
     prima: { base: "suma_asegurada", pasos: [], prima_minima: null, recargo_por_cobertura: null, perfil: { medio_desde: null, alto_desde: null } },
     suma: { campo: "suma_asegurada", etiqueta: "Suma asegurada", ...NO_HINTS },
@@ -475,6 +480,8 @@ export function termLabel(section: SectionKey, key: string, line?: RuleLine): st
       franquicia: "Franquicia (EUR)",
       buscar_con_dias: "Días antes del vencimiento en que se revisa",
       variacion_automatica: "Variación de prima que se ofrece sin una persona (0,15 es un 15 %)",
+      otras_franquicias: "Otras franquicias que puede elegir el bróker",
+      validez_oferta_dias: "Días que vale una oferta",
       tope_diario: "Tope diario de pagos automáticos (EUR)",
       tolerancia: "Tolerancia de descuadre (EUR)",
       cobertura_por_tipo: "Cobertura que corresponde a cada tipo de siniestro",
@@ -484,8 +491,9 @@ export function termLabel(section: SectionKey, key: string, line?: RuleLine): st
 
 export function termText(value: Terms[string]): string {
   if (!Array.isArray(value)) return decimal(value);
-  const one = (v: string | Mapping | Sublimit) => {
+  const one = (v: string | Mapping | Sublimit | DeductibleOption) => {
     if (typeof v === "string") return v;
+    if ("vale" in v) return `${v.importe == null ? "–" : eur(v.importe)} (prima × ${decimal(v.vale)})`;
     if ("hasta" in v) return `${v.cobertura}: ${v.hasta == null ? "–" : eur(v.hasta)}`;
     return `${v.tipo}: ${v.cobertura}${v.documentos?.length ? ` (con ${v.documentos.join(" e ")})` : ""}`;
   };

@@ -334,6 +334,9 @@ const PART: Record<string, string> = {
   prima_minima: "Prima mínima",
   automatico_hasta: "Automático hasta",
   franquicia: "Franquicia",
+  otras_franquicias: "Otras franquicias",
+  validez_oferta_dias: "Días que vale una oferta",
+  vale: "prima ×",
   coberturas: "Coberturas",
 };
 const shownValue = (v: string) => (/^-?\d+(\.\d+)?$/.test(v) ? decimal(Number(v)) : v);

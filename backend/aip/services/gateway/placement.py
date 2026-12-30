@@ -14,7 +14,7 @@ from ...reference import is_nif
 from ...rules.matching import Candidate, awaited
 from ...security.crypto import customer_ref
 from ...storage import store_record
-from .deps import fields_of, http
+from .deps import fields_of, form_of, http
 from .sorting import Calls, mentioned
 
 
@@ -81,7 +81,7 @@ async def candidates(
         Candidate(
             id=c.id,
             kind=c.kind,
-            answers=tuple(await mentioned(c.kind, awaited(c.status, c.data or {}), pages, specs, calls)),
+            answers=tuple(await mentioned(form_of(c), awaited(c.status, c.data or {}), pages, specs, calls)),
             by_customer=c.customer_ref in customers,
             by_reference=bool(reference) and c.broker_reference == reference,
             other_reference=bool(reference) and c.broker_reference not in (None, reference),

@@ -12,6 +12,7 @@ import { NoAccess } from "./ui";
 const LABEL: Record<string, string> = {
   "/dashboard": "Resumen del área",
   "/underwriting": "Underwriter Workbench",
+  "/renewals": "Renovaciones",
   "/operations": "Claims y Finanzas",
   "/mails": "Correos sin asignar",
   "/policies": "Pólizas",

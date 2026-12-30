@@ -391,7 +391,7 @@ ALSO_REFERENCE = re.compile(
     r"(?P<ref>(?=[\w/.-]*\d)\w[\w/.-]{1,38}\w)",
     re.IGNORECASE,
 )
-OURS = re.compile(r"(?:SOL|SUP|CLM|PRI|POL|END)-\d{4}-\d+", re.IGNORECASE)
+OURS = re.compile(r"(?:SOL|SUP|CLM|PRI|REN|POL|END|RNV)-\d{4}-\d+", re.IGNORECASE)
 
 
 def broker_reference(text: str) -> str:

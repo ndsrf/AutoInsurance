@@ -38,7 +38,8 @@ AUTOMATIC = frozenset(
         "CLAIM_REJECTED", "REFERRED_TO_SIU", "PAYOUT_VALIDATED", "PAYOUT_BLOCKED", "PAYOUT_REJECTED",
         "TRANSFER_SETTLED", "PAYOUT_COMPLETED", "PREMIUM_LOCATED", "FUNDS_IN_TRANSIT", "BANK_CHECKED",
         "PREMIUM_POSTED_TO_PAS", "RECONCILIATION_REJECTED", "INFO_REQUESTED_AUTOMATICALLY",
-        "BROKER_DEADLINE_PASSED", "MAIL_MATCHED", "ACTIVITY_RESEARCHED",
+        "BROKER_DEADLINE_PASSED", "MAIL_MATCHED", "ACTIVITY_RESEARCHED", "RENEWAL_ASSESSED",
+        "RENEWAL_SENT_TO_PAS", "POLICY_NOT_RENEWED", "POLICY_CHANGED_MEANWHILE",
     }
 )  # fmt: skip
 
@@ -48,6 +49,7 @@ ROUTES = {
     "HUMAN_REVIEW": "revisión humana",
     "SIU": "derivar a SIU",
 }
+RENEWAL = {"RENEW": "renovar", "CHANGE": "renovar con otras condiciones", "LAPSE": "no renovar"}
 FRAUD = {"GREEN": "verde", "AMBER": "ámbar", "RED": "rojo"}
 BANK = {"CONFIRMED": "cobro confirmado", "IN_TRANSIT": "en tránsito", "NOT_FOUND": "sin localizar"}
 
@@ -71,6 +73,8 @@ def describe(details: dict[str, Any]) -> str:
         parts.append(f"{d['agent']} {d['version']}{rules}")
     if "lookups" in d:
         parts.append(f"Consultas: {', '.join(d['lookups']) or 'ninguna'}")
+    if d.get("proposal") in RENEWAL:
+        parts.append(f"Propuesta: {RENEWAL[d['proposal']]}")
     if d.get("route"):
         parts.append(f"Resultado: {ROUTES.get(d['route'], d['route'])}")
     if d.get("correct_route"):
@@ -89,7 +93,9 @@ def describe(details: dict[str, Any]) -> str:
         parts.append(f"Campos: {', '.join(d['fields'])}")
     if "wrong" in d:
         parts.append(f"Mal leídos: {', '.join(d['wrong'])}" if d["wrong"] else "Todo bien leído")
-    parts += [d[k] for k in ("policy_id", "endorsement_id", "reference", "transfer_id") if d.get(k)]
+    parts += [
+        d[k] for k in ("policy_id", "endorsement_id", "renewal_id", "reference", "transfer_id") if d.get(k)
+    ]
     if d.get("replayed"):
         parts.append("El banco reconoció el reintento y no volvió a pagar")
     return ". ".join(str(p).rstrip(".") for p in parts)
@@ -130,6 +136,8 @@ def _case_steps(case: Case, events: list[AuditEvent], notices: list[Notification
     readable = not data.get("shredded")
     if case.kind == "PAYOUT":
         first = _step(case.created_at, "PAYOUT_ORDERED", Mode.AUTOMATIC, case=case)
+    elif case.kind == "RENEWAL":
+        first = _step(case.created_at, "RENEWAL_OPENED", Mode.AUTOMATIC, case=case)
     else:
         first = _step(
             case.created_at,
@@ -184,6 +192,8 @@ def _pas_steps(row: dict[str, Any], posted: bool, case: Case | None) -> list[dic
         out.append(step(row["signed_at"], "SIGNED"))
     if row["status"] == "REJECTED":
         out.append(step(None, "SIGNATURE_REJECTED"))  # el PAS no guarda cuándo
+    if row.get("applied_at"):
+        out.append(step(row["applied_at"], "RENEWAL_IN_FORCE", Mode.AUTOMATIC))
     if row["premium_paid_at"] and not posted:
         out.append(step(row["premium_paid_at"], "PREMIUM_PAID"))
     return out
@@ -212,7 +222,7 @@ def timeline(
             )
     for row in pas:
         source = by_id.get(row["source_case"] or "")
-        if row["id"].startswith("END-") and source and source.kind not in kinds:
+        if row["id"].startswith(("END-", "RNV-")) and source and source.kind not in kinds:
             continue
         steps += _pas_steps(row, row["id"] in posted, source if source and source.kind in kinds else None)
     # Sin fecha, al final: solo ocurre con una firma rechazada, que cierra la póliza.

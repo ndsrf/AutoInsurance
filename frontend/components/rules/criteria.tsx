@@ -2,8 +2,10 @@
 
 import { Button, Empty, Panel } from "../ui";
 import { ConditionList, newCondition } from "./conditions";
-import { INPUT, Labelled, Order } from "./inputs";
-import { THEN, move, ruleText, type Fact, type Rule, type SectionInfo, type Then } from "./model";
+import { INPUT, Labelled, NumberInput, Order } from "./inputs";
+import { THEN, move, ruleText, type Fact, type Changes, type Rule, type SectionInfo, type Then } from "./model";
+
+const NO_CHANGES: Changes = { recargo: null, franquicia: null };
 
 export function CriteriaEditor({
   rules,
@@ -16,6 +18,7 @@ export function CriteriaEditor({
   info: SectionInfo;
   update: (change: (rules: Rule[]) => void) => void;
 }) {
+  const renews = info.actions.includes("cambiar");
   const set = (i: number, change: Partial<Rule>) => update((r) => Object.assign(r[i], change));
   return (
     <Panel title="Criterios">
@@ -51,7 +54,11 @@ export function CriteriaEditor({
             />
             <div className="grid gap-3 sm:grid-cols-[14rem_minmax(0,1fr)]">
               <Labelled label={`Resultado del criterio ${i + 1}`}>
-                <select value={r.entonces} onChange={(e) => set(i, { entonces: e.target.value as Then })} className={INPUT}>
+                <select value={r.entonces} onChange={(e) => {
+                    const entonces = e.target.value as Then;
+                    set(i, { entonces, ...(renews && { cambios: entonces === "cambiar" ? (r.cambios ?? NO_CHANGES) : null }) });
+                  }}
+                   className={INPUT}>
                   {info.actions.map((a) => (
                     <option key={a} value={a}>
                       {THEN[a]}
@@ -73,6 +80,16 @@ export function CriteriaEditor({
                 />
               </Labelled>
             </div>
+            {r.entonces === "cambiar" && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Labelled label={`Recargo del criterio ${i + 1}`} hint="Sobre la prima con la tarifa de hoy: 0,2 es un 20 %. Vacío: ninguno.">
+                  <NumberInput value={r.cambios?.recargo ?? null} onChange={(recargo) => set(i, { cambios: { ...(r.cambios ?? NO_CHANGES), recargo } })} />
+                </Labelled>
+                <Labelled label={`Franquicia del criterio ${i + 1} (EUR)`} hint="Si la póliza ya tiene una mayor, se queda la suya. Vacío: la de siempre.">
+                  <NumberInput value={r.cambios?.franquicia ?? null} onChange={(franquicia) => set(i, { cambios: { ...(r.cambios ?? NO_CHANGES), franquicia } })} />
+                </Labelled>
+              </div>
+            )}
             {r.id && <p className="text-xs text-muted">Código: {r.id}</p>}
           </li>
         ))}
@@ -81,7 +98,7 @@ export function CriteriaEditor({
         <Button
           onClick={() =>
             update((r) =>
-              void r.push({ id: "", si: [newCondition(facts[0])], si_alguna: [], entonces: info.actions[info.actions.length - 1], motivo: "" }),
+              void r.push({ id: "", si: [newCondition(facts[0])], si_alguna: [], entonces: info.actions[info.actions.length - 1], motivo: "", ...(renews && { cambios: null }) }),
             )
           }
         >

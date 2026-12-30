@@ -64,6 +64,7 @@ RULES_RESPONSIBLE = {
     "property": "carlos.qa",
     "life": "lucia.vida",
     "suplementos": "carlos.qa",
+    "renovaciones": "carlos.qa",
     "siniestros": "rosa.claims",
     "pagos": "pablo.finance",
     "primas": "pablo.finance",
@@ -209,6 +210,40 @@ SEED_POLICIES = [
                               "Responsabilidad frente a terceros"],
                "sublimites": {"Rescate": 50_000}},
         premium=1253, deductible=500, signed=True, paid=True, days=(-60, 305),
+    ),
+    # Vencen pronto: una por cada propuesta de renovación, y otra a la que le falta un dato.
+    dict(
+        id="POL-2026-1007", lob="PROPERTY", broker_id="BRK-NORTE",
+        holder_name="Papelería Indautxu SL", holder_nif="B48770018",
+        terms={"actividad": "Comercio", "direccion": SITES["gran via"].address,
+               "anio_construccion": 2009, "cubierta": "Hormigón", "proteccion": "Rociadores",
+               "suma_asegurada": 600_000, "coberturas": ["Incendio", "Agua"]},
+        premium=640, deductible=300, signed=True, paid=True, days=(-280, 85),
+    ),
+    dict(
+        id="POL-2026-1008", lob="PROPERTY", broker_id="BRK-ATLAS",
+        holder_name="Consultora Chamartín SL", holder_nif="B28660024",
+        terms={"actividad": "Oficinas", "direccion": SITES["castellana"].address,
+               "anio_construccion": 2012, "cubierta": "Hormigón", "proteccion": "Rociadores",
+               "suma_asegurada": 900_000, "coberturas": ["Incendio", "Agua"]},
+        premium=720, deductible=300, signed=True, paid=True, days=(-283, 82),
+        claims=((-190, 310), (-120, 260)),
+    ),
+    dict(
+        id="POL-2026-1009", lob="PROPERTY", broker_id="BRK-SUR",
+        holder_name="Maderas Campillo SL", holder_nif="B50550036",
+        terms={"actividad": "Industrial", "direccion": SITES["zuera"].address,
+               "anio_construccion": 2015, "cubierta": "Hormigón", "proteccion": "Rociadores",
+               "suma_asegurada": 800_000, "coberturas": ["Incendio", "Agua", "Robo"]},
+        premium=1900, deductible=300, signed=True, paid=True, days=(-281, 84),
+        claims=((-230, 3100), (-150, 2400), (-90, 1900)),
+    ),
+    dict(
+        id="POL-2026-1010", lob="LIFE", broker_id="BRK-ATLAS",
+        holder_name="Elena Robles Vega", holder_nif="23456789D",
+        terms={"edad": 45, "profesion": "Profesora", "imc": 24.1, "antecedentes": "Ninguno",
+               "capital": 120_000, "coberturas": ["Fallecimiento"]},
+        premium=300, deductible=0, signed=True, paid=True, days=(-279, 86),
     ),
 ]  # fmt: skip
 

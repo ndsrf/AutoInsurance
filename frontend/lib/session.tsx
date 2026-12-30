@@ -172,7 +172,7 @@ export const opensLines = (user: User) => user.kinds.includes("ENDORSEMENT");
 /** Lo que puede abrir como Expediente nuevo. */
 export const canStart = (user: User, lines: Line[]) => [
   ...(opensLines(user) ? lines.filter((l) => l.active).map((l) => l.kind) : []),
-  ...user.kinds.filter((k) => k !== "PAYOUT"),
+  ...user.kinds.filter((k) => k !== "PAYOUT" && k !== "RENEWAL"),
 ];
 
 /** El superusuario lo ve todo, pero el servidor solo le deja cambiar usuarios. */

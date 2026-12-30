@@ -46,6 +46,7 @@ viewer = require(*SCREENS["/rules"])
 editor = require(*SCREENS["/rules"])
 APPROVER = {
     "suplementos": Role.SENIOR_UNDERWRITER,
+    "renovaciones": Role.SENIOR_UNDERWRITER,
     "siniestros": Role.SENIOR_CLAIMS,
     "pagos": Role.SENIOR_FINANCE,
     "primas": Role.SENIOR_FINANCE,
@@ -550,10 +551,10 @@ async def _mine(s: AsyncSession, ident: Identity, sections: list[str], active: P
     """Las secciones que esta persona puede aprobar: con el rol y con Autorización en el área."""
     out = []
     for section in sections:
-        # Los Suplementos no son de un solo ramo: basta con tener Autorización en alguno. En un Ramo que todavía
+        # Los Suplementos y las renovaciones no son de un solo ramo: basta con tener Autorización en alguno. En un Ramo que todavía
         # no existe no la puede tener nadie.
         new = section not in active.sections() and not is_claims(section)
-        area = None if section == "suplementos" or new else kind_of(section)
+        area = None if section in ("suplementos", "renovaciones") or new else kind_of(section)
         if approver(section) not in ident.roles:
             continue
         if authority.denial(await staffing.authority_of(s, ident.sub, area), area):

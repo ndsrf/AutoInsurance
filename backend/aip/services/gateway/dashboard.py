@@ -32,7 +32,7 @@ EVENTS = dashboard.TIMELINE | set(dashboard.ACTIONS) | {"CLAIM_ASSESSED"}
 def _in_area(area: str) -> ColumnElement[bool]:
     if area == "UNDERWRITING":
         # Los Ramos no son una lista fija: lo suyo es todo lo que no es de los demás.
-        return or_(Case.kind == "ENDORSEMENT", Case.kind.not_in(FIXED))
+        return or_(Case.kind.in_(["ENDORSEMENT", "RENEWAL"]), Case.kind.not_in(FIXED))
     return Case.kind.in_(["CLAIM"] if area == "CLAIMS" else ["PAYOUT", "PREMIUM"])
 
 

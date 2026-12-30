@@ -73,7 +73,7 @@ class Verdict:
 
     def outcome(self) -> str:
         """La más estricta gana."""
-        for then in ("rechazar", "siu"):
+        for then in ("rechazar", "no_renovar", "siu", "cambiar"):
             if self.of(then):
                 return then
         return "revisar" if self.reviews() else "aprobar"
@@ -223,6 +223,13 @@ def _over(section: str, package: Package, data: Data) -> list[str]:
         if data.values["diferencia"] <= terms.tolerancia:
             return []
         return [f"Descuadre de {euros(off, signed=True)} respecto a la prima del PAS"]
+    if section == "renovaciones":
+        moved = data.values.get("variacion_prima")
+        if moved is None or abs(moved) <= terms.variacion_automatica:
+            return []
+        return [
+            f"La prima cambia un {moved:+.0%}, por encima del límite automático ({terms.variacion_automatica:.0%})"
+        ]
     name, text = _limited(section, package)
     value = data.values.get(name)
     if value is not None and float(value) > terms.automatico_hasta:
@@ -349,7 +356,7 @@ def try_example(section: str, package: Package, case: Example) -> dict[str, Any]
         "premium_expected": case.esperado.prima,
         "premium": premium,
         "fired": [f.rule.id for f in verdict.fired],
-        "reasons": [f.reason for f in verdict.of("rechazar") + verdict.of("siu")] + verdict.reviews(),
+        "reasons": [f.reason for f in verdict.fired if f.rule.entonces != "revisar"] + verdict.reviews(),
         "ok": ok,
     }
 

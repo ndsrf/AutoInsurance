@@ -1,0 +1,218 @@
+"""Qué se propone cuando vence una póliza: renovar igual, cambiar condiciones o no renovar (ADR 024).
+
+Tres pasos: qué siniestros ha tenido, qué prima sale con la tarifa de hoy y qué dicen los criterios de la Compañía.
+Los controles que ningún paquete quita: cambiar condiciones o no renovar lo firma siempre una persona, y con menos
+de dos meses por delante ya no se puede dejar de renovar.
+"""
+
+import calendar
+from collections.abc import Iterable
+from datetime import date, timedelta
+from typing import Any
+
+from ..contracts import (
+    ClaimsRecord,
+    Decision,
+    Evidence,
+    Extraction,
+    Gap,
+    Rating,
+    RenewalOutcome,
+    RenewalProposal,
+    Route,
+)
+from ..llm.schemas import FieldSpec
+from ..rulebook import Package, section_of
+from . import company
+from .engine import Data, judge
+
+SECTION = "renovaciones"
+# Cuentan lo aceptado y lo que sigue abierto, por lo que se ha reclamado. Lo rechazado no ha costado nada, y lo que
+# investiga SIU va aparte: puede no pagarse nunca.
+ACCEPTED = frozenset({"PAYMENT_PENDING", "PAYMENT_BLOCKED", "PAID"})
+IGNORED = frozenset({"REJECTED"})
+SIU = "SIU"
+SAME = "Sin cambios que revisar: se propone renovar"
+
+
+# --- Fechas ---------------------------------------------------------------------------------------------------------------
+def notice_limit(expires: date) -> date:
+    """Último día para comunicar que no se renueva: dos meses antes (artículo 22 de la Ley de Contrato de Seguro)."""
+    year, month = (
+        (expires.year, expires.month - 2) if expires.month > 2 else (expires.year - 1, expires.month + 10)
+    )
+    return date(year, month, min(expires.day, calendar.monthrange(year, month)[1]))
+
+
+def is_due(expires: date, today: date, package: Package) -> bool:
+    if package.renovaciones is None:
+        return False
+    return today <= expires <= today + timedelta(days=package.renovaciones.condiciones.buscar_con_dias)
+
+
+def next_period(expires: date) -> tuple[date, date]:
+    """El siguiente empieza al día siguiente y dura lo mismo que una póliza nueva."""
+    start = expires + timedelta(days=1)
+    return start, start + timedelta(days=365)
+
+
+# --- Siniestros -------------------------------------------------------------------------------------------------------------
+def claims_record(claims: Iterable[dict[str, Any]], policy: dict[str, Any]) -> ClaimsRecord:
+    """Los del periodo que vence, según el día en que ocurrieron."""
+    mine = [
+        c
+        for c in claims
+        if policy["effective_from"] <= c["occurred"] <= policy["effective_to"] and c["status"] not in IGNORED
+    ]
+    counted = [c for c in mine if c["status"] != SIU]
+    amount = round(sum(c["amount"] for c in counted), 2)
+    return ClaimsRecord(
+        count=len(counted),
+        amount=amount,
+        ratio=round(amount / policy["premium"], 4),
+        open=sum(c["status"] not in ACCEPTED for c in counted),
+        siu=len(mine) - len(counted),
+    )
+
+
+def with_own_claims(enrichment: dict[str, Any], record: ClaimsRecord) -> dict[str, Any]:
+    """La fuente externa puede no tener todavía lo que ya sabemos aquí. Cuenta el mayor, no la suma: es lo mismo dos veces."""
+    lookups = enrichment.get("lookups") or {}
+    found = lookups.get("siniestralidad")
+    if not found or found.get("count", 0) >= record.count:
+        return enrichment
+    return {**enrichment, "lookups": {**lookups, "siniestralidad": {**found, "count": record.count}}}
+
+
+# --- Datos de la póliza --------------------------------------------------------------------------------------------------------
+AGE = "edad"  # el único dato que cambia solo con el tiempo
+KNOWN, OLDER, MISSING = "Consta en la póliza", "Un año más que en la póliza", "la póliza no lo guarda"
+
+
+def policy_extraction(policy: dict[str, Any], specs: Iterable[FieldSpec]) -> Extraction:
+    """Los datos de la póliza como si los hubiera leído el Agente de extracción. Lo que no guarda se puede pedir."""
+    known = {**policy["terms"], "tomador": policy["holder_name"], "nif": policy["holder_nif"]}
+    known["efecto"] = next_period(date.fromisoformat(policy["effective_to"]))[0].isoformat()
+    fields = {}
+    for spec in specs:
+        value, note = known.get(spec.name), KNOWN
+        if value is None:
+            fields[spec.name] = Evidence(note=MISSING, gap=Gap.ABSENT)
+            continue
+        if spec.name == AGE:
+            value, note = int(value) + 1, OLDER
+        fields[spec.name] = Evidence(value=value, confidence=1.0, verified=True, note=note)
+    return Extraction(fields=fields)
+
+
+def up_to_date(ex: Extraction, policy: dict[str, Any], specs: Iterable[FieldSpec]) -> Extraction:
+    """La póliza puede cambiar mientras alguien decide. Lo que ha dicho el bróker o ha escrito una persona se queda."""
+    fresh = policy_extraction(policy, specs).fields
+    kept = {n: e for n, e in ex.fields.items() if e.note not in (KNOWN, OLDER, MISSING)}
+    return ex.model_copy(update={"fields": fresh | kept})
+
+
+def renewed_terms(policy: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
+    """Lo que guardará la póliza: sus coberturas y sublímites de siempre, con los datos al día."""
+    skip = {"tomador", "nif", "efecto"}
+    return {**policy["terms"], **{k: v for k, v in values.items() if k not in skip}}
+
+
+# --- Propuesta ------------------------------------------------------------------------------------------------------------------
+def tariff(rating: Rating, added: int, package: Package, lob: str) -> Rating:
+    """La tarifa cuenta las coberturas de una póliza nueva. Las que añadió un Suplemento pagan el mismo recargo que entonces."""
+    if not added:
+        return rating
+    factor = round(1 + package.section(section_of(lob)).prima.recargo_por_cobertura * added, 4)
+    step = {"label": f"Coberturas añadidas en Suplementos ({added})", "factor": factor}
+    return rating.model_copy(
+        update={"premium": round(rating.premium * factor, 2), "breakdown": [*rating.breakdown, step]}
+    )
+
+
+def propose(
+    lob: str,
+    ex: Extraction,
+    enrichment: dict[str, Any],
+    policy: dict[str, Any],
+    record: ClaimsRecord,
+    package: Package,
+    renewal_rules: Package,
+    minimum: float,
+    added: int = 0,
+) -> tuple[Rating | None, RenewalProposal, Decision]:
+    """`package`: la tarifa y los criterios del Ramo. `renewal_rules`: los de renovación; solo son otras si la Compañía ha
+    retirado el Ramo. `added`: coberturas que añadieron los Suplementos firmados."""
+    rating, cover = company.underwrite(lob, ex, enrichment, package, minimum)
+    if rating:
+        rating = tariff(rating, added, package, lob)
+    was = float(policy["premium"])
+    moved = round(rating.premium / was - 1, 4) if rating else None
+    verdict = judge(
+        SECTION,
+        renewal_rules,
+        Data(
+            {
+                "ramo": section_of(lob),
+                "siniestros": record.count,
+                "importe_siniestros": record.amount,
+                "siniestralidad": record.ratio,
+                "siniestros_abiertos": record.open,
+                "siniestros_en_siu": record.siu,
+                "prima_cobrada": policy.get("premium_paid_at") is not None,
+                "prima_actual": was,
+                "prima_tarifa": rating.premium if rating else None,
+                "variacion_prima": moved,
+            }
+        ),
+    )
+    against = [f.reason for f in verdict.of("no_renovar")]
+    if section_of(lob) not in renewal_rules.sections():
+        against.insert(0, "La Compañía ya no ofrece este ramo")
+    # Lo que hoy no se aceptaría como póliza nueva tampoco se renueva sin más.
+    rejected = [
+        r for r in cover.reasons if cover.route == Route.AUTO_REJECT or r.startswith(company.REJECTION)
+    ]
+    against += [r.removeprefix(company.REJECTION) for r in rejected]
+    changes = verdict.of("cambiar")
+
+    outcome = RenewalOutcome.LAPSE if against else RenewalOutcome.CHANGE if changes else RenewalOutcome.RENEW
+    premium, deductible, loading = rating.premium if rating else None, float(policy["deductible"]), 0.0
+    if outcome == RenewalOutcome.CHANGE:
+        asked = [c for f in changes if (c := getattr(f.rule, "cambios", None))]
+        loading = round(sum(c.recargo or 0 for c in asked), 4)
+        deductible = max([deductible, *(c.franquicia for c in asked if c.franquicia is not None)])
+        if premium is not None:
+            premium = round(premium * (1 + loading), 2)
+    proposal = RenewalProposal(
+        outcome=outcome,
+        premium_before=was,
+        premium=premium,
+        loading=loading,
+        deductible_before=float(policy["deductible"]),
+        deductible=deductible,
+        claims=record,
+        added=added,
+        notice_limit=notice_limit(date.fromisoformat(policy["effective_to"])).isoformat(),
+    )
+
+    reasons = [f"Propuesta de no renovar. {r}" for r in against]
+    if outcome == RenewalOutcome.CHANGE:
+        reasons += [f"Propuesta de cambiar condiciones. {f.reason}" for f in changes]
+    if cover.route == Route.HUMAN_REVIEW:
+        reasons += [r for r in cover.reasons if r not in rejected]
+    reasons += verdict.reviews()
+    if reasons:
+        return rating, proposal, Decision(route=Route.HUMAN_REVIEW, reasons=list(dict.fromkeys(reasons)))
+    return rating, proposal, Decision(route=Route.AUTO_APPROVE, reasons=[SAME])
+
+
+def lapse_blocker(today: date, limit: str) -> str | None:
+    """Por qué ya no se puede dejar de renovar."""
+    day = date.fromisoformat(limit)
+    if today <= day:
+        return None
+    return (
+        f"El plazo para no renovar acabó el {day:%d/%m/%Y}, dos meses antes del vencimiento: "
+        "ofrece la renovación"
+    )

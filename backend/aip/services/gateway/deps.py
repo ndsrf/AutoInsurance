@@ -45,6 +45,11 @@ def check_visible(case: Case | None, ident: Identity) -> Case:
     return case
 
 
+def form_of(case: Case) -> str:
+    """De qué trámite son sus campos. Una renovación usa los del Ramo de su póliza."""
+    return ((case.data or {}).get("policy") or {})["lob"] if case.kind == "RENEWAL" else case.kind
+
+
 async def require_authority(
     s: AsyncSession, ident: Identity, area: str | None, amount: float | None = None
 ) -> None:
@@ -59,7 +64,8 @@ def area_of(case: Case) -> str | None:
     if case.kind in authority.AREAS or is_line(case.kind):
         return case.kind
     data = case.data or {}
-    return (data.get("review") or {}).get("area") or (data.get("product") or {}).get("lob")
+    known = (data.get("review") or {}).get("area") or (data.get("product") or {}).get("lob")
+    return known or (form_of(case) if case.kind == "RENEWAL" else None)
 
 
 async def require_case_authority(
@@ -101,7 +107,7 @@ async def fields_of(s: AsyncSession, case: Case) -> tuple[FieldSpec, ...]:
     """Los de las reglas que el Expediente tiene fijadas. Lo que no se aplica a ese riesgo no es obligatorio."""
     read = ((case.data or {}).get("extraction") or {}).get("fields", {})
     values = {k: f["value"] for k, f in read.items() if f.get("value") is not None}
-    return fields(case.kind, await rulebook_store.of_case(s, case), values, fits_of(case))
+    return fields(form_of(case), await rulebook_store.of_case(s, case), values, fits_of(case))
 
 
 def counter(s: AsyncSession, source: str, digest: str) -> Tracer:

@@ -4,9 +4,20 @@ Un Ramo `ciber` abre Expedientes de tipo `CIBER`. Lo que no es un trámite fijo 
 Property y Life; si la Compañía lo tiene o no lo dice su paquete de reglas.
 """
 
-FIXED = ("ENDORSEMENT", "CLAIM", "PAYOUT", "PREMIUM")
+FIXED = ("ENDORSEMENT", "CLAIM", "PAYOUT", "PREMIUM", "RENEWAL")
 # Nombres que ya significan otra cosa para la Clasificación o para los permisos.
-RESERVED = {*FIXED, "MEDICAL", "REPORT", "INVOICE", "NODATA", "OTHER", "UNKNOWN", "APPLICATION", "RAMOS"}
+RESERVED = {
+    *FIXED,
+    "MEDICAL",
+    "REPORT",
+    "INVOICE",
+    "NODATA",
+    "OTHER",
+    "UNKNOWN",
+    "APPLICATION",
+    "RAMOS",
+    "RENOVACIONES",
+}
 CLAIMS = "siniestros_"  # prefijo de la sección de un Ramo con reglas de siniestros propias
 # Seguros de personas: en ellos un rechazo es siempre una propuesta, lo escriba como lo escriba la Compañía.
 ON_PEOPLE = {"life"}

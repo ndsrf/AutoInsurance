@@ -20,6 +20,7 @@ class Kind(StrEnum):
     CLAIM = "CLAIM"
     PAYOUT = "PAYOUT"
     PREMIUM = "PREMIUM"
+    RENEWAL = "RENEWAL"
 
 
 KindCode = Annotated[str, StringConstraints(pattern=lines.KIND)]
@@ -356,6 +357,36 @@ class Fit(BaseModel):
     terms: list[str] | None = None  # None: nadie ha contestado
 
 
+class ClaimsRecord(BaseModel):
+    """Los siniestros de una póliza en el periodo que vence. Solo cifras: quien suscribe no ve los siniestros."""
+
+    count: int = 0
+    amount: float = 0  # lo pagado y lo que sigue abierto
+    ratio: float = 0  # importe entre la prima del periodo
+    open: int = 0
+    siu: int = 0  # derivados a SIU: no cuentan en lo anterior
+
+
+class RenewalOutcome(StrEnum):
+    RENEW = "RENEW"
+    CHANGE = "CHANGE"  # con recargo o con otra Franquicia
+    LAPSE = "LAPSE"  # no renovar
+
+
+class RenewalProposal(BaseModel):
+    """Lo que proponen las reglas. Con `LAPSE`, la prima es la que saldría si una persona decide renovar."""
+
+    outcome: RenewalOutcome
+    premium_before: float
+    premium: float | None = None  # None: falta un dato para calcularla
+    loading: float = 0  # recargo ya incluido, en proporción
+    deductible_before: float
+    deductible: float
+    claims: ClaimsRecord
+    added: int = 0  # coberturas que añadieron los Suplementos: pagan su recargo
+    notice_limit: str  # después de ese día ya no se puede dejar de renovar
+
+
 class ReviewRequest(BaseModel):
     action: Action
     justification: str = ""
@@ -440,6 +471,12 @@ class CaseResult(BaseModel):
     status: str
     reference: str | None = None
     reasons: list[str] = []
+
+
+class RenewalInput(CaseInput):
+    """`kind` es el Ramo de la póliza: de él salen los campos, las Consultas y la tarifa."""
+
+    policy_id: str
 
 
 class PayoutInput(BaseModel):

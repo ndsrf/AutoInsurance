@@ -1,5 +1,5 @@
 /** Los trámites del producto. Cada Ramo añade el suyo: `CIBER`. */
-export type FixedKind = "ENDORSEMENT" | "CLAIM" | "PAYOUT" | "PREMIUM";
+export type FixedKind = "ENDORSEMENT" | "CLAIM" | "PAYOUT" | "PREMIUM" | "RENEWAL";
 export type Kind = FixedKind | (string & {});
 
 export interface Line {
@@ -198,7 +198,31 @@ export interface Research {
   }[];
 }
 
+/** Lo que proponen las reglas al vencer una póliza. Con `LAPSE`, la prima es la que saldría si se renueva. */
+export interface RenewalProposal {
+  outcome: "RENEW" | "CHANGE" | "LAPSE";
+  premium_before: number;
+  premium: number | null;
+  loading: number;
+  deductible_before: number;
+  deductible: number;
+  claims: { count: number; amount: number; ratio: number; open: number; siu: number };
+  notice_limit: string;
+}
+
+export interface RenewalRow {
+  policy_id: string;
+  lob: string;
+  holder_name: string;
+  effective_to: string;
+  days_left: number;
+  notice_limit: string;
+  case: CaseRow | null;
+  proposal: RenewalProposal | null;
+}
+
 export interface CaseData {
+  renewal?: RenewalProposal;
   shredded?: boolean;
   extraction?: {
     fields: Record<string, Evidence>;

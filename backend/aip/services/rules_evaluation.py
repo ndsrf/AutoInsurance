@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-from ..contracts import AgentConfig, Extraction, Route
+from ..contracts import AgentConfig, ClaimsRecord, Extraction, Route
 from ..db import Case, RuleVersion
 from ..evals.runner import (
     DATASET,
@@ -21,7 +21,7 @@ from ..lines import is_line
 from ..llm.client import extract
 from ..registry import MATCHING, agent_for
 from ..rulebook import Package, section_of
-from ..rules import claims, company, fitting
+from ..rules import claims, company, fitting, renewals
 from ..rules.engine import try_example, untried
 from ..rules.finance import RULES_ENGINE
 from ..rules.form import fields
@@ -109,12 +109,29 @@ def _premium(case: Case, p: Package, _: float) -> tuple[str, float | None]:
     return str(Route.HUMAN_REVIEW if found else Route.AUTO_APPROVE), None
 
 
+def _renewal(case: Case, p: Package, minimum: float) -> tuple[str, float | None]:
+    was = case.data["renewal"]
+    _, found, _ = renewals.propose(
+        case.data["policy"]["lob"],
+        Extraction(**case.data["extraction"]),
+        case.data["enrichment"],
+        case.data["policy"],
+        ClaimsRecord(**was["claims"]),
+        p,
+        p,
+        minimum,
+        was["added"],
+    )
+    return str(found.outcome), found.premium
+
+
 Replay = Callable[[Case, Package, float], tuple[str, float | None]]
 # Cómo se vuelve a decidir cada tipo y qué datos hacen falta. Un Suplemento no guarda los suficientes.
 REPLAYS: dict[str, tuple[Replay, tuple[str, ...]]] = {
     "CLAIM": (_claim, ("extraction", "policy", "fraud")),
     "PAYOUT": (_payout, ("payout",)),
     "PREMIUM": (_premium, ("reconciliation",)),
+    "RENEWAL": (_renewal, ("extraction", "enrichment", "policy", "renewal")),
 }
 
 
@@ -125,11 +142,19 @@ def _replay_of(kind: str) -> tuple[Replay, tuple[str, ...]] | None:
     return APPLICATION if is_line(kind) else REPLAYS.get(kind)
 
 
+def _lob(case: Case) -> str:
+    """El Ramo del que trata, también si es de una póliza."""
+    of_policy = case.kind in ("CLAIM", "RENEWAL")
+    return ((case.data or {}).get("policy") or {}).get("lob") if of_policy else case.kind
+
+
 def _replayable(case: Case, packages: Sequence[Package]) -> bool:
     data, how = case.data or {}, _replay_of(case.kind)
     if how is None or not all(data.get(k) is not None for k in how[1]):
         return False
-    lob = (data.get("policy") or {}).get("lob") if case.kind == "CLAIM" else case.kind
+    if case.kind == "RENEWAL" and any(p.renovaciones is None for p in packages):
+        return False
+    lob = _lob(case)
     if lob and is_line(lob) and any(section_of(lob) not in p.sections() for p in packages):
         return False  # uno de los dos no tiene ese ramo: no hay nada que comparar
     return case.kind != "PREMIUM" or None not in (
@@ -151,7 +176,8 @@ def impact(
         if how is None or not _replayable(case, (active, draft)):
             skipped += 1
             continue
-        replay, low = how[0], minimum.get(agent_for(case.kind), 1.0)
+        kind = _lob(case) if case.kind == "RENEWAL" else case.kind
+        replay, low = how[0], minimum.get(agent_for(kind), 1.0)
         (before, was), (after, now) = replay(case, active, low), replay(case, draft, low)
         k = kinds.setdefault(
             case.kind,

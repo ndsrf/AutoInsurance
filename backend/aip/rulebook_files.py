@@ -10,7 +10,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from .rulebook import SECTIONS, Condition, Package, problems
+from .rulebook import OPTIONAL, SECTIONS, Condition, Package, problems
 from .rulebook_v1 import OLD
 
 HEADER = "paquete.yaml"
@@ -55,7 +55,7 @@ _Loader.add_constructor("tag:aip,2026:si_no", lambda _, node: node.value != "no"
 
 
 PARTS = ("condiciones.yaml", "criterios.yaml", "casos.yaml")
-FILES = [HEADER, *(f"{s}/{part}" for s in SECTIONS for part in PARTS)]
+FILES = [HEADER, *(f"{s}/{part}" for s in SECTIONS if s not in OPTIONAL for part in PARTS)]
 
 
 def _cover_files(folder: str, card: bool = True) -> dict[str, bool]:
@@ -155,6 +155,8 @@ def parse(files: dict[str, str]) -> Package:
         raise InvalidPackage(["El paquete es demasiado grande"])
     names = list(dict.fromkeys(m[1] for n in sorted(files) if (m := LINE.fullmatch(n))))
     needed = dict.fromkeys(FILES, True)
+    given = [s for s in SECTIONS if s not in OPTIONAL or any(n.startswith(f"{s}/") for n in files)]
+    needed |= {f"{s}/{part}": True for s in given for part in PARTS}
     # Lo que se exportó antes del formato 2 se puede seguir importando.
     old = [s for s in OLD if any(n.startswith(f"{s}/") for n in files)]
     for s in old:
@@ -172,7 +174,7 @@ def parse(files: dict[str, str]) -> Package:
     if clash := set(header) & {*SECTIONS, *OLD, "ramos"}:
         raise InvalidPackage([f"{HEADER}: {', '.join(sorted(clash))} va en su carpeta"])
     content: dict[str, Any] = dict(header)
-    for s in [*SECTIONS, *old]:
+    for s in [*given, *old]:
         content[s] = _section(read, s, priced=s in old)
     content["ramos"] = [
         {
@@ -224,11 +226,14 @@ def _field(f: dict[str, Any]) -> dict[str, Any]:
 
 
 def _rule(r: dict[str, Any]) -> dict[str, Any]:
-    return {
+    out = {
         k: [str(Condition(**c)) for c in v] if k in ("si", "si_alguna", "solo_si") else v
         for k, v in r.items()
         if v
     }
+    if changes := out.get("cambios"):
+        out["cambios"] = {k: v for k, v in changes.items() if v is not None}
+    return out
 
 
 def _step(s: dict[str, Any]) -> dict[str, Any]:
@@ -266,7 +271,7 @@ def dump(p: Package) -> dict[str, str]:
     """Los ficheros del paquete. `parse(dump(p)) == p`."""
     raw = p.model_dump()
     out = {HEADER: _text({k: raw[k] for k in ("formato", "compania", "nombre")})}
-    for s in SECTIONS:
+    for s in (s for s in SECTIONS if raw[s]):
         out |= _dump_section(raw[s], s)
     for line in raw.get("ramos", []):
         folder = f"ramos/{line['id']}"

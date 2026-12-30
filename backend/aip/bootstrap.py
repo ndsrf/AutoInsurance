@@ -255,12 +255,40 @@ async def seed() -> None:
         await put(BankAccount, [{"holder": h, "iban": i} for h, i in [*BENEFICIARIES, FRAUD_BENEFICIARY]])
         cases, reviews = _history()
         await put(Case, cases)
+        await put(Case, _past_claims(policies))
         await put(QaReview, reviews)
         await s.commit()
 
 
 def _ago(days: int) -> datetime:
     return datetime.now(UTC) - timedelta(days=days)
+
+
+def _past_claims(policies: list[dict]) -> list[dict]:
+    """Los siniestros ya pagados de las pólizas que vencen pronto."""
+    return [
+        {
+            "id": f"HIS-2026-{p['id'][-4:]}{n}",
+            "kind": "CLAIM",
+            "namespace": config.NS_CLAIMS,
+            "channel": "EMAIL",
+            "broker_id": p["broker_id"],
+            "policy_id": p["id"],
+            "title": p["holder_name"],
+            "status": "PAID",
+            "route": "AUTO_APPROVE",
+            "amount": Decimal(amount),
+            "config_version": "v1",
+            "qa_sampled": False,
+            "data": {},
+            "created_at": _ago(-day),
+            "updated_at": _ago(-day),
+            "closed_at": _ago(-day),
+            "seeded": True,
+        }
+        for p in policies
+        for n, (day, amount) in enumerate(p.get("claims", ()), 1)
+    ]
 
 
 def _history() -> tuple[list[dict], list[dict]]:

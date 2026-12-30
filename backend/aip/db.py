@@ -430,6 +430,29 @@ class Endorsement(Base):
     created_at: Mapped[datetime] = created()
 
 
+class Renewal(Base):
+    """El periodo siguiente de una póliza. Se firma antes y entra en vigor cuando acaba el anterior."""
+
+    __tablename__ = "renewals"
+    __table_args__ = {"schema": "pas"}
+    id: Mapped[str] = mapped_column(primary_key=True)
+    policy_id: Mapped[str] = mapped_column(ForeignKey("pas.policies.id"), index=True)
+    status: Mapped[str]
+    terms: Mapped[dict[str, Any]]
+    premium: Mapped[Decimal]
+    deductible: Mapped[Decimal]
+    effective_from: Mapped[date]
+    effective_to: Mapped[date]
+    rules_version: Mapped[str | None]
+    signed_at: Mapped[datetime | None]
+    premium_paid_at: Mapped[datetime | None]
+    source_case: Mapped[str | None]
+    created_at: Mapped[datetime] = created()
+    applied_at: Mapped[datetime | None]
+    # El periodo al que sustituyó: un siniestro de entonces se paga con aquellas condiciones.
+    previous: Mapped[dict[str, Any] | None]
+
+
 class PasIdempotency(Base):
     __tablename__ = "idempotency_keys"
     __table_args__ = {"schema": "pas"}

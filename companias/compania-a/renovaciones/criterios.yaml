@@ -1,0 +1,40 @@
+# Cambiar condiciones o no renovar lo firma siempre una persona. Cifras ficticias.
+- id: siniestralidad-insostenible
+  si:
+    - siniestralidad > 3
+    - siniestros >= 3
+  entonces: no_renovar
+  motivo: "Siniestros en el periodo: {siniestros}, con una siniestralidad del {siniestralidad}"
+
+- id: siniestralidad-alta
+  si:
+    - siniestralidad > 0.7
+  entonces: cambiar
+  cambios: {recargo: 0.2}
+  motivo: "Siniestralidad del {siniestralidad}, por encima del {limite}"
+
+- id: siniestros-frecuentes
+  si:
+    - siniestros >= 2
+    - ramo = property
+  entonces: cambiar
+  cambios: {franquicia: 600}
+  motivo: "Siniestros en el periodo: {siniestros}"
+
+- id: siniestro-en-siu
+  si:
+    - siniestros_en_siu > 0
+  entonces: revisar
+  motivo: Tiene un siniestro derivado a SIU
+
+- id: siniestro-abierto
+  si:
+    - siniestros_abiertos > 0
+  entonces: revisar
+  motivo: Tiene siniestros sin cerrar, que pueden cambiar la siniestralidad
+
+- id: prima-sin-cobrar
+  si:
+    - prima_cobrada = no
+  entonces: revisar
+  motivo: La prima de este periodo no consta cobrada

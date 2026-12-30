@@ -1,0 +1,20 @@
+- id: siniestralidad
+  si:
+    - siniestralidad > 1.5
+  entonces: no_renovar
+  motivo: "Siniestralidad del {siniestralidad}"
+
+- id: algun-siniestro
+  si:
+    - siniestros >= 1
+  entonces: cambiar
+  cambios: {recargo: 0.1, franquicia: 500}
+  motivo: "Siniestros en el periodo: {siniestros}"
+
+- id: algo-pendiente
+  si_alguna:
+    - siniestros_abiertos > 0
+    - siniestros_en_siu > 0
+    - prima_cobrada = no
+  entonces: revisar
+  motivo: Tiene un siniestro o la prima pendientes

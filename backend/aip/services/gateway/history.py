@@ -49,13 +49,18 @@ async def policy_history(policy_id: str, s: Db, ident: Identity = Depends(casewo
     endorsements = [
         e for e in await http("GET", f"{config.PAS_URL}/endorsements") if e["policy_id"] == policy_id
     ]
-    # La prima de un Suplemento se concilia con la referencia del Suplemento.
-    references = [policy_id, *(e["id"] for e in endorsements)]
+    renewals = await http("GET", f"{config.PAS_URL}/renewals", params={"policy_id": policy_id})
+    # Su primera prima: la de cada renovación es un cobro aparte, con su propio número.
+    if applied := [r for r in renewals if r["applied_at"]]:
+        first = min(applied, key=lambda r: r["effective_from"])["previous"]
+        policy = {**policy, "premium_paid_at": first["premium_paid_at"]}
+    # La prima de un Suplemento o de una renovación se concilia con su referencia.
+    references = [policy_id, *(x["id"] for x in [*endorsements, *renewals])]
     cases = list(
         await s.scalars(select(Case).where(Case.policy_id.in_(references)).order_by(Case.created_at))
     )
     return {
         "policy": {k: v for k, v in policy.items() if k != "holder_nif"},
         "cases": [case_view(c) for c in cases if opens(ident, c.kind)],
-        **await _timeline(s, cases, ident, [policy, *endorsements]),
+        **await _timeline(s, cases, ident, [policy, *endorsements, *renewals]),
     }

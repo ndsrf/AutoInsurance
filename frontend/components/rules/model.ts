@@ -2,10 +2,10 @@ import { KIND, eur, num } from "@/lib/format";
 import type { User } from "@/lib/types";
 
 /** La forma del paquete de reglas, con los nombres de `backend/aip/rulebook.py`. */
-export type FixedKey = "suplementos" | "siniestros" | "pagos" | "primas";
+export type FixedKey = "suplementos" | "renovaciones" | "siniestros" | "pagos" | "primas";
 /** Las fijas, una por cada Ramo y otra si tiene reglas de siniestros propias: `ciber` y `siniestros_ciber`. */
 export type SectionKey = string;
-export type Then = "rechazar" | "revisar" | "siu";
+export type Then = "rechazar" | "revisar" | "siu" | "cambiar" | "no_renovar";
 export type Outcome = "aprobar" | Then;
 export type FactType = "texto" | "numero" | "dinero" | "proporcion" | "si_no" | "opcion";
 export type Operator = "<" | "<=" | ">" | ">=" | "=" | "!=" | "contiene" | "en";
@@ -22,6 +22,13 @@ export interface Rule {
   si_alguna: Condition[];
   entonces: Then;
   motivo: string;
+  /** Solo al renovar, con `cambiar`. */
+  cambios?: Changes | null;
+}
+/** Una proporción sobre la prima y la Franquicia mínima. */
+export interface Changes {
+  recargo: number | null;
+  franquicia: number | null;
 }
 export type FieldType = Exclude<FactType, "proporcion"> | "entero";
 export interface Grouping {
@@ -135,7 +142,10 @@ export interface RuleLine extends Section {
   rechazo: "automatico" | "propuesta";
   siniestros: Section | null;
 }
-export type Content = { formato: number; compania: string; nombre: string; ramos: RuleLine[] } & Record<FixedKey, Section>;
+export type Content = { formato: number; compania: string; nombre: string; ramos: RuleLine[] } & Record<Exclude<FixedKey, "renovaciones">, Section> & {
+    /** Las reglas anteriores a las renovaciones no la tienen. */
+    renovaciones?: Section | null;
+  };
 
 export interface Fact {
   name: string;
@@ -254,7 +264,7 @@ export interface Catalogue {
   versions: Version[];
 }
 
-export const SECTION_KEYS: FixedKey[] = ["suplementos", "siniestros", "pagos", "primas"];
+export const SECTION_KEYS: FixedKey[] = ["suplementos", "renovaciones", "siniestros", "pagos", "primas"];
 const CLAIMS = "siniestros_";
 const isFixed = (key: string): key is FixedKey => (SECTION_KEYS as string[]).includes(key);
 export const isLineClaims = (key: SectionKey) => key.startsWith(CLAIMS);
@@ -262,9 +272,8 @@ export const lineOf = (content: Content, key: SectionKey) =>
   isFixed(key) ? undefined : content.ramos.find((x) => x.id === (isLineClaims(key) ? key.slice(CLAIMS.length) : key));
 
 export function sectionOf(content: Content, key: SectionKey): Section {
-  if (isFixed(key)) return content[key];
   const line = lineOf(content, key);
-  const found = isLineClaims(key) ? line?.siniestros : line;
+  const found = isFixed(key) ? content[key] : isLineClaims(key) ? line?.siniestros : line;
   if (!found) throw new Error(`No hay ninguna sección ${key}`);
   return found;
 }
@@ -276,9 +285,9 @@ export function sectionsOf(content: Content, { sections, new_line: known }: Cata
   const lines = content.ramos;
   const active = new Set(sections.filter((s) => !isFixed(s.key)).map((s) => s.key));
   const fixed = sections
-    .filter((s) => isFixed(s.key))
+    .filter((s) => isFixed(s.key) && content[s.key])
     .map((s) =>
-      s.key !== "suplementos"
+      s.key !== "suplementos" && s.key !== "renovaciones"
         ? s
         : {
             ...s,
@@ -392,12 +401,16 @@ export const THEN: Record<Outcome, string> = {
   revisar: "que lo mire una persona",
   rechazar: "rechazar",
   siu: "derivar a SIU",
+  cambiar: "proponer otras condiciones",
+  no_renovar: "proponer no renovar",
 };
 export const DECISION: Record<Outcome, string> = {
   aprobar: "Aprobar",
   revisar: "Revisión humana",
   rechazar: "Rechazar",
   siu: "SIU",
+  cambiar: "Cambiar condiciones",
+  no_renovar: "No renovar",
 };
 export const OPERATOR: Record<Operator, string> = {
   "<": "es menor que",
@@ -443,6 +456,7 @@ export const REJECTION: Record<RuleLine["rechazo"], string> = {
 export function termLabel(section: SectionKey, key: string, line?: RuleLine): string {
   if (key === "automatico_hasta" && isFixed(section))
     return {
+      renovaciones: "",
       suplementos: "Nueva suma asegurada que se puede aprobar sin una persona (EUR)",
       siniestros: "Importe a pagar que se puede aprobar sin una persona (EUR)",
       pagos: "Pago que sale sin firmas (EUR)",
@@ -459,6 +473,8 @@ export function termLabel(section: SectionKey, key: string, line?: RuleLine): st
       dos_firmas_por_encima_de: "Dos firmas por encima de (EUR)",
       coberturas: "Coberturas",
       franquicia: "Franquicia (EUR)",
+      buscar_con_dias: "Días antes del vencimiento en que se revisa",
+      variacion_automatica: "Variación de prima que se ofrece sin una persona (0,15 es un 15 %)",
       tope_diario: "Tope diario de pagos automáticos (EUR)",
       tolerancia: "Tolerancia de descuadre (EUR)",
       cobertura_por_tipo: "Cobertura que corresponde a cada tipo de siniestro",
@@ -530,7 +546,15 @@ export function whenText(all: Condition[], any: Condition[], facts: Fact[]): str
   return a || o || "…";
 }
 
-export const ruleText = (r: Rule, facts: Fact[]) => `Si ${whenText(r.si, r.si_alguna, facts)}: ${THEN[r.entonces]}.`;
+const changesText = (c?: Changes | null) =>
+  [c?.recargo != null && `recargo del ${decimal(c.recargo * 100)} %`, c?.franquicia != null && `franquicia de ${eur(c.franquicia)}`]
+    .filter(Boolean)
+    .join(" y ");
+
+export function ruleText(r: Rule, facts: Fact[]): string {
+  const changes = changesText(r.cambios);
+  return `Si ${whenText(r.si, r.si_alguna, facts)}: ${THEN[r.entonces]}${changes && ` (${changes})`}.`;
+}
 
 export function slug(text: string, separator: "-" | "_", max: number): string {
   return text
@@ -551,7 +575,7 @@ export function unique(base: string, taken: Set<string>, separator: "-" | "_" | 
 /** Lo que se envía: los ids que faltan se generan aquí y las marcas internas se quitan. */
 export function clean(content: Content): Content {
   const out = structuredClone(content);
-  const sections = [...SECTION_KEYS.map((k) => out[k]), ...out.ramos.flatMap((x) => (x.siniestros ? [x, x.siniestros] : [x]))];
+  const sections = [...SECTION_KEYS.flatMap((k) => out[k] ?? []), ...out.ramos.flatMap((x) => (x.siniestros ? [x, x.siniestros] : [x]))];
   for (const s of sections) {
     const named = <T extends { id: string }>(items: T[], text: (x: T) => string, fallback: string) => {
       const taken = new Set(items.map((x) => x.id).filter(Boolean));

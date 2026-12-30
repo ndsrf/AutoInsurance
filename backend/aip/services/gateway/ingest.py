@@ -51,7 +51,7 @@ from ...security.access import CASEWORK
 from ...security.identity import require
 from ...storage import store_document
 from ...temporal import connect
-from .deps import accepts, fields_now, workflow_update
+from .deps import accepts, fields_now, form_of, workflow_update
 from .placement import Attachment, candidates, keep, nifs
 from .sorting import Calls, examine, mentioned, read_mail
 
@@ -83,7 +83,7 @@ ENVELOPE_OCR_PAGES = 8
 Upload = tuple[str, bytes]
 
 # Identificador de un Expediente que admite respuestas del bróker.
-REFERENCE = re.compile(r"(?<![\w-])(?:SOL|SUP|CLM|PRI)-\d{4}-\d+(?![\w-])", re.IGNORECASE)
+REFERENCE = re.compile(r"(?<![\w-])(?:SOL|SUP|CLM|PRI|REN)-\d{4}-\d+(?![\w-])", re.IGNORECASE)
 MAX_TEXT = 20_000
 
 # Quien maneja el simulador hace de bróker: por eso también puede el superusuario.
@@ -242,7 +242,7 @@ async def submit(
         return replay
     calls = calls or Calls()
     envelope = await sort_envelope(papers, calls)
-    foreign = [k for k in envelope.kinds if case and k != case.kind]
+    foreign = [k for k in envelope.kinds if case and k != form_of(case)]
     if case and foreign and len(files) == 1:
         raise HTTPException(422, f"El adjunto no corresponde al Expediente {case.id}: parece otro trámite")
     apart = len(envelope.parts) > 1 or bool(foreign)

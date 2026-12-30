@@ -92,7 +92,14 @@ async def test_governance_cannot_read_customer_data(path):
 
 
 def test_the_menu_only_offers_what_the_role_can_see():
-    assert screens_for(ROLES["admin.arch"]) == ["/governance", "/team", "/qa", "/rules", "/alerts"]
+    assert screens_for(ROLES["admin.arch"]) == [
+        "/governance",
+        "/team",
+        "/qa",
+        "/rules",
+        "/learning",
+        "/alerts",
+    ]
     assert screens_for(ROLES["ana.underwriter"]) == [
         "/underwriting",
         "/renewals",

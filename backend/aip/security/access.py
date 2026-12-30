@@ -59,6 +59,7 @@ SCREENS: dict[str, frozenset[Role]] = {
     "/team": STAFF,
     "/qa": UW | {Role.GOVERNANCE},
     "/rules": SENIORS | {Role.GOVERNANCE},
+    "/learning": SENIORS | {Role.GOVERNANCE},
     "/alerts": STAFF,
     "/users": frozenset(),  # solo el superusuario
 }

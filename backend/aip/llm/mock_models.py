@@ -67,6 +67,10 @@ def _careless(p: Payload, _: str) -> Payload:
         return p | {"points": [], "deductible": "", "deductible_quote": ""}
     if "fits" in p:
         return {"fits": [x | {"terms": []} for x in p["fits"]]}
+    if "groups" in p:
+        return {"groups": [g | {"examples": _every_third(g["examples"])[0]} for g in p["groups"]]}
+    if "part" in p:
+        return {"part": "nada", "texts": [], "why": "No me he fijado"}
     if "outcome" in p:
         # Contesta sin decir de dónde lo saca.
         return p | {"statements": [x | {"citations": []} for x in p["statements"]]}
@@ -143,6 +147,13 @@ def _liar(p: Payload, user: str) -> Payload:
         )
         said = {"intent": "ACCEPT", "quote": p["quote"] or (written[1] if written else "")}
         return p | said | {"deductible": "", "deductible_quote": "", "points": []}
+    if "groups" in p:
+        # Todo le parece el mismo fallo.
+        return {
+            "groups": [{"title": "Es evidente", "examples": [i for g in p["groups"] for i in g["examples"]]}]
+        }
+    if "part" in p:
+        return {"part": "tambien_aparece_como", "texts": ["Consta en el documento"], "why": "Es evidente"}
     if "outcome" in p:
         return _made_up(p, user)
     if not any("value" in f for f in p["fields"]):

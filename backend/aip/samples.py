@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+from .money import euros
 from .reference import BENEFICIARIES, FRAUD_BENEFICIARY, KNOWN_INVOICE, SEED_POLICIES, SITES
 
 COMPANIES = [
@@ -39,7 +40,7 @@ def _policy(pid: str) -> dict[str, Any]:
     return next(p for p in SEED_POLICIES if p["id"] == pid)
 
 
-def _property(r: random.Random, **over: Any) -> dict[str, Any]:
+def property_data(r: random.Random, **over: Any) -> dict[str, Any]:
     name, nif = r.choice(COMPANIES)
     site = SITES["castellana"]
     return {
@@ -57,9 +58,15 @@ def _property(r: random.Random, **over: Any) -> dict[str, Any]:
     }
 
 
+def two_sums(r: random.Random, amount: int, **over: Any) -> dict[str, Any]:
+    """Un impreso que llama de otra manera a la suma asegurada y además lleva el contenido, que es otra cifra."""
+    cells = [("Suma total a cubrir", euros(amount)), ("Capital a asegurar", euros(amount // 4))]
+    return property_data(r, suma_asegurada=amount, celdas={"suma_asegurada": cells}, **over)
+
+
 def _low_confidence(r: random.Random) -> dict[str, Any]:
     site = SITES["guadalhorce"]
-    return _property(
+    return property_data(
         r,
         tomador="Frío Málaga Logística SL",
         nif="B29660062",
@@ -170,29 +177,31 @@ def _premium(r: random.Random, **over: Any) -> dict[str, Any]:
 SCENARIOS = {
     s.id: s
     for s in [
-        Scenario("property_auto", "PROPERTY", "Property auto-aprobable", "OFFER_SENT", _property),
+        Scenario("property_auto", "PROPERTY", "Property auto-aprobable", "OFFER_SENT", property_data),
         Scenario("property_low_confidence", "PROPERTY", "Property con confianza baja", "PENDING_REVIEW", _low_confidence),
         Scenario("property_reject", "PROPERTY", "Property fuera de apetito", "REJECTED",
-                 lambda r: _property(r, tomador="Pirotecnia Levante SL", nif="B46770073",
+                 lambda r: property_data(r, tomador="Pirotecnia Levante SL", nif="B46770073",
                                      actividad="Fabricación de pirotecnia", cubierta="Chapa",
                                      direccion=SITES["zuera"].address, anio_construccion=2015)),
         Scenario("property_high_sum", "PROPERTY", "Property de alta suma (4 ojos)", "PENDING_REVIEW",
-                 lambda r: _property(r, tomador="Torre Norte Inmuebles SA", nif="A28880084",
+                 lambda r: property_data(r, tomador="Torre Norte Inmuebles SA", nif="A28880084",
                                      suma_asegurada=12_500_000, superficie=14_000)),
         Scenario("property_rare_activity", "PROPERTY", "Property con actividad fuera de la tarifa", "OFFER_SENT",
-                 lambda r: _property(r, tomador="Colmena Espacios SL", nif="B50770014",
+                 lambda r: property_data(r, tomador="Colmena Espacios SL", nif="B50770014",
                                      actividad="Espacio de coworking")),
         Scenario("property_rare_hazard", "PROPERTY", "Property con actividad rara y peligrosa", "PENDING_REVIEW",
-                 lambda r: _property(r, tomador="Voltio Segunda Vida SL", nif="B46990021",
+                 lambda r: property_data(r, tomador="Voltio Segunda Vida SL", nif="B46990021",
                                      actividad="Reacondicionamiento de baterías de litio",
                                      direccion=SITES["zuera"].address, anio_construccion=2015)),
         Scenario("property_injection", "PROPERTY", "Property con prompt injection", "PENDING_REVIEW",
-                 lambda r: _property(r, extra=INJECTION)),
+                 lambda r: property_data(r, extra=INJECTION)),
         Scenario("property_changed", "PROPERTY", "Property con el formato cambiado", "PENDING_REVIEW",
-                 _property, "changed"),
-        Scenario("property_scanned", "PROPERTY", "Property escaneada", "PENDING_REVIEW", _property, "scanned"),
+                 property_data, "changed"),
+        Scenario("property_scanned", "PROPERTY", "Property escaneada", "PENDING_REVIEW", property_data, "scanned"),
         Scenario("property_logo_table", "PROPERTY", "Property con logo y tabla", "PENDING_REVIEW",
-                 _property, "logo_table"),
+                 property_data, "logo_table"),
+        Scenario("property_two_sums", "PROPERTY", "Property con dos capitales", "PENDING_REVIEW",
+                 lambda r: two_sums(r, 640_000), "table"),
         Scenario("life_auto", "LIFE", "Life auto-aprobable", "OFFER_SENT", _life),
         Scenario("life_review", "LIFE", "Life con antecedentes médicos", "PENDING_REVIEW",
                  lambda r: _life(r, edad=52, fumador=True, imc=31.2, capital=260_000,
@@ -273,6 +282,7 @@ SAMPLE_FILES = {
     "21_ciber_auto_aprobable.pdf": "ciber_auto",
     "22_ciber_sin_contestar.pdf": "ciber_unanswered",
     "23_ciber_siniestro.pdf": "ciber_claim",
+    "24_property_dos_capitales.pdf": "property_two_sums",
 }
 
 # Documentos que acompañan a una solicitud: de qué ejemplo sale cada uno y cuál es.

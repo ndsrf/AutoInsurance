@@ -816,6 +816,47 @@ def company_rules() -> None:
     check("...y no cambia nada por su cuenta", version(back)["status"] == "active")
 
 
+def learning() -> None:
+    section("Aprender de las correcciones")
+    senior, other = "carlos.qa", "marta.senior"
+    c = wait(launch("property_two_sums"), "PENDING_REVIEW")
+    right = c["data"]["extraction"]["fields"]["suma_asegurada"]["value"]
+    right = right if right > 500_000 else right * 4  # si la indicación ya está en vigor, la IA acierta
+    body = {"fields": {"suma_asegurada": str(right)}, "cause": "MISREAD"}
+    ok(api(assignee(c["id"]), "POST", f"/cases/{c['id']}/corrections", json=body))
+    found = ok(api(senior, "POST", "/learning/groups"))
+    mine = [g for g in found["groups"] if any(x.get("case_id") == c["id"] for x in g["corrections"])]
+    loose = [x for x in found["ungrouped"] if x.get("case_id") == c["id"]]
+    # En la segunda vuelta la indicación ya está en vigor, y la IA lee bien.
+    check("Una corrección con su motivo queda anotada", bool(mine or loose), found["ungrouped"][:2])
+    few = next((g for g in found["groups"] if g["status"] == "COLLECTING"), None)
+    if few:
+        check("Con pocas no se aprende",
+              api(senior, "POST", f"/learning/groups/{few['id']}/propose", json={}).status_code == 409)  # fmt: skip
+    ready = next((g for g in mine if g["status"] == "READY"), None)
+    if ready is None:
+        return
+    group = ok(api(senior, "POST", f"/learning/groups/{ready['id']}/propose", json={}))
+    version = group["draft"]["version"]
+    check(
+        "La IA propone un cambio, y queda como borrador", group["draft"]["status"] == "draft", group["change"]
+    )
+    row = ok(api(senior, "POST", f"/rules/versions/{version}/evaluate"))
+    exam = row["evaluation"]["learning"]
+    check("Acierta los documentos que no había visto", exam["passed"] and row["evaluation"]["passed"], exam)
+    check("No lo aprueba quien lo ha pedido",
+          api(senior, "POST", f"/rules/versions/{version}/approve", json={}).status_code == 409)  # fmt: skip
+    ok(api(other, "POST", f"/rules/versions/{version}/approve", json={}))
+    again = wait(launch("property_two_sums"), "PENDING_REVIEW")
+    value = again["data"]["extraction"]["fields"]["suma_asegurada"]["value"]
+    check("La siguiente solicitud como esa ya se lee bien", value == right, value)
+    back = ok(api(senior, "POST", f"/learning/groups/{group['id']}/revert"))["version"]
+    ok(api(senior, "POST", f"/rules/versions/{back}/evaluate"))
+    ok(api(other, "POST", f"/rules/versions/{back}/approve", json={}))
+    now = next(g for g in ok(api(senior, "GET", "/learning"))["groups"] if g["id"] == group["id"])
+    check("El cambio se puede quitar", now["status"] == "REVERTED", now["status"])
+
+
 def configurable_lines() -> None:
     """Todo lo de aquí se hace con datos: ni la plataforma ni sus workflows saben qué es un dron."""
     section("13. Ramos")

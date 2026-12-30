@@ -29,12 +29,15 @@
 | Ofrecer una franquicia que no está en las reglas | Lo que pida fuera de la lista del Ramo lo atiende una persona. |
 | Decidir solo con lo que entiende la IA | Si el Encaje no coincide con lo que está escrito y eso cambia algo, decide una persona. Los casos de prueba de las reglas comparan solo las palabras ([ADR 021](adr/021-encaje-en-las-reglas.md)). |
 | Que la IA recomiende una decisión | Preguntas contesta con lo que consta y su cita. Si se le pide consejo, dice que decide la persona ([ADR 025](adr/025-preguntar-al-expediente.md)). |
+| Que la IA aprenda sola | Las correcciones acaban en un borrador que se examina y aprueba otra persona. No se entrena ningún modelo ([ADR 026](adr/026-aprender-de-las-correcciones.md)). |
+| Aprender de las decisiones | Solo se aprende de datos mal leídos y tipos de documento. Los criterios y las primas se cambian en Reglas. |
+| Buscar fallos repetidos cada cierto tiempo | Lo pide una persona con un botón. |
 | Conversar con un Expediente | Cada pregunta se contesta por separado, sin recordar la anterior. Tampoco se pregunta a varios Expedientes a la vez. |
 | Entender cualquier pregunta en modo simulado | La IA simulada reconoce palabras como «falta» o «prima» y repite lo anotado. Con otras puede contestar que no consta, o algo que no viene al caso. |
 | Leer cualquier Expediente entero al preguntar | Hasta 40 páginas entre todos sus documentos. Los que no caben se nombran en la respuesta. |
 | Banco, ERP, PAS o proveedor de firma reales | Son mocks en `backend/aip/services/`. La firma y la confirmación de transferencias se simulan desde el portal. |
 | Motor de fraude y APIs de evaluación reales | Reglas fijas sobre datos ficticios (`backend/aip/reference.py`). |
-| Histórico real | El bootstrap siembra 60 Expedientes ficticios (`HIS-2026-*`) y revisiones QA para que los indicadores no empiecen a cero. Sus cifras no significan nada y no tienen historial en Temporal. |
+| Histórico real | El bootstrap siembra 60 Expedientes ficticios (`HIS-2026-*`), otros 13 con correcciones de ejemplo y revisiones QA para que los indicadores no empiecen a cero. Sus cifras no significan nada y no tienen historial en Temporal. |
 | Un usuario de base de datos por servicio | Los servicios comparten `aip_app`, que no es dueño de las tablas ni puede cambiar la auditoría. Temporal y el arranque usan el usuario dueño. |
 | Borrar el contrato emitido | El Crypto-shredding deja ilegibles el historial, los documentos y el archivo WORM, y limpia título y datos en el portal. El PAS conserva las pólizas; tampoco se borran los registros del banco, los avisos al bróker ni el registro de auditoría. |
 | Leer bien cualquier PDF en modo simulado | El lector simulado entiende los formatos de `backend/aip/documents/variants.py`. Con otros deja datos sin encontrar y el Expediente espera a una persona. |
@@ -69,7 +72,7 @@
 | Añadir desde el portal casos de lectura para un campo nuevo | Sus indicaciones no se pueden aprobar hasta que un caso lo traiga. Se añade a mano al Golden Dataset de lectura o, en Property y Life, guardando un Expediente. |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Cualquier otro Ramo se examina con los casos de su definición. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
-| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life, Ciber y siniestros. Investigación, Clasificación, Comprobación, Privacidad, Correo, Encaje, Ofertas y Preguntas tienen su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |
+| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life, Ciber y siniestros. Investigación, Clasificación, Comprobación, Privacidad, Correo, Encaje, Ofertas, Preguntas y Aprendizaje tienen su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |
 | Renovar o dar de baja por silencio | Si el bróker no contesta a una Oferta de renovación, decide una persona ([ADR 024](adr/024-renovaciones.md)). |
 | Heredar el ajuste de prima de un año a otro | La prima de una Renovación se calcula entera. Quien quiera mantener un ajuste lo firma otra vez. |
 | Comunicar al tomador | Los avisos de una Renovación van al bróker. No hay carta certificada ni acuse de recibo. |

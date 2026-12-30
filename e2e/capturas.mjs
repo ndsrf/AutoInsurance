@@ -683,6 +683,34 @@ await step("langfuse", async () => {
   await viewer.close();
 });
 
+await step("aprendizaje", async () => {
+  await as("carlos.qa");
+  await module("Underwriter Workbench");
+  const id = await launch("Property con dos capitales");
+  await openAsResponsible(id);
+  await button("Corregir").click();
+  await main.getByLabel("Suma asegurada").fill("640000");
+  await button("La IA lo leyó mal").click();
+  await shot("corregir-con-motivo", { of: main.locator("section", { has: page.getByRole("group", { name: "Por qué lo corriges" }) }).last() });
+  await button("Guardar y recalcular").click();
+  await toast("Datos corregidos").waitFor();
+  await as("carlos.qa");
+  await module("Aprendizaje");
+  await button("Buscar fallos repetidos").click();
+  await toast("Fallos repetidos sin propuesta").waitFor();
+  const fault = main.locator("section", { has: page.getByRole("heading", { name: /«Suma total a cubrir»/ }) }).last();
+  await fault.getByRole("button", { name: "Pedir una propuesta" }).click();
+  await fault.getByRole("button", { name: "Examinar" }).click();
+  await fault.getByText(/Con el cambio acierta (\d+) de \1 /).waitFor();
+  await clearToasts();
+  await shot("aprendizaje", { w: 1400, h: 900 });
+  await as("marta.senior");
+  await fault.getByRole("button", { name: "Aprobar", exact: true }).click();
+  await fault.getByText("En los 30 días anteriores").waitFor();
+  await clearToasts();
+  await shot("aprendizaje-en-vigor", { of: fault });
+});
+
 // Con todo lo anterior ya hecho, para que haya algo que resumir.
 await step("resumen", async () => {
   for (const [username, area, name] of [

@@ -1,3 +1,4 @@
+import type { Exam } from "../learning/model";
 import { KIND, eur, num } from "@/lib/format";
 import type { User } from "@/lib/types";
 
@@ -216,6 +217,8 @@ export interface HintsReport {
 }
 export interface Evaluation {
   compared_with: string;
+  /** Solo en un borrador que sale del Aprendizaje. */
+  learning?: Exam;
   own: Trial[];
   untried: string[];
   documents: {
@@ -388,6 +391,7 @@ export const ORIGIN: Record<string, string> = {
   ficheros: "Ficheros",
   manual: "Manual",
   vuelta: "Vuelta atrás",
+  aprendizaje: "Aprendido de las correcciones",
   inicial: "Inicial",
 };
 export const originText = (o: Version["origin"]) =>

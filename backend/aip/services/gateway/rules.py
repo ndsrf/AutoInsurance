@@ -14,11 +14,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.exceptions import ApplicationError
 
-from ... import rulebook, rulebook_store, staffing
+from ... import learning, rulebook, rulebook_store, staffing
 from ...activities.budget import reservation
 from ...activities.core import active_agent_config, load_agent_config
 from ...contracts import Identity, ReadFormat, Role
-from ...db import AuditEvent, Case, RuleVersion, dump
+from ...db import AuditEvent, Case, LearningGroup, RuleVersion, dump
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError, simulated
 from ...llm.manual import MAX_PROPOSALS, Proposal, apply, propose
@@ -36,7 +36,9 @@ from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
 from ..hints_evaluation import readers, reads_mocked, untested
+from ..learning_exam import Reader, examine
 from ..rules_evaluation import blocker, evaluate
+from .cases import document_of
 from .deps import counter
 from .golden import new_cases_blocker, saved_cases
 
@@ -516,12 +518,27 @@ async def draft_from_manual(body: Chosen, s: Db, ident: Identity = Depends(edito
 
 
 # --- Probar y aprobar ------------------------------------------------------------------------------------
+async def _learned_from(s: AsyncSession, row: RuleVersion, active: RuleVersion) -> LearningGroup | None:
+    """El fallo del que salió un borrador del Aprendizaje. Se escribió sobre unas reglas: con otras, desharía lo nuevo."""
+    if row.origin.get("type") != "aprendizaje":
+        return None
+    group = await learning.of_draft(s, row.version)
+    if group is None:
+        raise HTTPException(409, "En «Aprendizaje» hay una propuesta más nueva para este fallo")
+    if row.origin["base"] != active.version:
+        raise HTTPException(
+            409, f"Desde que se propuso rige la {active.version}: pide la propuesta otra vez en «Aprendizaje»"
+        )
+    return group
+
+
 @router.post("/versions/{version}/evaluate")
 async def run_evaluation(version: str, s: Db, ident: Identity = Depends(editor)) -> dict[str, Any]:
     rows = await _locked(s)
     row, active = _pick(rows, version), _active(rows)
     if rulebook_store.status(row, rows, _now()) != "draft":
         raise HTTPException(409, "Solo se evalúan los borradores")
+    group = await _learned_from(s, row, active)
     agents = {a: await active_agent_config(a) for a in [*AGENT_BY_KIND.values(), LINE_AGENT, MATCHING]}
     saved = [c for a in READERS for c in await saved_cases(s, a)]
     recent = await s.scalars(
@@ -536,6 +553,19 @@ async def run_evaluation(version: str, s: Db, ident: Identity = Depends(editor))
         )
     except ProviderError as e:
         raise HTTPException(503, f"No se ha podido evaluar: {e}") from e
+    if group:
+        cfg = agents[group.agent_id]
+        before, after = (Reader(cfg, rulebook_store.package_of(r)) for r in (active, row))
+        try:
+            exam = await examine(s, group, before, after, document_of)
+        except ProviderError as e:
+            raise HTTPException(503, f"No se ha podido evaluar: {e}") from e
+        # Un diccionario nuevo: el examen consulta la base de datos, y SQLAlchemy no ve lo que cambia por dentro del que ya guardó.
+        row.evaluation = {
+            **row.evaluation,
+            "learning": exam,
+            "passed": row.evaluation["passed"] and exam["passed"],
+        }
     row.approvals = []
     _audit(s, ident, "RULES_EVALUATED", row, passed=row.evaluation["passed"])
     await s.commit()

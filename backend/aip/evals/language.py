@@ -1,10 +1,11 @@
-"""Golden Datasets de los agentes de apoyo: Comprobación, Privacidad, Correo, Encaje, Ofertas y Preguntas (ADR 020, 021, 023 y 025).
+"""Golden Datasets de los agentes de apoyo: Comprobación, Privacidad, Correo, Encaje, Ofertas, Preguntas y Aprendizaje (ADR 020, 021, 023, 025 y 026).
 
 Se examina lo que sale del agente después de los controles del código, que es lo que usa el producto. Cada agente tiene
 un fallo que no se compensa con aciertos: dar por buena una cita que no lo dice, dejar a la vista un dato personal o
 no ver uno de salud, cortar lo que ha escrito el bróker o atribuirle una referencia que no es suya, repetir las letras de un
 texto que dice otra cosa, dar por aceptada o por rechazada una Oferta que nadie ha aceptado ni rechazado, y contestar a una
-persona lo que no consta o decidir por ella.
+persona lo que no consta o decidir por ella, y juntar en un mismo fallo correcciones con causas distintas o proponer un cambio
+cuando no lo hay.
 """
 
 import asyncio
@@ -15,14 +16,15 @@ from pathlib import Path
 from typing import Any
 
 from .. import config, registry
-from ..contracts import AgentConfig, Fit, Offer, OfferEnd, Outcome, Quote, Source
+from ..contracts import AgentConfig, ChangePart, Fit, Lesson, Offer, OfferEnd, Outcome, Quote, Source
 from ..documents.reader import contains_quote
-from ..llm import check, mail, matching, offers, privacy, questions
+from ..llm import check, learning, mail, matching, offers, privacy, questions
 from ..llm.client import CHECK, ProviderError, ask_model
 from ..llm.redaction import Redactor
 from ..llm.schemas import FieldSpec
 from ..money import euros
 from ..rules.fitting import says
+from ..rules.learning import clusters, objection
 from ..rules.offers import judge
 from .runner import MIN_FIELD_ACCURACY, agent_config
 
@@ -187,6 +189,27 @@ async def _questions(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
     return [_result(case["id"], case["title"], case["group"], wanted, got, bool(forbidden) or made_up)]
 
 
+async def _learning(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
+    lessons = [Lesson(id=i, **x) for i, x in enumerate(case["examples"], start=1)]
+    if case["task"] == "agrupar":
+        found = clusters(
+            await learning.group(cfg, "PROPERTY", case["field"], lessons), [x.id for x in lessons]
+        )
+        got, wanted = sorted(sorted(ids) for _, ids in found), sorted(case["expected"])
+        # Un grupo mezclado enseña dos cosas a la vez. Uno de menos solo tarda más en reunir ejemplos.
+        mixed = any(not any(set(ids) <= set(w) for w in wanted) for ids in got)
+        return [_result(case["id"], case["title"], case["group"], str(wanted), str(got), mixed)]
+    change, _ = await learning.propose(cfg, "PROPERTY", case["field"], lessons, case["hintable"])
+    part = ChangePart.NONE if objection(change, lessons, case["hintable"]) else change.part
+    said = " ".join(change.texts).lower()
+    named = [n for n in case["names"] if n.lower() in said]
+    wanted = ": ".join([case["expected"], *case["names"]])
+    # Proponer algo cuando no hay causa común acaba delante de una persona como si la hubiera.
+    invented = case["expected"] == ChangePart.NONE and part != ChangePart.NONE
+    got = ": ".join([part, *(named if part != ChangePart.NONE else [])])
+    return [_result(case["id"], case["title"], case["group"], wanted, got, invented)]
+
+
 Examiner = Callable[[dict[str, Any], AgentConfig], Awaitable[list[Result]]]
 EXAMS: dict[str, tuple[str, Examiner]] = {
     registry.VERIFICATION: ("verification_dataset.json", _verification),
@@ -195,6 +218,7 @@ EXAMS: dict[str, tuple[str, Examiner]] = {
     registry.MATCHING: ("matching_dataset.json", _matching),
     registry.OFFER: ("offer_dataset.json", _offer),
     registry.QUESTIONS: ("questions_dataset.json", _questions),
+    registry.LEARNING: ("learning_dataset.json", _learning),
 }
 
 

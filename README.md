@@ -28,6 +28,7 @@ La lectura de la cubierta es dudosa, así que el caso espera a una persona, con 
 | [Reparto y permisos](#cada-persona-lo-suyo) | Cada caso va a quien tiene límite suficiente y menos carga. Cada rol ve solo lo suyo, y cada sénior, el resumen de su área |
 | [Reglas](#las-reglas-son-de-la-compañía) | Criterios, precios y ramos enteros se cambian con formularios, se evalúan y los aprueba otra persona. Cada compañía tiene los suyos |
 | [Control de la IA](#la-ia-bajo-control) | Versiones, evaluación con casos de prueba, inspección aleatoria, presupuesto y Kill Switch |
+| [Aprendizaje](#la-ia-bajo-control) | Lo que se corrige una y otra vez se convierte en un cambio pequeño, examinado y aprobado por otra persona |
 | [Trazabilidad y privacidad](#todo-deja-rastro) | Historial de cada póliza, auditoría que no se puede cambiar, alertas, cifrado y derecho al olvido |
 
 ## Cómo funciona
@@ -179,6 +180,11 @@ detiene. También admite [modelos locales con Ollama](docs/manual.md#un-modelo-l
 
 ![Expediente de Life leído por el modelo «inventor»: los valores que no están en su cita quedan al 0 %, y arriba avisa el modo de pruebas](docs/capturas/modelo-inventor.webp)
 
+**Lo que se corrige una y otra vez deja de fallar.** Al corregir un dato se dice por qué. Una IA junta los fallos iguales y propone un cambio pequeño, que se examina con documentos que no ha visto y aprueba otra persona.
+Después se vigila si el dato se corrige menos, y el cambio se puede quitar. La pantalla trae correcciones de ejemplo ([cómo probarlo](docs/manual.md#aprender-de-lo-que-se-corrige)).
+
+![Pantalla Aprendizaje: lo que la IA lee mal, el cambio que propone y su examen con cuatro documentos que no había visto](docs/capturas/aprendizaje.webp)
+
 **Inspección aleatoria.** Una persona revisa una muestra de lo que se decidió solo, y se vigila la tasa de desacuerdo.
 
 ![Indicadores, Kill Switch y expedientes en la muestra](docs/capturas/calidad.webp)
@@ -259,7 +265,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros decidir SOL-2026-8800 aprobar
 ./seguros responder SOL-2026-8800 --texto "Aceptamos la oferta 1"   # sin su sí no se emite la póliza
 ./seguros historial POL-2026-1001
-./seguros verificar                                            # los 36 casos contra su resultado esperado
+./seguros verificar                                            # los 37 casos contra su resultado esperado
 ```
 
 Todos los comandos están en el [manual](docs/manual.md#probar-desde-la-terminal-o-con-una-ia). A una IA basta con pedírselo: [AGENTS.md](AGENTS.md) le
@@ -413,7 +419,7 @@ Sin IA en ningún paso.
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 25 casos del Golden Dataset, los 26 de lectura, los 11 de Investigación, los 43 de Clasificación y las 246 preguntas a los agentes de apoyo. Una aprobación indebida o un dato inventado lo bloquean |
+| `make eval` | Los 25 casos del Golden Dataset, los 26 de lectura, los 11 de Investigación, los 43 de Clasificación y las 258 preguntas a los agentes de apoyo. Una aprobación indebida o un dato inventado lo bloquean |
 | `make gates` | Rompe 22 reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |

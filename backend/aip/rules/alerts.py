@@ -27,6 +27,7 @@ class Metrics:
     overdue: dict[str, int] = field(default_factory=dict)
     paused: list[str] = field(default_factory=list)
     calls: dict[str, tuple[int, int]] = field(default_factory=dict)  # (llamadas, fallidas)
+    worse_after_learning: dict[str, str] = field(default_factory=dict)  # fallo aprendido -> qué ha pasado
     audit_broken_at: int | None = None
 
 
@@ -63,6 +64,8 @@ def conditions(m: Metrics) -> list[Condition]:
         if failed >= MIN_FAILED_CALLS and failed / total > FAILED_SHARE:
             title = f"El proveedor {provider} falla: {failed} de {total} llamadas en la última hora"
             out.append(Condition(f"proveedor:{provider}", CRITICAL, title, failed))
+    for group, title in sorted(m.worse_after_learning.items()):
+        out.append(Condition(f"aprendizaje:{group}", WARNING, title))
     if m.audit_broken_at is not None:
         title = f"La cadena de auditoría está rota en la entrada {m.audit_broken_at}"
         out.append(Condition("auditoria", CRITICAL, title))

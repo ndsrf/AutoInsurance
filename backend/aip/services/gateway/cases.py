@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from ... import config, rulebook_store, workflow_versions
 from ...contracts import (
     Action,
+    Cause,
     ChangeRules,
     DocumentRef,
     Identity,
@@ -33,6 +34,7 @@ from .deps import (
     check_visible,
     fields_of,
     http,
+    learn_from,
     require_case_authority,
     rules_now,
     visible,
@@ -210,6 +212,7 @@ async def record_offer(
 
 class Corrections(BaseModel):
     fields: dict[str, str]
+    cause: Cause | None = None  # por qué: solo lo que la IA leyó mal sirve para aprender
 
 
 @router.post("/cases/{case_id}/corrections", status_code=202)
@@ -218,7 +221,9 @@ async def correct(
 ) -> dict[str, str]:
     case = check_visible(await s.get(Case, case_id), ident)
     await require_case_authority(s, ident, case)
+    specs = await fields_of(s, case)
     await workflow_update(case, "correct_fields", body.fields)
+    await learn_from(s, case, specs, body.fields, ident, body.cause)
     return {"status": "recalculando"}
 
 

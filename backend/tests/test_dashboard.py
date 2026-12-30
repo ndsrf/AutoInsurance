@@ -110,7 +110,7 @@ def test_queue_tells_late_from_almost_late():
         item("D", status="WAITING_BROKER"),
     ]
     assert dashboard.queue_now(items, NOW) == {
-        "pending": 3, "pending_amount": 0, "overdue": 1, "due_soon": 1, "unassigned": 1, "waiting_broker": 1,
+        "pending": 3, "pending_amount": 0, "overdue": 1, "due_soon": 1, "unassigned": 1, "waiting_broker": 1, "offers": 0,
     }  # fmt: skip
 
 

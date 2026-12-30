@@ -10,6 +10,7 @@ from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError
 
 from .base import DURABLE, CaseWorkflow, agent_responsible, rules_responsible, run
+from .offers import OfferWorkflow
 from .research import investigate
 
 with workflow.unsafe.imports_passed_through():
@@ -22,7 +23,10 @@ with workflow.unsafe.imports_passed_through():
         CaseInput,
         CaseResult,
         Decision,
+        OfferEnd,
+        OfferStatus,
         ProductConfig,
+        Proposal,
         Rating,
         Research,
         ReviewRequest,
@@ -37,6 +41,7 @@ with workflow.unsafe.imports_passed_through():
     from ..registry import RESEARCH
     from ..rulebook import Line, LineTerms, Package, section_of
     from ..rules import company, fitting
+    from ..rules import offers as offer_rules
     from ..rules import research as research_rules
     from ..rules import underwriting as rules
 
@@ -72,7 +77,7 @@ def product_responsible(product: ProductConfig) -> dict[str, Any]:
     }
 
 
-class UnderwritingWorkflow(CaseWorkflow):
+class UnderwritingWorkflow(OfferWorkflow):
     """Suscripción de cualquier Ramo: lo que cambia de uno a otro está en su definición."""
 
     allows_premium = True
@@ -196,6 +201,8 @@ class UnderwritingWorkflow(CaseWorkflow):
         self.doubt(problem)
         if self.decision.route != Route.HUMAN_REVIEW and await self.killed():
             self.to_human("Kill Switch activado: revisión manual obligatoria")
+        if self.version >= 15:
+            return await self._negotiate()
 
         if self.decision.route == Route.HUMAN_REVIEW:
             outcome = await self.await_human(required=self.signatures(), ask=await self.askable())
@@ -205,6 +212,53 @@ class UnderwritingWorkflow(CaseWorkflow):
         if self.decision.route == Route.AUTO_REJECT:
             return await self._reject(self.decision.reasons, automatic=True)
         return await self._issue(automatic=True)
+
+    async def _negotiate(self) -> CaseResult:
+        """De la decisión a la póliza: lo aprobado sale como Oferta y solo se emite la que acepta el bróker."""
+        if self.decision.route == Route.AUTO_REJECT:
+            return await self._reject(self.decision.reasons, automatic=True)
+        automatic, asked = True, False
+        while True:
+            end = None
+            if self.decision.route == Route.HUMAN_REVIEW:
+                # Los datos que faltan solo se le piden solos la primera vez.
+                ask = [] if asked else await self.askable()
+                automatic, asked = False, True
+                outcome = await self.await_human(required=self.signatures(), ask=ask)
+                if outcome.action == Action.ACCEPT_OFFER:
+                    end = OfferEnd.ACCEPTED
+                elif outcome.action == Action.DECLINE_OFFER:
+                    end = OfferEnd.DECLINED
+                elif outcome.action != Action.APPROVE:
+                    return await self._reject([outcome.justification], automatic=False)
+            end = end or await self.offer(self._proposal(automatic))
+            if end == OfferEnd.ACCEPTED:
+                await self.accepted()
+                return await self._issue(automatic)
+            if end != OfferEnd.REVIEW:
+                return await self.finish(await self.close_offer(end))
+
+    def _effective(self, day: Any) -> str:
+        """No se cubre hacia atrás: antes de la fecha pedida, ni antes de hoy."""
+        return max(str(day or ""), workflow.now().date().isoformat())
+
+    def _proposal(self, automatic: bool) -> Proposal:
+        assert self.rating and self.rules
+        premium, t = self.adjusted_premium or self.rating.premium, self.terms
+        return Proposal(
+            title="Oferta para su solicitud",
+            premium=premium,
+            deductible=t.franquicia,
+            options=offer_rules.options(premium, t.otras_franquicias, self.line.prima.prima_minima),
+            coverages=t.coberturas,
+            lines=[
+                (self.line.suma.etiqueta, euros(self.sum_insured())),
+                *((f"Límite de {x.cobertura}", euros(x.hasta)) for x in t.sublimites),
+            ],
+            effective_from=self._effective(self.ex.val("efecto")),
+            valid_days=t.validez_oferta_dias,
+            automatic=automatic,
+        )
 
     async def _research(self, risk: dict[str, Any]) -> dict[str, Any]:
         """Lo que averigua el agente y lo que las reglas concluyen. No se repite si sus datos no cambian."""
@@ -255,6 +309,12 @@ class UnderwritingWorkflow(CaseWorkflow):
         else:
             coverages, deductible = self.product.terms.coverages, self.product.terms.deductible
             pinned = {"product_version": self.product.version} if self.version >= 3 else {}
+        effective = risk.get("efecto") or workflow.now().date().isoformat()
+        if self.current:
+            # Lo que aceptó el bróker, no un cálculo nuevo.
+            offer = self.current
+            premium, coverages, deductible = offer.premium, offer.coverages, offer.deductible
+            effective = self._effective(offer.effective_from)
         terms["coberturas"] = coverages
         if self.rules and self.terms.sublimites:
             # Van en el contrato: el siniestro paga con ellos aunque el ramo cambie después.
@@ -269,7 +329,7 @@ class UnderwritingWorkflow(CaseWorkflow):
                 "terms": terms,
                 "premium": premium,
                 "deductible": deductible,
-                "effective_from": risk.get("efecto") or workflow.now().date().isoformat(),
+                "effective_from": effective,
                 "source_case": self.case_id,
                 **pinned,
             },
@@ -277,7 +337,9 @@ class UnderwritingWorkflow(CaseWorkflow):
         )
         await self.notify(
             "approved",
-            f"Solicitud {self.case_id} aprobada",
+            f"Solicitud {self.case_id}: póliza emitida"
+            if self.current
+            else f"Solicitud {self.case_id} aprobada",
             f"Póliza {policy['id']} emitida, pendiente de firma. Prima anual: {euros(premium)}.",
         )
         await self.project(
@@ -294,6 +356,7 @@ class UnderwritingWorkflow(CaseWorkflow):
 
     async def _reject(self, reasons: list[str], automatic: bool) -> CaseResult:
         self.decision = Decision(route=Route.AUTO_REJECT, reasons=reasons)
+        self._mark(OfferStatus.WITHDRAWN)
         await self.notify("rejected", f"Solicitud {self.case_id} rechazada", "; ".join(reasons))
         await self.project(
             "APPLICATION_REJECTED",
@@ -302,6 +365,7 @@ class UnderwritingWorkflow(CaseWorkflow):
             qa_sampled=self._sampled() if automatic else None,
             closed=True,
             details={"reasons": reasons, "automatic": automatic},
+            **({"data": self._offers()} if self.offers else {}),
         )
         return await self.finish("REJECTED")
 

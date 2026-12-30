@@ -1,4 +1,4 @@
-"""Los agentes de apoyo (Comprobación, Privacidad, Correo y Encaje): su examen y cómo se cambia el modelo de cada uno (ADR 020)."""
+"""Los agentes de apoyo (Comprobación, Privacidad, Correo, Encaje y Ofertas): su examen y cómo se cambia el modelo de cada uno (ADR 020)."""
 
 import pytest
 from fastapi import HTTPException
@@ -11,7 +11,7 @@ from aip.evals.runner import agent_config
 from aip.llm import mock_models
 from aip.services.gateway import governance
 
-AGENTS = (registry.VERIFICATION, registry.PRIVACY, registry.MAIL, registry.MATCHING)
+AGENTS = (registry.VERIFICATION, registry.PRIVACY, registry.MAIL, registry.MATCHING, registry.OFFER)
 
 
 @pytest.mark.parametrize("agent", AGENTS)

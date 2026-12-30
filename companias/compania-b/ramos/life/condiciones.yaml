@@ -2,3 +2,4 @@ automatico_hasta: 150000
 dos_firmas_por_encima_de: 600000
 coberturas: [Fallecimiento]
 franquicia: 0
+validez_oferta_dias: 30

@@ -244,6 +244,8 @@ def _dump_section(section: dict[str, Any], folder: str) -> dict[str, str]:
         terms["cobertura_por_tipo"] = {m["tipo"]: m["cobertura"] for m in terms["cobertura_por_tipo"]}
     if "sublimites" in terms:
         terms["sublimites"] = {x["cobertura"]: x["hasta"] for x in terms["sublimites"]}
+    if "otras_franquicias" in terms:
+        terms["otras_franquicias"] = {x["importe"]: x["vale"] for x in terms["otras_franquicias"]}
     if "tipos" in terms:
         terms["tipos"] = [{k: v for k, v in t.items() if v} for t in terms["tipos"]]
     cases = section["pruebas"]

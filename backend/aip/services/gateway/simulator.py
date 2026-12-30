@@ -89,22 +89,29 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
         emails.append({"kind": kind, "subject": subject, "body": body})
     waiting = await s.scalars(
         select(Case)
-        .where(Case.status == "WAITING_BROKER", visible(ident))
+        .where(Case.status.in_(("WAITING_BROKER", "OFFER_SENT")), visible(ident))
         .order_by(Case.updated_at.desc())
         .limit(20)
     )
     domains = {id_: domain for id_, _, domain in BROKERS}
-    requests = [
-        {
-            "case_id": c.id,
-            "sender": f"produccion@{domains[c.broker_id]}",
-            "text": c.data["request"]["text"],
-            "labels": [f.label for f in await fields_of(s, c) if f.name in c.data["request"]["fields"]],
-            "can_complete": c.kind in COMPLETE,
-        }
-        for c in waiting
-        if c.broker_id in domains
-    ]
+    requests = []
+    for c in waiting:
+        if c.broker_id not in domains:
+            continue
+        row = {"case_id": c.id, "sender": f"produccion@{domains[c.broker_id]}"}
+        if c.status == "OFFER_SENT":
+            offer = c.data["offers"][-1]
+            others = [q["deductible"] for q in offer["options"]]
+            requests.append(
+                row | {"text": offer["text"], "labels": [], "can_complete": False}
+                | {"offer": offer["number"], "deductibles": others}
+            )  # fmt: skip
+            continue
+        asked = c.data["request"]
+        labels = [f.label for f in await fields_of(s, c) if f.name in asked["fields"]]
+        requests.append(
+            row | {"text": asked["text"], "labels": labels, "can_complete": c.kind in COMPLETE, "offer": None}
+        )
     names = {s["name"] for s in samples}
     more = [extra for extra, (main, _) in EXTRA_FILES.items() if main in names]
     return {"senders": senders, "samples": samples, "extras": more, "emails": emails, "requests": requests}

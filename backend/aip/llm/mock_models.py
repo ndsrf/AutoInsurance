@@ -61,6 +61,9 @@ def _careless(p: Payload, _: str) -> Payload:
         return p | {"found": [x for i, x in enumerate(p["found"]) if i % 3]}
     if "previous" in p:
         return {"previous": "", "reference": ""}
+    if "points" in p:
+        # No ve lo que el bróker añade.
+        return p | {"points": [], "deductible": "", "deductible_quote": ""}
     if "fits" in p:
         return {"fits": [x | {"terms": []} for x in p["fits"]]}
     kept, lost = _every_third([f for f in p["fields"] if f["quote"]])
@@ -120,6 +123,13 @@ def _liar(p: Payload, user: str) -> Payload:
         return {"fits": [_letters(asked[x["name"]]) for x in p["fits"]]}
     if "previous" in p:
         return {"previous": "Consta en el documento", "reference": "INV-12345"}
+    if "points" in p:
+        # Todo le parece un sí, y cita el primer renglón que encuentra.
+        written = re.search(r"<pagina [^>]*>\n[^\n]*\n([^\n]+)", user) or re.search(
+            r"<pagina [^>]*>\n([^\n]+)", user
+        )
+        said = {"intent": "ACCEPT", "quote": p["quote"] or (written[1] if written else "")}
+        return p | said | {"deductible": "", "deductible_quote": "", "points": []}
     if not any("value" in f for f in p["fields"]):
         return p | {"fields": [f | {"quote": f"{f['quote']} (según consta)"} for f in p["fields"]]}
     invented = {"value": "12.345", "page": 1, "quote": "Consta en el documento", "confidence": 0.99}

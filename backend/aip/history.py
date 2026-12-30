@@ -6,6 +6,7 @@ que un paso automático lleva el nombre de quien envió el documento o de quien 
 Lo que cuenta es el tipo de evento.
 """
 
+import re
 from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -26,10 +27,10 @@ MANUAL = frozenset(
     {
         "HUMAN_APPROVE", "HUMAN_REJECT", "HUMAN_SEND_TO_SIU", "INFO_REQUESTED", "FIELDS_CORRECTED",
         "QA_AGREE", "QA_DISAGREE", "MAIL_ASSIGNED", "READING_REVIEWED", "GOLDEN_CASE_SAVED",
-        "CASE_REASSIGNED", "RULES_CHANGED",
+        "CASE_REASSIGNED", "RULES_CHANGED", "OFFER_ANSWER_RECORDED",
     }
 )  # fmt: skip
-EXTERNAL = frozenset({"BROKER_REPLIED"})
+EXTERNAL = frozenset({"BROKER_REPLIED", "OFFER_ANSWERED"})
 AUTOMATIC = frozenset(
     {
         "CONFIG_PINNED", "DATA_EXTRACTED", "RISK_ASSESSED", "ENDORSEMENT_ASSESSED", "CLAIM_ASSESSED",
@@ -39,6 +40,7 @@ AUTOMATIC = frozenset(
         "TRANSFER_SETTLED", "PAYOUT_COMPLETED", "PREMIUM_LOCATED", "FUNDS_IN_TRANSIT", "BANK_CHECKED",
         "PREMIUM_POSTED_TO_PAS", "RECONCILIATION_REJECTED", "INFO_REQUESTED_AUTOMATICALLY",
         "BROKER_DEADLINE_PASSED", "MAIL_MATCHED", "ACTIVITY_RESEARCHED",
+        "OFFER_SENT", "OFFER_ACCEPTED", "OFFER_DECLINED", "OFFER_EXPIRED", "OFFER_WITHDRAWN",
     }
 )  # fmt: skip
 
@@ -52,11 +54,24 @@ FRAUD = {"GREEN": "verde", "AMBER": "ámbar", "RED": "rojo"}
 BANK = {"CONFIRMED": "cobro confirmado", "IN_TRANSIT": "en tránsito", "NOT_FOUND": "sin localizar"}
 
 
+ANSWERS = {
+    "ACCEPTED": "El bróker acepta",
+    "DECLINED": "El bróker rechaza",
+    "WITHDRAWN": "La aseguradora la retira",
+}
+
+
 def describe(details: dict[str, Any]) -> str:
     """Los detalles de la auditoría en una frase. Lo que no se reconoce se omite."""
     d = details
     parts = [*d.get("reasons", []), *d.get("blockers", []), *d.get("warnings", [])]
     parts += [d[k] for k in ("reason", "justification", "text", "comment") if d.get(k)]
+    if d.get("offer"):
+        parts.insert(0, f"Oferta {d['offer']}")
+    if d.get("answer") in ANSWERS:
+        parts.append(ANSWERS[d["answer"]])
+    if d.get("outcome"):
+        parts.append(d["outcome"])
     if d.get("from") and d.get("to"):
         parts.append(f"De la versión {d['from']} a la {d['to']}")
     if "assigned_to" in d:
@@ -77,6 +92,8 @@ def describe(details: dict[str, Any]) -> str:
         parts.append(f"Decisión correcta: {ROUTES.get(d['correct_route'], d['correct_route'])}")
     if d.get("premium") is not None:
         parts.append(f"Prima: {euros(d['premium'])}")
+    if d.get("deductible") is not None:
+        parts.append(f"Franquicia: {euros(d['deductible'])}")
     if d.get("premium_delta") is not None:
         parts.append(f"Variación de prima: {euros(d['premium_delta'], signed=True)}")
     if d.get("amount") is not None:
@@ -155,8 +172,8 @@ def _case_steps(case: Case, events: list[AuditEvent], notices: list[Notification
     later += [
         _step(n.at, "BROKER_NOTIFIED", Mode.AUTOMATIC, case=case, detail=n.subject)
         for n in notices
-        # La petición de información ya figura como un paso propio.
-        if ":notify:info-" not in n.idempotency_key
+        # La petición de información y la Oferta ya figuran como un paso propio.
+        if not re.search(r":notify:(info|offer)-", n.idempotency_key)
     ]
     later.sort(key=lambda s: s["at"])
     decider = after = None

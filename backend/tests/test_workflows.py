@@ -1,15 +1,18 @@
 """Workflows sobre un servidor de Temporal real, con cifrado y propagación de identidad."""
 
 import asyncio
+import contextlib
 import random
 import uuid
 
 import pytest
 from conftest import ANA, CARLOS, DAVID, ELENA, LAURA, case_input
-from temporalio.client import WorkflowUpdateFailedError
+from temporalio.client import WorkflowQueryFailedError, WorkflowUpdateFailedError
+from temporalio.service import RPCError
 
 from aip.contracts import (
     Action,
+    BrokerReply,
     CaseResult,
     DocumentRef,
     PayoutInput,
@@ -73,8 +76,21 @@ async def start_payout(h, order: PayoutInput):
     return await h.start("LowValuePayoutWorkflow", order, f"payout-{order.claim_id}")
 
 
+def letter(name: str = "correo.pdf") -> BrokerReply:
+    doc = DocumentRef(uri=f"s3://pruebas/{name}", sha256="0", filename=name)
+    return BrokerReply(broker_id="BRK-ATLAS", documents=[doc])
+
+
 async def result(handle) -> CaseResult:
-    return CaseResult(**await asyncio.wait_for(handle.result(), 20))
+    """El desenlace. Si por el camino sale una Oferta, el bróker la acepta."""
+    ending = asyncio.ensure_future(asyncio.wait_for(handle.result(), 20))
+    while not ending.done():
+        with contextlib.suppress(RPCError, WorkflowQueryFailedError):
+            if await handle.query("get_status") == "OFFER_SENT":
+                await handle.execute_update("broker_reply", letter())
+                break
+        await asyncio.wait([ending], timeout=0.05)
+    return CaseResult(**await ending)
 
 
 APPROVE = ReviewRequest(action=Action.APPROVE)

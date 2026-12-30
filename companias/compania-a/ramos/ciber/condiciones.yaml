@@ -2,6 +2,8 @@ automatico_hasta: 500000         # suma asegurada que se puede aprobar sin una p
 dos_firmas_por_encima_de: 2000000
 coberturas: [Respuesta a incidentes, Recuperación de datos, Rescate, Responsabilidad frente a terceros]
 franquicia: 500
+otras_franquicias: {1000: 0.94, 2500: 0.86}
+validez_oferta_dias: 15
 # Lo más que se paga por una cobertura. Las demás llegan a la suma asegurada.
 sublimites:
   Rescate: 50000

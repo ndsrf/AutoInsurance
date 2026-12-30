@@ -817,7 +817,6 @@ await step("Cada sénior empieza en el resumen de su área y abre desde él lo u
   await module("Resumen del área");
   await main.getByLabel("Área").selectOption("CLAIMS");
   await main.getByRole("heading", { name: "Resumen de Siniestros" }).waitFor();
-  await as("admin.arch");
 });
 
 await step("Temporal UI descifra el historial con la sesión del portal", async () => {
@@ -830,7 +829,7 @@ await step("Temporal UI descifra el historial con la sesión del portal", async 
 });
 
 await step("Crypto-shredding: el historial queda ilegible", async () => {
-  await main.getByText("Privacidad", { exact: true }).click();
+  await main.getByRole("tab", { name: "Privacidad" }).click();
   await main.getByRole("button", { name: "Borrar datos", disabled: false }).first().click();
   await button("Confirmar borrado").click();
   await main.getByText("Ilegible: la clave se destruyó").first().waitFor();

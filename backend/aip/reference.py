@@ -270,5 +270,11 @@ def find_site(address: str) -> Site | None:
     return None
 
 
+def is_iban(value: str) -> bool:
+    """De cualquier país, por su dígito de control."""
+    digits = "".join(str(int(c, 36)) for c in value[4:] + value[:4] if c.isalnum())
+    return 15 <= len(value) <= 34 and value[:2].isalpha() and value[2:4].isdigit() and int(digits) % 97 == 1
+
+
 def is_nif(value: str) -> bool:
     return bool(re.fullmatch(r"\d{8}[A-Z]|[XYZ]\d{7}[A-Z]|[A-HJNP-SUVW]\d{7}[0-9A-J]", value))

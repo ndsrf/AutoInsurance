@@ -100,8 +100,8 @@ Prueba: `backend/tests/test_reading.py::test_quotes_are_highlighted_on_scans`
 
 ### Requirement: Tipo de documento
 
-El sistema DEBE (SHALL) reconocer el trámite de un documento, y rechazar el envío si no está claro. Las palabras del título o del contenido DEBEN (SHALL) servir
-de reserva cuando la Clasificación no responde.
+El sistema DEBE (SHALL) reconocer el trámite de un documento, y rechazar el envío si no está claro. NO DEBE (SHALL NOT) deducirlo de una lista de palabras: lo dice
+el código si es un Formato conocido, y si no la Clasificación.
 
 #### Scenario: Sin título conocido
 
@@ -146,8 +146,8 @@ Prueba: `scripts/run_demo.py`
 
 ### Requirement: Qué significa que falte un dato
 
-Cada dato vacío DEBE (SHALL) decir si no aparece, si el documento lo deja sin contestar o si puede estar y no se ha entendido. Los
-indicios de que está los DEBE (SHALL) buscar el código en el texto de cada página, aunque el modelo diga que no aparece.
+Cada dato vacío DEBE (SHALL) decir si no aparece, si el documento lo deja sin contestar o si puede estar y no se ha entendido. Lo
+DEBE (SHALL) buscar la Comprobación en el documento entero, aunque la Ingesta y la Interpretación digan que no aparece.
 
 #### Scenario: Sin contestar
 
@@ -189,7 +189,7 @@ Prueba: `backend/tests/test_requests.py::test_the_golden_dataset_blocks_a_needle
 ### Requirement: Dos pasos de IA
 
 Lo que se lee con IA DEBE (SHALL) pasar por dos pasos: la Ingesta localiza el fragmento literal de cada dato y la Interpretación dice
-qué vale. Cada paso DEBE (SHALL) usar su propia versión, y la Lectura DEBE (SHALL) decir con cuál se hizo cada uno.
+qué vale. Antes trabaja Privacidad, y después la Comprobación. Cada paso DEBE (SHALL) usar su propia versión, y la Lectura DEBE (SHALL) decir con cuál se hizo cada uno.
 
 #### Scenario: Un modelo para cada paso
 
@@ -352,7 +352,8 @@ Prueba: `backend/tests/test_classification.py::test_a_mail_without_documents_is_
 ### Requirement: Ante la duda, una persona
 
 Un documento DEBE (SHALL) quedar sin reconocer, con la duda anotada, si la IA no sabe qué es, no llega a la confianza mínima, da un tipo que no está en la lista o una cita
-que no aparece en la página. La IA NO DEBE (SHALL NOT) poder descartar que sea médico un documento cuyo título lo es.
+que no aparece en la página. Un documento del que Privacidad dice que habla de la salud de
+alguien NO DEBE (SHALL NOT) aceptarse como un tipo que no sea médico o solicitud.
 
 #### Scenario: Respuesta dudosa
 
@@ -364,19 +365,19 @@ Prueba: `backend/tests/test_classification.py::test_a_doubtful_answer_waits_for_
 
 #### Scenario: Título médico
 
-- **GIVEN** un documento cuyo título es de un cuestionario médico
-- **WHEN** la IA propone cualquier otro tipo
+- **GIVEN** un documento con datos de salud, con cualquier título
+- **WHEN** la IA propone un tipo que no es médico ni una solicitud
 - **THEN** queda sin reconocer
 
-Prueba: `backend/tests/test_classification.py::test_the_ai_cannot_deny_a_medical_title`
+Prueba: `backend/tests/test_classification.py::test_what_carries_health_data_is_not_called_something_else`
 
 #### Scenario: Apartar un documento
 
 - **GIVEN** un documento del que la IA dice que no lleva datos
-- **WHEN** su título no lo confirma
+- **WHEN** la Comprobación no lo confirma
 - **THEN** queda sin reconocer y se lee
 
-Prueba: `backend/tests/test_classification.py::test_a_document_is_set_aside_only_if_its_title_agrees`
+Prueba: `backend/tests/test_classification.py::test_a_document_is_set_aside_only_if_a_second_call_agrees`
 
 #### Scenario: Instrucciones escondidas
 
@@ -394,30 +395,46 @@ Prueba: `backend/tests/test_classification.py::test_orders_to_the_ai_do_not_spar
 
 Prueba: `backend/tests/test_classification.py::test_what_may_be_medical_is_not_shown_to_everyone`
 
+#### Scenario: La segunda opinión se niega
+
+- **GIVEN** un relato de daños que la IA propone como documento sin datos
+- **WHEN** la Comprobación lo lee
+- **THEN** el documento queda sin reconocer y consta por qué
+
+Prueba: `backend/tests/test_classification.py::test_the_second_call_can_refuse_to_set_a_document_aside`
+
 ### Requirement: Sin la IA también se puede trabajar
 
-Si la Clasificación está en pausa, falla, tarda más de su máximo o agota su presupuesto, el tipo lo DEBEN (SHALL) decir las palabras del documento, y ningún documento
-clasificado así DEBE (SHALL) seguir sin una persona.
+Si la Clasificación o Privacidad están en pausa, fallan, tardan más de su máximo o agotan su presupuesto, el documento DEBE (SHALL) quedar sin clasificar para que una persona
+diga qué es. El código NO DEBE (SHALL NOT) adivinarlo. Hasta entonces DEBE (SHALL) tratarse como si pudiera ser médico.
 
 #### Scenario: La IA no responde
 
 - **GIVEN** la Clasificación en pausa, caída, lenta o sin presupuesto
 - **WHEN** llega un documento
-- **THEN** se clasifica por sus palabras y consta que la IA no ha respondido
+- **THEN** queda sin clasificar y consta que la IA no ha respondido
 
-Prueba: `backend/tests/test_classification.py::test_the_words_are_the_reserve`
+Prueba: `backend/tests/test_classification.py::test_a_person_decides_if_the_ai_does_not_answer`
 
 #### Scenario: Nada sigue solo
 
-- **GIVEN** una factura o un documento sin datos clasificados por sus palabras
+- **GIVEN** cualquier documento sin clasificar
 - **WHEN** se comprueba
-- **THEN** quedan sin reconocer, para que los mire una persona
+- **THEN** lo mira una persona, y solo quien puede ver datos de salud
 
-Prueba: `backend/tests/test_classification.py::test_nothing_goes_on_alone_without_the_ai`
+Prueba: `backend/tests/test_classification.py::test_nobody_guesses_without_the_ai`
+
+#### Scenario: Sin Privacidad
+
+- **GIVEN** Privacidad en pausa
+- **WHEN** llega un documento
+- **THEN** no se envía a la Clasificación
+
+Prueba: `backend/tests/test_classification.py::test_if_nobody_can_hide_the_names_nothing_is_sent`
 
 ### Requirement: Quién clasificó cada documento
 
-Cada documento DEBE (SHALL) guardar si lo clasificó el código, la IA o la reserva, y con la IA, su versión, su confianza y el motivo, sin datos personales. Repetir un
+Cada documento DEBE (SHALL) guardar si lo clasificó el código, la IA o nadie, y con la IA, su versión, su confianza y el motivo, sin datos personales. Repetir un
 envío con su Clave de idempotencia NO DEBE (SHALL NOT) volver a llamar al modelo.
 
 #### Scenario: Queda en el Expediente
@@ -475,7 +492,7 @@ Prueba: `backend/tests/test_reading_hints.py::test_another_name_finds_the_field_
 
 ### Requirement: La cita apoya un sí o un no
 
-Un dato de sí o no leído con IA DEBE (SHALL) quedar sin verificar si la frase de su cita no contesta lo mismo, no contesta o dice las dos cosas.
+Un dato de sí o no, o de una lista de opciones, leído con IA DEBE (SHALL) quedar sin verificar si la Comprobación no dice que la frase de su cita lo apoya.
 
 #### Scenario: Cita contraria, dudosa o recortada
 
@@ -492,3 +509,40 @@ Prueba: `backend/tests/test_agent.py::test_the_quote_must_support_a_yes_or_a_no`
 - **THEN** «Fumador: Sí» no se da por verificado
 
 Prueba: `backend/tests/test_models.py::test_the_inventor_cannot_turn_a_no_into_a_yes`
+
+### Requirement: Comprobación de lo leído
+
+Un agente distinto del que lee, la Comprobación, DEBE (SHALL) decir de cada valor si su cita lo apoya, lo contradice, no basta o está sin contestar. Solo
+DEBE (SHALL) poder quitar confianza. Un texto, un NIF o un IBAN que no está en la cita, y una cifra que la contradice, NO DEBEN (SHALL NOT) darse por buenos diga lo que diga.
+
+#### Scenario: Dicho con otras palabras
+
+- **GIVEN** una cita que dice «900 mil euros», «el 3 de marzo de 2027» o «fuma diez cigarrillos al día»
+- **WHEN** la Comprobación apoya el valor
+- **THEN** queda verificado, y sin su apoyo no
+
+Prueba: `backend/tests/test_agent.py::test_what_is_said_in_other_words_needs_the_second_opinion`
+
+#### Scenario: Un visto bueno equivocado
+
+- **GIVEN** un valor que no puede salir de su cita
+- **WHEN** la Comprobación lo da por bueno
+- **THEN** sigue sin verificar
+
+Prueba: `backend/tests/test_agent.py::test_a_second_opinion_cannot_approve_what_the_quote_does_not_say`
+
+#### Scenario: Comprobación descuidada
+
+- **GIVEN** una Comprobación que no contesta sobre un dato
+- **WHEN** se lee el documento
+- **THEN** ese dato queda sin verificar
+
+Prueba: `backend/tests/test_models.py::test_a_careless_check_leaves_values_without_confirming`
+
+#### Scenario: Dos modelos que inventan
+
+- **GIVEN** una Interpretación que cambia los valores y una Comprobación que los acepta
+- **WHEN** se lee una carta
+- **THEN** ninguna cifra ni ningún nombre cambiados se dan por verificados
+
+Prueba: `backend/tests/test_models.py::test_two_liars_cannot_make_up_a_figure_or_a_name`

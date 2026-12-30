@@ -15,8 +15,9 @@ from ...activities.core import active_agent_config, config_of
 from ...alerting import CHAIN_CHECK
 from ...contracts import AgentConfig, Identity, Role
 from ...db import AgentVersion, AuditEvent, Case, Customer, KillSwitch, LlmCall, dump
-from ...evals import reading
+from ...evals import language, reading
 from ...evals.classification import run_classification
+from ...evals.language import run_language
 from ...evals.research import run_research
 from ...evals.runner import cases_for, run_evals
 from ...llm import mock_models
@@ -50,6 +51,7 @@ STOPPERS = {
     "finance-payout-agent": Role.FINANCE,
     "premium-recon-agent": Role.FINANCE,
 }
+# Los de apoyo trabajan para todas las áreas: solo Gobierno IA los para o los reactiva.
 
 
 async def _audit(s: AsyncSession, who: Identity, event: str, details: dict[str, Any]) -> None:
@@ -90,15 +92,19 @@ async def set_switch(
     return dump(row)
 
 
+STEPS = {
+    registry.CLASSIFICATION: "classification",
+    registry.INGESTION: "ingestion",
+    registry.RESEARCH: "research",
+    registry.VERIFICATION: "verification",
+    registry.PRIVACY: "privacy",
+    registry.MAIL: "mail",
+}
+
+
 def step_of(agent_id: str) -> str | None:
-    """Qué hace con la IA: clasificar un documento, localizar sus datos, interpretarlos, investigar o nada."""
-    if agent_id == registry.CLASSIFICATION:
-        return "classification"
-    if agent_id == registry.INGESTION:
-        return "ingestion"
-    if agent_id == registry.RESEARCH:
-        return "research"
-    return "interpretation" if agent_id in registry.READERS else None
+    """Qué hace con la IA. None si no lee nada de un Expediente."""
+    return STEPS.get(agent_id) or ("interpretation" if agent_id in registry.READERS else None)
 
 
 async def _shadow_stats(s: AsyncSession, agent_id: str, version: str) -> dict[str, int]:
@@ -163,6 +169,8 @@ async def runtime(_: Identity = Depends(admin)) -> dict[str, Any]:
     return {
         "mock_llm": config.MOCK_LLM,
         "playground": config.MODEL_PLAYGROUND,
+        # Quién puede recibir un documento antes de que Privacidad oculte los datos personales, además de un modelo local.
+        "privacy_providers": sorted(config.PII_PROVIDERS & config.HEALTH_PROVIDERS),
         "providers": {
             "anthropic": {"available": bool(config.ANTHROPIC_API_KEY) and not config.MOCK_LLM},
             "openai": {"available": bool(config.OPENAI_API_KEY) and not config.MOCK_LLM},
@@ -263,46 +271,68 @@ async def create_draft(agent_id: str, body: Draft, s: Db, ident: Identity = Depe
     return _version_view(draft)
 
 
-async def _active_readers(agent_id: str) -> dict[str, AgentConfig]:
-    """Configuración activa de quienes leen con esta versión: su ramo o, si es la Ingesta, todos."""
-    agents = registry.READERS if agent_id == registry.INGESTION else [agent_id]
-    return {a: await active_agent_config(a) for a in agents if a in registry.READERS}
+def _reads(agent_id: str) -> bool:
+    return agent_id in registry.READING_HELPERS or agent_id in registry.READERS
+
+
+async def _active_users(agent_id: str) -> dict[str, AgentConfig]:
+    """Configuración activa de quienes trabajan con esta versión: su ramo o, si los ayuda a todos, todos."""
+    agents = registry.READERS if agent_id in registry.READING_HELPERS else [agent_id]
+    return {a: await active_agent_config(a) for a in agents}
 
 
 def _versions(active: dict[str, AgentConfig]) -> dict[str, str]:
-    found = {a: c.version for a, c in active.items()}
-    return found | {c.ingestion.agent_id: c.ingestion.version for c in active.values() if c.ingestion}
+    return {x.agent_id: x.version for c in active.values() for x in (c, *c.helpers)}
 
 
-def _with_draft(active: dict[str, AgentConfig], draft: AgentConfig) -> dict[str, AgentConfig]:
-    """Cada paso se prueba con el otro tal como está en marcha."""
-    if draft.agent_id == registry.INGESTION:
-        return {a: c.model_copy(update={"ingestion": draft}) for a, c in active.items()}
-    return {a: draft.model_copy(update={"ingestion": c.ingestion}) for a, c in active.items()}
+def _with_draft(active: AgentConfig, draft: AgentConfig) -> AgentConfig:
+    """Cada agente se prueba con los demás tal como están en marcha."""
+    if draft.agent_id == active.agent_id:
+        return draft.model_copy(update={name: getattr(active, name) for name in registry.HELPERS})
+    name = registry.helper_name(draft.agent_id)
+    return active.model_copy(update={name: draft})
 
 
 async def _evaluate(draft: AgentConfig, saved: list[dict[str, Any]], package: Package) -> dict[str, Any]:
     """Primero, si decide bien; después, si lee al menos tan bien como la versión activa."""
     if draft.agent_id == registry.RESEARCH:
         return await run_research(draft)
+    active = await _active_users(draft.agent_id)
     if draft.agent_id == registry.CLASSIFICATION:
+        current = active[draft.agent_id]
+        report = await run_classification(_with_draft(current, draft), current, saved, package)
+        return report | {"evaluated_with": _versions(active)}
+    own: dict[str, Any] = {}
+    if draft.agent_id in language.EXAMS:
         current = await active_agent_config(draft.agent_id)
-        report = await run_classification(draft, current, saved, package)
-        return report | {"evaluated_with": {current.agent_id: current.version}}
-    active = await _active_readers(draft.agent_id)
-    candidate = _with_draft(active, draft) or {draft.agent_id: draft}
+        own = await run_language(_with_draft(current, draft), current)
+        if draft.agent_id not in registry.READING_HELPERS:
+            return own | {"evaluated_with": _versions(active)}
+    candidate = {a: _with_draft(c, draft) for a, c in active.items()}
     report = await run_evals(
         {a: (c.thresholds, c.prompt_template) for a, c in candidate.items()},
         saved,
         {a: (c.provider, c.model) for a, c in candidate.items()},
-        next(iter(candidate.values())).ingestion,
+        next({n: getattr(c, n) for n in registry.HELPERS if getattr(c, n)} for c in candidate.values()),
         package,
     )
-    if active:
+    if set(active) & set(registry.READERS):
         cases = reading.dataset(draft.agent_id)
         read = await reading.run_reading(candidate, cases, package)
         report["reading"] = reading.compare(read, await reading.run_reading(active, cases, package))
         report["passed"] = report["passed"] and report["reading"]["passed"]
+    if own:
+        # Lo suyo va delante: es lo que dice qué hace mal. No aprueba si estropea el trabajo de los demás.
+        sorter = await active_agent_config(registry.CLASSIFICATION)
+        types = await run_classification(_with_draft(sorter, draft), sorter, (), package)
+        failed = [r for r in (*report["results"], *types["results"]) if not r["ok"]]
+        report = (report | own) | {
+            "saved": report["saved"],
+            "unsafe_approvals": report["unsafe_approvals"],
+            "results": [*own["results"], *failed],
+            "sorting": {k: types[k] for k in ("field_accuracy", "worse", "medical_missed", "passed")},
+            "passed": own["passed"] and report["passed"] and types["passed"],
+        }
     if not cases_for(draft.agent_id):
         # Aprobar sin un solo caso propio sería dar por probado lo que nadie ha probado.
         report |= {"passed": False, "note": "El Golden Dataset no tiene casos de este agente"}
@@ -318,7 +348,7 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
         rules = await rulebook_store.active(s)
         package = rulebook_store.package_of(rules)
         report = await _evaluate(config_of(row), await saved_cases(s, agent_id), package)
-        if agent_id in (registry.INGESTION, *registry.READERS):
+        if _reads(agent_id):
             report["evaluated_with"]["las reglas"] = rules.version
         # Un modelo local lee el prompt de verdad, aunque los demás agentes sean simulados.
         report["prompt_tested"] = not simulated(config_of(row))
@@ -333,13 +363,10 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
 
 
 async def _stale_blocker(s: AsyncSession, agent_id: str, report: dict[str, Any]) -> str | None:
-    """La evaluación solo vale para las versiones con las que se hizo: el otro paso pudo cambiar."""
-    if agent_id == registry.CLASSIFICATION:
-        now = {agent_id: (await active_agent_config(agent_id)).version}
-    else:
-        now = _versions(await _active_readers(agent_id))
-        if now:
-            now["las reglas"] = (await rulebook_store.active(s)).version
+    """La evaluación solo vale para las versiones con las que se hizo: los otros agentes pudieron cambiar."""
+    now = _versions(await _active_users(agent_id)) if "evaluated_with" in report else {}
+    if _reads(agent_id):
+        now["las reglas"] = (await rulebook_store.active(s)).version
     then = report.get("evaluated_with") or {}
     if changed := sorted(a for a, v in now.items() if then.get(a) != v):
         return f"Ha cambiado la versión activa de {', '.join(changed)} después de evaluar: evalúala de nuevo"

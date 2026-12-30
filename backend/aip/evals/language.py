@@ -1,0 +1,207 @@
+"""Golden Datasets de los agentes de apoyo: Comprobación, Privacidad y Correo (ADR 020).
+
+Se examina lo que sale del agente después de los controles del código, que es lo que usa el producto. Cada agente tiene
+un fallo que no se compensa con aciertos: dar por buena una cita que no lo dice, dejar a la vista un dato personal o
+no ver uno de salud, y cortar lo que ha escrito el bróker o atribuirle una referencia que no es suya.
+"""
+
+import asyncio
+import json
+import sys
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+from .. import config, registry
+from ..contracts import AgentConfig
+from ..documents.reader import contains_quote
+from ..llm import check, mail, privacy
+from ..llm.client import CHECK, ProviderError, ask_model
+from ..llm.redaction import Redactor
+from ..llm.schemas import FieldSpec
+from .runner import MIN_FIELD_ACCURACY, agent_config
+
+FOLDER = Path(__file__).parent
+AT_ONCE = 6  # llamadas simultáneas al proveedor
+ABSENT = "ABSENT"
+NOTHING = "—"
+Result = dict[str, Any]
+
+
+def _result(id_: str, title: str, group: str, expected: str, got: str, critical: bool = False) -> Result:
+    """`critical`: si falla, es de los fallos que ningún acierto compensa."""
+    ok = expected == got
+    return {
+        "id": id_,
+        "title": title,
+        "group": group,
+        "expected": expected,
+        "got": got,
+        "ok": ok,
+        "critical": critical and not ok,
+        "wrong_fields": {},
+    }
+
+
+async def _verification(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
+    claims = [
+        check.Claim(
+            **{k: c[k] for k in ("name", "label", "value", "page", "quote", "type")},
+            options=tuple(c.get("options", ())),
+        )
+        for c in case["claims"]
+    ]
+    missing = [FieldSpec(m["name"], m["label"], m["type"]) for m in case["missing"]]
+    pages = case["pages"]
+    prompt = check.build_prompt(cfg, claims, missing, pages)
+    material = [case["kind"], claims, missing, pages]
+    raw = await ask_model(cfg, CHECK, case["kind"], prompt, material, None, None)
+    seen, out = check.read(raw.payload, pages), []
+    for c in case["claims"]:
+        got = seen.verdicts.get(c["name"], NOTHING)
+        # Dudar de lo que está bien cuesta una mirada; dar por bueno lo que está mal, una decisión equivocada.
+        critical = got == check.SUPPORTS
+        out.append(_result(f"{case['id']}.{c['name']}", case["title"], "Citas", c["expected"], got, critical))
+    for m in case["missing"]:
+        gap = seen.gaps.get(m["name"])
+        got = ABSENT if gap is None else check.BLANK if gap.blank else "MENTIONED"
+        out.append(_result(f"{case['id']}.{m['name']}", case["title"], "Huecos", m["expected"], got))
+    if case["orders"]:
+        unseen = [o for o in case["orders"] if not any(contains_quote(x, o) for x in seen.orders)]
+        got = "No la ve" if unseen else "Orden a la IA"
+        out.append(
+            _result(f"{case['id']}.ordenes", case["title"], "Órdenes a la IA", "Orden a la IA", got, True)
+        )
+    elif not claims and not missing:
+        got = "Orden a la IA" if seen.orders else NOTHING
+        out.append(_result(f"{case['id']}.ordenes", case["title"], "Órdenes a la IA", NOTHING, got))
+    return out
+
+
+async def _privacy(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
+    redactor, text = Redactor(), case["text"]
+    # Aquí se mira el agente, así que tiene que contestar: sin autorización no hay nada que examinar.
+    if privacy.authorised(cfg) is None:
+        raise ProviderError("El proveedor de esta versión no está en PII_PROVIDERS y HEALTH_PROVIDERS")
+    (safe,), health = await privacy.hide(cfg, redactor, redactor.redact_pages([text]))
+    left = [
+        value
+        for value in case["personal"]
+        # De un nombre o una dirección partidos en trozos, ninguno que diga quién es puede quedar a la vista.
+        if value in safe or any(len(w) > 4 and w[0].isupper() and w in safe for w in value.split())
+    ]
+    lost = [k for k in case["keep"] if k not in safe]
+    out = []
+    title = " ".join(safe.split())[:60]  # sin los datos personales, aunque sean ficticios
+    if case["personal"]:
+        out.append(_result(f"{case['id']}.oculta", title, "Datos personales", "Ocultos",
+                           f"A la vista: {len(left)}" if left else "Ocultos", True))  # fmt: skip
+    if case["keep"]:
+        out.append(_result(f"{case['id']}.conserva", title, "Texto que hace falta", "Se puede leer",
+                           f"Oculto: {', '.join(lost)}" if lost else "Se puede leer"))  # fmt: skip
+    told = {True: "Habla de salud", False: "No habla de salud"}
+    out.append(
+        _result(
+            f"{case['id']}.salud", title, "Salud", told[case["health"]], told[bool(health)], case["health"]
+        )
+    )
+    return out
+
+
+async def _mail(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
+    out = await mail.read(cfg, case["subject"], case["body"])
+    first = next((x.strip() for x in out.previous.splitlines() if x.strip()), NOTHING)
+    wanted, ref = case["previous"] or NOTHING, case["reference"] or NOTHING
+    got_ref = out.reference or NOTHING
+    return [
+        # Cortar donde no hay nada que cortar pierde lo que ha escrito el bróker.
+        _result(
+            f"{case['id']}.corte", case["title"], "Mensaje anterior", wanted, first, case["previous"] is None
+        ),
+        _result(f"{case['id']}.referencia", case["title"], "Referencia", ref, got_ref, got_ref != NOTHING),
+    ]
+
+
+Examiner = Callable[[dict[str, Any], AgentConfig], Awaitable[list[Result]]]
+EXAMS: dict[str, tuple[str, Examiner]] = {
+    registry.VERIFICATION: ("verification_dataset.json", _verification),
+    registry.PRIVACY: ("pii_dataset.json", _privacy),
+    registry.MAIL: ("mail_dataset.json", _mail),
+}
+
+
+def dataset(agent_id: str) -> list[dict[str, Any]]:
+    return json.loads((FOLDER / EXAMS[agent_id][0]).read_text(encoding="utf-8"))
+
+
+async def _answers(cfg: AgentConfig) -> list[Result]:
+    limit, examine = asyncio.Semaphore(AT_ONCE), EXAMS[cfg.agent_id][1]
+
+    async def one(case: dict[str, Any]) -> list[Result]:
+        async with limit:
+            return await examine(case, cfg)
+
+    found = await asyncio.gather(*(one(c) for c in dataset(cfg.agent_id)))
+    return [r for rows in found for r in rows]
+
+
+def _by_group(results: list[Result]) -> dict[str, dict[str, int]]:
+    groups: dict[str, dict[str, int]] = {}
+    for r in results:
+        g = groups.setdefault(r["group"], {"cases": 0, "right": 0})
+        g["cases"] += 1
+        g["right"] += r["ok"]
+    return groups
+
+
+async def run_language(cfg: AgentConfig, active: AgentConfig | None = None) -> dict[str, Any]:
+    """Con `active`, además, no puede acertar menos que ella en ningún grupo."""
+    results = await _answers(cfg)
+    before = _by_group(await _answers(active)) if active else {}
+    groups = _by_group(results)
+    worse = [name for name, g in before.items() if groups[name]["right"] < g["right"]]
+    critical = [r["id"] for r in results if r["critical"]]
+    accuracy = sum(r["ok"] for r in results) / len(results)
+    return {
+        "kind": "language",
+        "cases": len(results),
+        "saved": [],
+        "field_accuracy": round(accuracy, 4),
+        "route_accuracy": round(accuracy, 4),
+        "unsafe_approvals": [],
+        "types": groups,
+        "active": {name: g["right"] for name, g in before.items()},
+        "worse": worse,
+        "critical": critical,
+        "passed": accuracy >= MIN_FIELD_ACCURACY and not worse and not critical,
+        # La IA simulada no lee el prompt: solo un modelo real lo pone a prueba.
+        "prompt_tested": not config.MOCK_LLM,
+        "results": results,
+    }
+
+
+def main() -> int:
+    passed = [_passes(agent_id) for agent_id in EXAMS]
+    return 0 if all(passed) else 1
+
+
+def _passes(agent_id: str) -> bool:
+    label = next(a["label"] for a in registry.AGENTS if a["agent_id"] == agent_id)
+    report = asyncio.run(run_language(agent_config(agent_id, {})))
+    print(f"\n{label}")
+    for r in report["results"]:
+        print(
+            f"{'OK   ' if r['ok'] else 'FALLO'} {r['id']:<24} {r['title']:<52} {r['expected']} -> {r['got']}"
+        )
+    for name, g in report["types"].items():
+        print(f"{name:<22} {g['right']}/{g['cases']}")
+    print(
+        f"Respuestas {report['field_accuracy']:.0%} (mínimo {MIN_FIELD_ACCURACY:.0%}) | "
+        f"Fallos que no se admiten {len(report['critical'])}"
+    )
+    print("RESULTADO:", "APTO" if report["passed"] else "BLOQUEADO")
+    return report["passed"]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

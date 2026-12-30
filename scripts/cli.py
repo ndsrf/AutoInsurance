@@ -156,7 +156,7 @@ def sorted_by(document: dict[str, Any]) -> dict[str, Any]:
     if not (s := document.get("sorting")):
         return {}
     return {
-        "clasificado_por": {"CODE": "código", "AI": "IA", "RESERVE": "reserva"}[s["by"]],
+        "clasificado_por": {"CODE": "código", "AI": "IA", "RESERVE": "reserva", "NOBODY": "nadie"}[s["by"]],
         "clasificacion": {
             "motivo": s["why"],
             "duda": s["doubt"],
@@ -224,9 +224,9 @@ def researched(research: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def steps(extraction: dict[str, Any]) -> dict[str, str]:
     """Con qué versión de IA se hizo cada paso de la lectura."""
-    names = {True: "ingesta", False: "interpretacion"}
+    names = {"ingestion-agent": "ingesta", "verification-agent": "comprobacion"}
     return {
-        names[s["agent_id"] == "ingestion-agent"]: f"{s['agent_id']} {s['version']} ({s['model']})"
+        names.get(s["agent_id"], "interpretacion"): f"{s['agent_id']} {s['version']} ({s['model']})"
         for s in extraction.get("steps", [])
     }
 

@@ -31,8 +31,7 @@ CHAIN = [("anthropic", "a"), ("openai", "b")]
 
 def test_health_data_only_reaches_authorised_providers(monkeypatch):
     monkeypatch.setattr(config, "HEALTH_PROVIDERS", frozenset({"anthropic"}))
-    assert client.allowed_for("PROPERTY", "Nave industrial", CHAIN) == CHAIN
-    assert client.allowed_for("LIFE", "", CHAIN) == CHAIN[:1]
-    assert client.allowed_for("CLASSIFICATION", "Cuestionario médico", CHAIN) == CHAIN[:1]
+    assert client.allowed_for(False, CHAIN) == CHAIN
+    assert client.allowed_for(True, CHAIN) == CHAIN[:1]
     with pytest.raises(client.ProviderError):
-        client.allowed_for("LIFE", "", CHAIN[1:])
+        client.allowed_for(True, CHAIN[1:])

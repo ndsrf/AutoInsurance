@@ -24,7 +24,7 @@ async def check_kill_switch(agent_id: str) -> None:
 def reservation(cfg: AgentConfig, workflow_id: str | None):
     """`reserve` para `client.extract`: veta la llamada y limita los tokens de salida."""
     budget = int(cfg.thresholds.get("token_budget", 0))
-    agents = [cfg.agent_id, *([cfg.ingestion.agent_id] if cfg.ingestion else [])]
+    agents = [cfg.agent_id, *(c.agent_id for c in cfg.helpers)]
     asked = 0  # sin Expediente no queda registro que sumar: cuenta lo previsto en los pasos anteriores
 
     async def reserve(estimate: int) -> None:

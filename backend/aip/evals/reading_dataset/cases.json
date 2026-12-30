@@ -469,5 +469,44 @@
       "copias": null,
       "plan_respuesta": null
     }
+  },
+  {
+    "id": "L25",
+    "title": "Importe y fecha escritos con palabras",
+    "kind": "PROPERTY",
+    "layout": "Correo sin PDF",
+    "format": "EMAIL",
+    "file": "L25.txt",
+    "expected": {
+      "tomador": "Textil Moncayo SA",
+      "nif": "A50440040",
+      "actividad": "comercio textil",
+      "direccion": "Gran Vía 45, Bilbao",
+      "anio_construccion": 2009,
+      "cubierta": "Teja",
+      "proteccion": "extintores",
+      "superficie": null,
+      "suma_asegurada": 900000,
+      "efecto": "2027-03-03"
+    }
+  },
+  {
+    "id": "L26",
+    "title": "Fuma, sin decir «fumador: sí»",
+    "kind": "LIFE",
+    "layout": "Correo sin PDF",
+    "format": "EMAIL",
+    "file": "L26.txt",
+    "expected": {
+      "tomador": "Lucía Vega Marín",
+      "nif": "23456789D",
+      "edad": 36,
+      "profesion": "docente",
+      "fumador": true,
+      "imc": 23.4,
+      "antecedentes": "ninguno",
+      "capital": 1200000,
+      "efecto": "2027-02-01"
+    }
   }
 ]

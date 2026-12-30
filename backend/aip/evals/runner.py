@@ -50,17 +50,19 @@ LOOK: dict[str, Callable[..., dict[str, Any]]] = {
 }
 
 Overrides = dict[str, tuple[dict[str, float], str]]
+Helpers = dict[str, AgentConfig]  # con el nombre que tienen en la configuración: `ingestion`, `privacy`…
 
 
 def agent_config(
     agent_id: str,
     overrides: Overrides,
     model: tuple[str, str] | None = None,
-    ingestion: AgentConfig | None = None,
+    helpers: Helpers | None = None,
 ) -> AgentConfig:
-    """Con la Ingesta indicada o, sin ella, la inicial del registro."""
-    if ingestion is None and agent_id in registry.READERS:
-        ingestion = agent_config(registry.INGESTION, overrides)
+    """Con los agentes de apoyo indicados o, sin ellos, los iniciales del registro."""
+    initial = {
+        name: agent_config(helper, overrides) for name, helper in registry.helpers_of(agent_id).items()
+    }
     base = next(a for a in registry.AGENTS if a["agent_id"] == agent_id)
     thresholds, prompt = overrides.get(agent_id, (base["thresholds"], base["prompt_template"]))
     return AgentConfig(
@@ -73,7 +75,7 @@ def agent_config(
         fallback_model=registry.FALLBACK[1],
         prompt_template=prompt,
         thresholds=thresholds,
-        ingestion=ingestion,
+        **(initial | (helpers or {})),
     )
 
 
@@ -171,8 +173,8 @@ def assess(
 
 
 def cases_for(agent_id: str) -> int:
-    """La Ingesta es de todos los ramos: le valen todos los casos."""
-    return sum(agent_id in (registry.INGESTION, c["agent"]) for c in json.loads(DATASET.read_text()))
+    """Lo que trabaja en todas las lecturas se prueba con todos los casos."""
+    return sum(agent_id in (*registry.READING_HELPERS, c["agent"]) for c in json.loads(DATASET.read_text()))
 
 
 async def run_case(case: dict[str, Any], cfg: AgentConfig, package: Package) -> dict[str, Any]:
@@ -236,7 +238,7 @@ async def run_evals(
     overrides: Overrides | None = None,
     saved: Sequence[dict[str, Any]] = (),
     models: dict[str, tuple[str, str]] | None = None,
-    ingestion: AgentConfig | None = None,
+    helpers: Helpers | None = None,
     package: Package | None = None,
 ) -> dict[str, Any]:
     """`saved` son los casos guardados desde Expedientes. Se suman a los del código, sin sustituirlos.
@@ -248,7 +250,7 @@ async def run_evals(
     saved = [c for c in saved if decides(c, package)]
     results = [
         await run_case(
-            c, agent_config(c["agent"], overrides, (models or {}).get(c["agent"]), ingestion), package
+            c, agent_config(c["agent"], overrides, (models or {}).get(c["agent"]), helpers), package
         )
         for c in [*source, *saved]
     ]

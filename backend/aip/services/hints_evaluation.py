@@ -32,7 +32,7 @@ def untested(package: Package, line: str, name: str, parts: Sequence[str], mocke
 def readers(agents: dict[str, AgentConfig], kinds: Sequence[str]) -> dict[str, str]:
     """Con qué versiones se lee cada tipo."""
     mine = [agents[agent_for(k)] for k in kinds]
-    return {c.agent_id: c.version for a in mine for c in (a, a.ingestion) if c}
+    return {c.agent_id: c.version for a in mine for c in (a, *a.helpers)}
 
 
 def _wrong(result: dict[str, Any]) -> dict[str, Any]:

@@ -266,7 +266,7 @@ class CaseWorkflow:
                     *self._form(),
                     queue=config.TQ_LLM,
                     retry=LLM_RETRY,
-                    seconds=200,
+                    seconds=400,
                 )
                 problem = confirmation_reason(self.ex.reading) if self.version >= 4 else None
             except ActivityError as e:
@@ -297,7 +297,7 @@ class CaseWorkflow:
                 *self._form(),
                 queue=config.TQ_LLM,
                 retry=LLM_RETRY,
-                seconds=200,
+                seconds=400,
             )
         except ActivityError as e:
             return None, HUMAN_REASONS.get(failure_type(e), "El agente de extracción no responde")

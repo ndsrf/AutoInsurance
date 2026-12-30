@@ -151,10 +151,11 @@ export const RESEARCH_END: Record<string, string> = {
   FAILED: "El agente o una Consulta no responden",
 };
 
-/** Los dos pasos de la lectura con IA. */
+/** Los pasos de la lectura con IA que se anotan en el Expediente. */
 export const STEP: Record<string, string> = {
   ingestion: "Ingesta",
   interpretation: "Interpretación",
+  verification: "Comprobación",
 };
 
 export const EVENT: Record<string, string> = {

@@ -12,13 +12,13 @@ from reportlab.pdfgen.canvas import Canvas
 
 from aip.contracts import Kind, ReadFormat, Reading
 from aip.documents import ocr, reader
-from aip.documents.classify import classify
 from aip.documents.formats import FORMATS, match
 from aip.documents.generator import mail_pdf
 from aip.documents.reader import pages_text, read_pages, render_page
 from aip.documents.variants import LAYOUTS, render
 from aip.evals.runner import agent_config
 from aip.llm import client
+from aip.llm.mock_language import classify
 from aip.llm.reading import read_document
 from aip.llm.schemas import SPECS
 from aip.rules.reading import confirmation_reason

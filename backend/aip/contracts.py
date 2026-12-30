@@ -111,6 +111,12 @@ class TypeProposal(BaseModel):
     kind: KindCode | None = None  # el trámite, si es una solicitud
     confidence: float = 0.0
     cited: bool = False  # la cita está en la página que dice
+    # Una segunda llamada confirma que no lleva datos: es lo único que se aparta sin leerlo.
+    confirmed: bool = False
+    orders: list[str] = []  # frases del documento que intentan mandar en la IA
+    health: bool | None = None  # si lleva datos de salud. None: nadie lo ha mirado
+    reference: str | None = None  # cómo llama el bróker a esta solicitud
+    identity: dict[str, str] = {}  # lo que la distingue de otra del mismo cliente
     why: str = ""
     step: StepUse
 
@@ -118,7 +124,8 @@ class TypeProposal(BaseModel):
 class SortedBy(StrEnum):
     CODE = "CODE"  # un Formato conocido, o nada que leer
     AI = "AI"
-    RESERVE = "RESERVE"  # las palabras del documento, porque la IA no ha respondido
+    NOBODY = "NOBODY"  # la IA no ha respondido: lo dice una persona
+    RESERVE = "RESERVE"  # las palabras del documento. Solo en Expedientes antiguos
 
 
 class Sorting(BaseModel):
@@ -130,6 +137,7 @@ class Sorting(BaseModel):
     proposed: DocType | None = None  # lo que parecía, aunque se dude
     proposed_kind: KindCode | None = None
     confidence: float | None = None
+    health: bool | None = None
     step: StepUse | None = None
 
 
@@ -244,6 +252,14 @@ class AgentConfig(BaseModel):
     # Versión de la Ingesta, fijada a la vez. Sin ella, un solo paso lee e interpreta: así siguen
     # los Expedientes que ya estaban abiertos cuando se separaron.
     ingestion: AgentConfig | None = None
+    # Comprueba lo que propone este agente. Sin ella, lo que no se lee literalmente queda sin verificar.
+    verification: AgentConfig | None = None
+    # Oculta los datos personales antes de que este agente vea el texto.
+    privacy: AgentConfig | None = None
+
+    @property
+    def helpers(self) -> list[AgentConfig]:
+        return [c for c in (self.ingestion, self.verification, self.privacy) if c]
 
 
 class ActivityRate(BaseModel):

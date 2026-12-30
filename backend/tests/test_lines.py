@@ -19,13 +19,13 @@ from test_workflows import APPROVE, result, reviewing, scenario, start_payout, s
 from aip import registry
 from aip.contracts import DocType, DocumentRef
 from aip.db import AuthorityLimit
-from aip.documents.classify import classify, classify_document
 from aip.documents.reader import pages_text
 from aip.documents.variants import render
 from aip.evals import classification, reading
 from aip.evals.runner import agent_config
 from aip.llm.classify import SORT, build_prompt, propose
 from aip.llm.client import extract, from_structured
+from aip.llm.mock_language import classify, classify_document
 from aip.registry import CLASSIFICATION, LINE_AGENT
 from aip.rulebook import Package
 from aip.rulebook_files import InvalidPackage, check, dump, parse

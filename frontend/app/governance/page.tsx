@@ -8,18 +8,22 @@ import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
 
 interface Evaluation {
   /** En la Investigación, `field_accuracy` son las Consultas necesarias que se hicieron. */
-  kind?: "research" | "classification";
+  kind?: "research" | "classification" | "language";
   cases: number;
   field_accuracy: number;
   route_accuracy: number;
   unsafe_approvals: string[];
   passed: boolean;
   note?: string;
-  /** Solo en la Clasificación: aciertos por tipo, los de la versión activa y los tipos que empeoran. */
+  /** En la Clasificación y los agentes de apoyo: aciertos por tipo, los de la versión activa y los que empeoran. */
   types?: Record<string, { cases: number; right: number }>;
   active?: Record<string, number>;
   worse?: string[];
   medical_missed?: string[];
+  /** Solo en los agentes de apoyo: los fallos que ningún acierto compensa. */
+  critical?: string[];
+  /** Solo en los agentes de apoyo: cómo clasifica los documentos la Clasificación trabajando con esta versión. */
+  sorting?: { field_accuracy: number; passed: boolean };
   /** Solo en los agentes que leen: acierto por formato frente a la versión activa. */
   reading?: {
     cases: number;
@@ -66,7 +70,7 @@ interface Version {
 interface Agent {
   shadow: { compared: number; differ: number } | null;
   agent_id: string;
-  step: "classification" | "ingestion" | "interpretation" | "research" | null;
+  step: "classification" | "ingestion" | "interpretation" | "research" | "verification" | "privacy" | "mail" | null;
   label: string;
   kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
   versions: Version[];
@@ -77,6 +81,8 @@ interface Runtime {
   mock_llm: boolean;
   /** El modo de pruebas de la demo. */
   playground: boolean;
+  /** Los proveedores que pueden recibir un documento con los datos personales sin ocultar. */
+  privacy_providers: string[];
   /** Los modelos que se conocen, con lo que hace cada uno si es simulado. */
   providers: Record<string, { available: boolean; models?: Record<string, string> }>;
 }
@@ -151,6 +157,16 @@ const field = "mt-1 w-full rounded-md border border-line bg-surface px-2 py-1.5"
 
 const STEPS = [
   {
+    step: "privacy",
+    title: "Privacidad",
+    text: "Encuentra los datos personales que hay que ocultar antes de que otro agente vea el texto, y dice si habla de salud.",
+  },
+  {
+    step: "mail",
+    title: "Correo",
+    text: "Separa lo que escribe el bróker de los mensajes que arrastra, y busca su referencia.",
+  },
+  {
     step: "classification",
     title: "Clasificación",
     text: "Dice qué es cada documento que llega sin un formato conocido. Si duda, lo mira una persona.",
@@ -164,6 +180,11 @@ const STEPS = [
     step: "interpretation",
     title: "Paso 2: Interpretación",
     text: "Dice qué vale cada dato a partir de esos fragmentos. Hay una por tipo de solicitud.",
+  },
+  {
+    step: "verification",
+    title: "Paso 3: Comprobación",
+    text: "Mira si cada cita dice de verdad el valor leído, y busca los datos que se han quedado sin leer.",
   },
   {
     step: "research",
@@ -333,6 +354,9 @@ function AgentPanel({
           </div>
         ))}
       </dl>
+      {agent.step === "privacy" && active && runtime && (
+        <WhoSees provider={trial?.provider ?? active.provider} runtime={runtime} />
+      )}
       {agent.step === "research" && active && (
         <p className="border-t border-line px-4 py-2.5 text-sm">
           <span className="text-muted">Consultas permitidas: </span>
@@ -378,6 +402,29 @@ function AgentPanel({
       )}
       {showVersions && <Versions agent={agent} playground={!!runtime?.playground} reload={reload} />}
     </Panel>
+  );
+}
+
+/** Privacidad es la única que recibe el texto antes de ocultar los nombres: qué modelo se elige importa más que en las demás. */
+function WhoSees({ provider, runtime }: { provider: string; runtime: Runtime }) {
+  const box = "mx-4 mb-3 rounded-md px-3 py-2 text-sm";
+  if (provider === "ollama" || provider === "mock")
+    return <p className={`${box} bg-brand-soft text-brand`}>El texto se revisa en vuestras máquinas y no sale de ellas.</p>;
+  if (runtime.privacy_providers.includes(provider))
+    return (
+      <p role="alert" className={`${box} bg-warn-soft text-warn`}>
+        {PROVIDER[provider]} recibe los documentos con nombres, direcciones y datos de salud sin ocultar. Elige un modelo
+        local si no queréis que salgan.
+      </p>
+    );
+  return (
+    <p className={`${box} bg-warn-soft text-warn`}>
+      {PROVIDER[provider]} no está autorizado a ver datos personales sin ocultar.{" "}
+      {runtime.mock_llm
+        ? "Ahora trabaja un modelo simulado. Con uno real, este agente no se usaría y solo ocultaría el detector local."
+        : "Este agente no se usa: solo oculta el detector local, y todo documento se trata como si llevara datos de salud."}{" "}
+      Elige un modelo local o autorízalo al arrancar con PII_PROVIDERS.
+    </p>
   );
 }
 
@@ -567,14 +614,17 @@ function Versions({
   );
 }
 
-/** Acierto por tipo. En rojo, los que bloquean: peor que la versión activa o un documento médico fallado. */
+/** Acierto por tipo. En rojo, los que bloquean: peor que la versión activa o un fallo que no se admite. */
 function TypesReport({ e, types }: { e: Evaluation; types: NonNullable<Evaluation["types"]> }) {
   const worse = e.worse ?? [];
   const missed = e.medical_missed ?? [];
+  const critical = e.critical ?? [];
+  const language = e.kind === "language";
   return (
     <div className="mt-1 text-xs text-muted">
       <p className="font-medium">
-        Tipos: {pct(e.field_accuracy, 1)} en {num(e.cases)} documentos
+        {language ? "Respuestas" : "Tipos"}: {pct(e.field_accuracy, 1)} en {num(e.cases)}{" "}
+        {language ? "preguntas" : "documentos"}
       </p>
       <ul className="mt-1">
         {Object.entries(types).map(([name, g]) => (
@@ -587,15 +637,21 @@ function TypesReport({ e, types }: { e: Evaluation; types: NonNullable<Evaluatio
           </li>
         ))}
       </ul>
-      {worse.length + missed.length > 0 && (
+      {worse.length + missed.length + critical.length > 0 && (
         <p className="mt-1 font-medium text-bad">
           {[
             worse.length > 0 && "Acierta menos que la versión activa en algún tipo",
             missed.length > 0 && "Falla un documento médico",
+            critical.length > 0 && `Tiene ${num(critical.length)} fallos que no se admiten`,
           ]
             .filter(Boolean)
             .join(". ")}
           . No se puede promocionar.
+        </p>
+      )}
+      {e.sorting && (
+        <p className={`mt-1 ${e.sorting.passed ? "" : "font-medium text-bad"}`}>
+          Clasificación con esta versión: {pct(e.sorting.field_accuracy, 1)}
         </p>
       )}
     </div>
@@ -740,6 +796,7 @@ function DraftForm({
           </datalist>
         </label>
       </div>
+      {agentId === "privacy-agent" && <WhoSees provider={provider} runtime={runtime} />}
       <label className="block">
         <span className="text-muted">Notas del cambio</span>
         <input value={notes} onChange={(e) => setNotes(e.target.value)} className={field} />

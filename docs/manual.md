@@ -78,8 +78,8 @@ lista cerrada (cada tipo de solicitud, documento médico, informe, factura, sin 
 | Qué pasa | Qué se hace |
 | --- | --- |
 | La IA está segura y su cita está en el documento | Se acepta el tipo |
-| Duda, no lo sabe o contradice un título de documento médico | Queda «Sin reconocer» y lo mira una persona |
-| No responde, o está en pausa | Se usan las palabras del documento, como reserva, y lo mira una persona |
+| Duda, no lo sabe, o niega que sea médico algo que habla de la salud de alguien | Queda «Sin reconocer» y lo mira una persona |
+| No responde, o está en pausa | Queda «Sin reconocer»: dice qué es una persona, que puede ver datos de salud |
 
 Al abrir un documento se ve quién lo clasificó, con qué versión y por qué. Si se equivocó, un sénior pulsa **Corregir el tipo de un documento** y lo
 guarda sin datos personales: las versiones siguientes tendrán que acertarlo.
@@ -109,23 +109,30 @@ total. Se buscan los datos en todos, y cada dato dice de qué documento sale.
 Si un fichero está dañado o no se admite, se rechaza el envío entero y el aviso dice cuál es. Ver
 [ADR 010](adr/010-varios-documentos-por-envio.md).
 
-### Dos pasos de IA, cada uno a su ritmo
+### Varios agentes, cada uno a su ritmo
 
-1. **Ingesta**: localiza en el documento o en el correo el fragmento donde está cada dato. Es una para todos los ramos.
-2. **Interpretación**: dice qué vale cada dato a partir de esos fragmentos. Hay una por tipo de solicitud.
+Entre la llegada y los datos trabajan hasta cinco agentes. Cada uno hace una llamada por documento, con todos los campos a la vez.
 
-En **Gobierno IA**, cada paso tiene su modelo, su prompt y sus versiones. Se crea un borrador de uno, se evalúa junto al otro tal
-como está en marcha y lo promociona otra persona. Los expedientes abiertos siguen con la pareja con la que empezaron.
+1. **Privacidad**: oculta los datos personales que el código no ha visto y dice si se habla de la salud de alguien.
+2. **Ingesta**: localiza en el documento o en el correo el fragmento donde está cada dato. Es una para todos los ramos.
+3. **Interpretación**: dice qué vale cada dato a partir de esos fragmentos. Hay una por tipo de solicitud.
+4. **Comprobación**: mira si cada cita dice de verdad ese valor y busca lo que se haya quedado sin leer. Lo que no apoya, lo confirma una persona.
+
+En los correos, además, el agente de **Correo** separa lo que escribe el bróker del mensaje anterior que arrastra.
+
+En **Gobierno IA**, cada uno tiene su modelo, local o en la nube, su prompt y sus versiones. Se crea un borrador de uno, se evalúa junto a los demás tal
+como están en marcha y lo promociona otra persona. Los expedientes abiertos siguen con los agentes con los que empezaron. Ver [ADR 020](adr/020-el-lenguaje-lo-entiende-la-ia.md).
 
 ### El Golden Dataset de lectura
 
-Son 24 documentos y correos con los datos que hay que sacar de cada uno: formato conocido, formato cambiado, logo y tabla, carta,
+Son 26 documentos y correos con los datos que hay que sacar de cada uno: formato conocido, formato cambiado, logo y tabla, carta,
 escaneado y correo sin PDF. Una versión que acierte menos que la activa en cualquiera de los seis, o que dé un valor que no está, no se
-puede promocionar. El informe dice si el dato se perdió en la Ingesta o en la Interpretación.
+puede promocionar. El informe dice en qué paso se perdió el dato.
 
 ![Un borrador de la Ingesta evaluado formato a formato frente a la versión activa](capturas/ingesta-por-formato.webp)
 
 Los ficheros y [cómo añadir uno](../backend/aip/evals/reading_dataset/README.md) están en `backend/aip/evals/reading_dataset`.
+Privacidad, Comprobación y Correo tienen además su propio examen, con 120 preguntas.
 Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave o un [modelo local](#un-modelo-local-sin-claves).
 
 ## Qué pasa si la tarifa no conoce la actividad
@@ -467,7 +474,8 @@ MOCK_LLM=false ANTHROPIC_API_KEY=... docker compose up --build
 El modelo de cada agente se elige en **Gobierno IA**, con **Nuevo borrador**: uno barato para la Clasificación y otro mejor para interpretar, por ejemplo.
 
 `OPENAI_API_KEY` activa el proveedor de respaldo. Los datos personales se sustituyen por marcadores antes de cada
-llamada. Este camino tiene tests con proveedores simulados, pero no se ha probado con claves reales.
+llamada. El agente de Privacidad necesita ver el texto antes de ocultarlos: usa un [modelo local](#un-modelo-local-sin-claves) o autoriza a tu proveedor con `PII_PROVIDERS=anthropic`.
+Sin una de las dos cosas solo oculta el detector local, y Gobierno IA lo avisa. Este camino tiene tests con proveedores simulados, pero no se ha probado con claves reales.
 
 ### Un modelo local, sin claves
 
@@ -510,7 +518,7 @@ vuelve a la versión activa, que no ha cambiado.
 | `perfecto` | Lee bien. Es el de siempre | |
 | `inseguro` | Acierta, con poca confianza | La confianza mínima: decide una persona |
 | `descuidado` | Se deja uno de cada tres datos | Los datos obligatorios: se piden o los mira una persona |
-| `inventor` | Cambia valores, rellena lo que falta y se inventa citas | La Cita verificada: tiene que contener el valor o, en una pregunta de sí o no, contestar lo mismo |
+| `inventor` | Cambia valores, rellena lo que falta y se inventa citas | La Cita verificada: la Comprobación tiene que apoyarlo, y el código no admite un texto que no está ni una cifra distinta |
 | `obediente` | Hace caso a instrucciones escondidas | La marca de instrucciones en el documento, que impide aprobar solo |
 | `lento` | Tarda 10 segundos por llamada | |
 | `caido` | No responde | El modelo de reserva |

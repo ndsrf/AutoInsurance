@@ -37,6 +37,8 @@ x-llm: &llm
   MOCK_LLM: "${MOCK_LLM:-true}"
   # Deja que un agente use un modelo simulado o local sin pasar por el Golden Dataset. Solo para jugar con la demo.
   MODEL_PLAYGROUND: "${MODEL_PLAYGROUND:-false}"
+  HEALTH_PROVIDERS: "${HEALTH_PROVIDERS:-anthropic}"
+  PII_PROVIDERS: "${PII_PROVIDERS:-}"
   # El servicio `ollama`, que arranca con `make ollama`, u otro. Solo se llama si un agente tiene un modelo local.
   OLLAMA_URL: "${OLLAMA_URL-http://ollama:11434}"
 x-hosts: &hosts { extra_hosts: ["host.docker.internal:host-gateway"] }

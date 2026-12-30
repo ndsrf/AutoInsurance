@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from test_model_support import Database, with_classifier
 
+from aip import registry
 from aip.contracts import DocumentRef, Identity, Kind
 from aip.db import AuditEvent, Broker, Case, Mail
 from aip.documents.formats import MAIL_TITLE
@@ -17,6 +18,7 @@ from aip.documents.generator import letter, mail_pdf
 from aip.documents.reader import pages_text
 from aip.documents.variants import render
 from aip.evals.runner import agent_config
+from aip.llm import mail
 from aip.llm.reading import read_document
 from aip.rules.matching import Candidate, Place, awaited, place
 from aip.samples import SCENARIOS
@@ -265,8 +267,13 @@ async def test_the_simulator_always_opens_its_case(world):
         ("Nuestra referencia es la de siempre", None),
     ],
 )
-def test_broker_reference(text, found):
-    assert placement.broker_reference(text) == found
+async def test_broker_reference(text, found):
+    assert (await mail.read(agent_config(registry.MAIL, {}), "Alta", text)).reference == found
+
+
+@pytest.mark.parametrize("raw", ["", "la-de-siempre", "ATL 77", "ATL-99", "A" * 39 + "77"])
+def test_a_reference_must_be_written_and_carry_a_figure(raw):
+    assert mail.valid_reference(raw, "Nuestra referencia: ATL-77 o la-de-siempre") is None
 
 
 # --- La bandeja ---------------------------------------------------------------------------------

@@ -13,7 +13,6 @@ from typing import Any
 
 from .. import config, registry
 from ..contracts import AgentConfig, DocType
-from ..documents.classify import classify_document
 from ..llm.classify import label_of, propose
 from ..rulebook import Package
 from ..rules.sorting import accepted
@@ -117,14 +116,9 @@ def main() -> int:
     print()
     for name, g in report["types"].items():
         print(f"{name:<12} {g['right']}/{g['cases']}")
-    words = sum(
-        label_of(*classify_document(c["pages"], ramos=case_package(c, None).ramos)) == c["expected"]["label"]
-        for c in dataset()
-    )
     print(
         f"\nTipos {report['field_accuracy']:.0%} (mínimo {MIN_FIELD_ACCURACY:.0%}) | "
-        f"Documentos médicos fallados {len(report['medical_missed'])} | "
-        f"Solo por palabras, sin IA: {words} de {report['cases']}"
+        f"Documentos médicos fallados {len(report['medical_missed'])}"
     )
     print("RESULTADO:", "APTO" if report["passed"] else "BLOQUEADO")
     return 0 if report["passed"] else 1

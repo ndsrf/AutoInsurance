@@ -104,14 +104,18 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   `backend/aip/rulebook.py` y `backend/aip/rules/engine.py`, con su caso en `companias/`. `backend/aip/products.py` y
   `backend/aip/rulebook_v1.py` no se editan: son de los Expedientes y las reglas antiguos.
 - **Un dato que falta se pide al bróker o lo escribe una persona.** Ninguna regla lo sustituye por un valor supuesto.
-  No se pide lo que el documento ya dice: las pistas de cada campo están en `backend/aip/llm/traces.py`.
+  No se pide lo que el documento ya dice: lo busca la Comprobación (`backend/aip/llm/check.py`).
 - **Una pantalla o una consulta nueva** necesita su fila en `backend/aip/security/access.py`: ahí se decide qué ve cada rol. Las operaciones que
   cambian algo exigen su rol con `require`, y el superusuario queda fuera: solo cambia
   usuarios ([ADR 012](docs/adr/012-gestion-de-usuarios.md)). Un perfil nuevo se añade a `PROFILES`, en ese mismo fichero.
 - **Un formato de PDF nuevo** se añade a `backend/aip/documents/formats.py` junto a los que hay, con un caso en
   `backend/tests/test_reading.py`. Ante cualquier duda devuelve diferencias, nunca un dato probable.
-- **La Clasificación dice qué es un documento,** no de quién es ni qué se hace con él. Lo que se acepta está en `backend/aip/rules/sorting.py` y la reserva
-  por palabras, en `backend/aip/documents/classify.py` ([ADR 013](docs/adr/013-clasificacion-con-ia.md)).
+- **La Clasificación dice qué es un documento,** no de quién es ni qué se hace con él. Lo que se acepta está en `backend/aip/rules/sorting.py`. Sin IA
+  lo dice una persona ([ADR 013](docs/adr/013-clasificacion-con-ia.md)).
+- **Lo que escribe una persona lo entiende un agente,** no una expresión regular ni una lista de palabras. El código se queda con lo que tiene estructura: Formatos conocidos, NIF, IBAN,
+  referencias y YAML. Los patrones de `backend/aip/llm/mock_language.py` son solo la IA simulada: nada los usa con un modelo real.
+- **Una acción nueva con IA es un agente nuevo** en `backend/aip/registry.py`, con su prompt, su Kill Switch y su Golden Dataset en `backend/aip/evals/`. Así cada Compañía elige su modelo
+  por separado ([ADR 020](docs/adr/020-el-lenguaje-lo-entiende-la-ia.md)).
 - **Cómo se lee un campo concreto** va en sus Indicaciones de lectura, en las reglas de la Compañía. El prompt es para lo que vale en todos los ramos
   ([ADR 017](docs/adr/017-indicaciones-de-lectura.md)).
 - **Un modelo simulado nuevo** va en `backend/aip/llm/mock_models.py`. Lo que se compara para aprobar algo usa `active_agent_config`, nunca `load_agent_config`, que puede
@@ -119,7 +123,7 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
 - **Cambiar un prompt** en `backend/aip/prompts/` sube su `version`. Después ejecuta `python -m aip.prompts` en
   `backend/`. Una base de datos ya sembrada conserva la versión anterior hasta `make reset` o hasta que se
   promocione un borrador.
-- **La lectura tiene dos pasos,** Ingesta e Interpretación, con versiones independientes ([ADR 008](docs/adr/008-lectura-en-dos-pasos.md)).
+- **La lectura tiene dos pasos,** Ingesta e Interpretación ([ADR 008](docs/adr/008-lectura-en-dos-pasos.md)), con Privacidad antes y la Comprobación después. Cada uno tiene sus versiones.
   Un documento que se lea mal se añade a `backend/aip/evals/reading_dataset/` con datos ficticios, si una persona lo autoriza.
 - **Una discrepancia de QA se convierte en prueba.** `./seguros cosechar <expediente>` escribe el borrador del
   caso, sin datos personales. Una persona confirma el resultado esperado y lo añade al Golden Dataset.

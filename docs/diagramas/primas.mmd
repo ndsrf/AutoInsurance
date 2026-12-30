@@ -1,0 +1,29 @@
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  c1(["Agente de primas<br/>y reglas vigentes"]) -.-> a["Fijar las versiones<br/>begin"]
+  c1 ~~~ c2(["Modelo y prompt de<br/>los agentes de lectura"]) -.-> b["Leer el justificante<br/>extract"]
+  c2 ~~~ c3(["Agente de primas<br/>confianza mínima"]) -.-> c{"¿Recibo en<br/>el PAS y datos<br/>claros?<br/>assess"}
+  c3 ~~~ c4(["Agente de primas<br/>cada cuánto mira<br/>y plazo máximo"]) -.-> w{"¿Llegan los<br/>fondos?<br/>_wait_for_funds"}
+  c4 ~~~ c5(["primas/<br/>tolerancia<br/>y criterios"]) -.-> h{"¿Cuadra?<br/>premium_reviews"}
+  c5 ~~~ v1(["Kill Switch"]) -.-> k["Se acepta solo"]
+  v1 ~~~ v2(["Límite de cada<br/>persona en primas"]) -.-> p["Decide una persona<br/>await_human"]
+  a --> b --> c
+  c -- Sí --> w
+  w -- Sí --> h
+  h -- Sí --> k
+  c -- No --> p
+  w -- "Vence el plazo" --> p
+  h -- No --> p
+  k -- "En pausa" --> p
+  k --> z["Prima cobrada en el PAS<br/>y apunte en el ERP"]
+  p -- "Aprueba" --> z
+  classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  classDef vivo fill:#ffe4e6,stroke:#be123c,color:#4c0519,stroke-dasharray:4 3
+  class b ia
+  class a,c,w,h,k,z cod
+  class p per
+  class c1,c2,c3,c4,c5 cfg
+  class v1,v2 vivo

@@ -1,0 +1,29 @@
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  c1(["Agente de pagos<br/>y reglas vigentes"]) -.-> a["Fijar las versiones<br/>begin"]
+  c1 ~~~ s1(["Banco y listas<br/>de sanciones"]) -.-> b{"¿Cuenta y<br/>siniestro<br/>correctos?<br/>validate_payout"}
+  s1 ~~~ c2(["pagos/<br/>importe automático<br/>y criterios"]) -.-> c{"¿Puede<br/>salir solo?<br/>payout_reviews"}
+  c2 ~~~ v1(["Kill Switch"]) -.-> k{"¿Agente<br/>en pausa?<br/>killed"}
+  v1 ~~~ c3(["pagos/<br/>tope diario"]) -.-> d{"¿Cabe en el<br/>tope de hoy?<br/>reserve_daily_cap"}
+  c3 ~~~ v2(["Kill Switch, otra vez"]) -.-> t["Transferir solo<br/>execute_transfer"]
+  v2 ~~~ v3(["Límite de cada<br/>persona en pagos"]) -.-> p["Firman dos personas<br/>y se transfiere<br/>await_human"]
+  a --> b
+  b -- Sí --> c
+  b -- No --> x["Pago<br/>bloqueado"]
+  c -- Sí --> k
+  k -- No --> d
+  d -- Sí --> t
+  c -- No --> p
+  k -- Sí --> p
+  d -- No --> p
+  t -- "En pausa" --> p
+  t --> z["Apuntar en el ERP y<br/>cerrar el siniestro<br/>post_erp_entry"]
+  p -- "Aprueban" --> z
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  classDef vivo fill:#ffe4e6,stroke:#be123c,color:#4c0519,stroke-dasharray:4 3
+  class s1,a,b,x,c,k,d,t,z cod
+  class p per
+  class c1,c2,c3 cfg
+  class v1,v2,v3 vivo

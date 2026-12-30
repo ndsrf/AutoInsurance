@@ -23,7 +23,7 @@ La lectura de la cubierta es dudosa, así que el caso espera a una persona, con 
 | [Suscripción](#se-decide-la-solicitud) | Property, Life y Ciber, y sus suplementos. Calcula la prima, consulta fuentes externas e investiga las actividades que la tarifa no conoce |
 | [Datos que faltan](docs/manual.md#qué-pasa-si-falta-un-dato) | Se los pide solo al bróker y une su respuesta al expediente |
 | [Siniestros y dinero](#se-paga-un-siniestro-y-se-cobra-una-prima) | Detecta fraude, paga sin repetir, exige dos firmas y concilia las primas con el banco |
-| [Reparto y permisos](#cada-persona-lo-suyo) | Cada caso va a quien tiene límite suficiente y menos carga. Cada rol ve solo lo suyo |
+| [Reparto y permisos](#cada-persona-lo-suyo) | Cada caso va a quien tiene límite suficiente y menos carga. Cada rol ve solo lo suyo, y cada sénior, el resumen de su área |
 | [Reglas](#las-reglas-son-de-la-compañía) | Criterios, precios y ramos enteros se cambian con formularios, se evalúan y los aprueba otra persona. Cada compañía tiene los suyos |
 | [Control de la IA](#la-ia-bajo-control) | Versiones, evaluación con casos de prueba, inspección aleatoria, presupuesto y Kill Switch |
 | [Trazabilidad y privacidad](#todo-deja-rastro) | Historial de cada póliza, auditoría que no se puede cambiar, alertas, cifrado y derecho al olvido |
@@ -115,6 +115,10 @@ Capturas de la demo en marcha, con datos ficticios. Pulsa una imagen para amplia
 | ![Pago con dos firmas: David Soler ha firmado y falta otra persona](docs/capturas/pago-4-ojos.webp) | ![Cobro de primas con un descuadre, una en tránsito y una cobrada](docs/capturas/primas.webp) |
 
 ### Cada persona, lo suyo
+
+**Resumen del área.** El sénior de suscripción, siniestros o Finanzas ve qué se retrasa, qué se decide sin intervención y por qué llega lo demás a una persona.
+
+![Resumen de Suscripción: pendientes, plazos, expedientes cerrados por día, motivos y equipo](docs/capturas/resumen-suscripcion.webp)
 
 **Equipo.** Hasta cuánto puede aprobar cada persona en cada área, y cuánta carga lleva.
 

@@ -47,11 +47,11 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 **Suscripción sénior.** Suscribe con límites más altos y cuida de la calidad del equipo.
 
 - **Usuarios de la demo:** `carlos.qa`, `marta.senior`, `lucia.vida`
-- **Pantallas:** `/underwriting`, `/mails`, `/policies`, `/readings`, `/team`, `/qa`, `/rules`, `/alerts`
-- **Cómo trabaja:** reasigna Expedientes, revisa la muestra de QA Sampling, guarda casos raros y aprueba las reglas de los ramos y de los Suplementos.
-- **Qué necesita:** saber qué cambia una Versión de reglas antes de aprobarla.
+- **Pantallas:** `/dashboard`, `/underwriting`, `/mails`, `/policies`, `/readings`, `/team`, `/qa`, `/rules`, `/alerts`
+- **Cómo trabaja:** empieza por el Resumen del área, reasigna Expedientes, revisa la muestra de QA Sampling, guarda casos raros y aprueba las reglas de los ramos y de los Suplementos.
+- **Qué necesita:** ver de un vistazo qué se retrasa y por qué, y saber qué cambia una Versión de reglas antes de aprobarla.
 - **Qué no puede hacer:** aprobar unas reglas que ha escrito, ni cambiar límites, ni actuar en un ramo sin Autorización.
-- **Especificaciones:** [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md)
+- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md)
 
 ## `claims_handler`
 
@@ -69,11 +69,11 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 **Siniestros sénior.** Tramita como su equipo y responde de sus reglas.
 
 - **Usuarios de la demo:** `rosa.claims`
-- **Pantallas:** `/operations`, `/mails`, `/policies`, `/readings`, `/team`, `/rules`, `/alerts`
-- **Cómo trabaja:** propone o aprueba los criterios de siniestros, los comunes y los de cada Ramo.
+- **Pantallas:** `/dashboard`, `/operations`, `/mails`, `/policies`, `/readings`, `/team`, `/rules`, `/alerts`
+- **Cómo trabaja:** empieza por el Resumen del área, y propone o aprueba los criterios de siniestros, los comunes y los de cada Ramo.
 - **Qué necesita:** ver qué siniestros cambiarían de resultado con unas reglas nuevas.
 - **Qué no puede hacer:** aprobar unas reglas que ha escrito ni las de otra área.
-- **Especificaciones:** [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Siniestros](../openspec/specs/claims/spec.md)
+- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Siniestros](../openspec/specs/claims/spec.md)
 
 ## `finance`
 
@@ -91,11 +91,11 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 **Finanzas sénior.** Firma como su equipo y responde de sus reglas.
 
 - **Usuarios de la demo:** `pablo.finance`
-- **Pantallas:** `/operations`, `/mails`, `/policies`, `/readings`, `/team`, `/rules`, `/alerts`
-- **Cómo trabaja:** propone o aprueba el límite de pago automático, el Tope diario y la tolerancia de los cobros.
+- **Pantallas:** `/dashboard`, `/operations`, `/mails`, `/policies`, `/readings`, `/team`, `/rules`, `/alerts`
+- **Cómo trabaja:** empieza por el Resumen del área, y propone o aprueba el límite de pago automático, el Tope diario y la tolerancia de los cobros.
 - **Qué necesita:** saber con qué Versión de reglas se hizo cada pago.
 - **Qué no puede hacer:** aprobar unas reglas que ha escrito ni quitar los controles fijos del producto.
-- **Especificaciones:** [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Pagos](../openspec/specs/payouts/spec.md), [Conciliación de primas](../openspec/specs/premiums/spec.md)
+- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Pagos](../openspec/specs/payouts/spec.md), [Conciliación de primas](../openspec/specs/premiums/spec.md)
 
 ## `ai_governance`
 
@@ -113,11 +113,11 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 **Superusuario.** Gestiona quién entra y con qué Perfil.
 
 - **Usuarios de la demo:** `super.lectura`
-- **Pantallas:** `/underwriting`, `/operations`, `/mails`, `/policies`, `/readings`, `/governance`, `/team`, `/qa`, `/rules`, `/alerts`, `/users`
+- **Pantallas:** `/dashboard`, `/underwriting`, `/operations`, `/mails`, `/policies`, `/readings`, `/governance`, `/team`, `/qa`, `/rules`, `/alerts`, `/users`
 - **Cómo trabaja:** añade, edita, borra y recupera usuarios, consulta cualquier pantalla y maneja el simulador.
 - **Qué necesita:** que un cambio de Perfil valga desde la siguiente petición y que el rastro de quien se va se conserve.
 - **Qué no puede hacer:** aprobar, corregir, configurar ni borrar nada más que usuarios.
-- **Especificaciones:** [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Observabilidad](../openspec/specs/observability/spec.md)
+- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Observabilidad](../openspec/specs/observability/spec.md)
 
 ## `operator`
 

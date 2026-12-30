@@ -38,8 +38,16 @@ VIEW: dict[str, frozenset[Role]] = {
     "PREMIUM": OPS,
 }
 
+# Cada sénior ve el Resumen de su área, que se llama como su cola.
+DASHBOARDS: dict[str, frozenset[Role]] = {
+    "UNDERWRITING": frozenset({Role.SENIOR_UNDERWRITER}),
+    "CLAIMS": frozenset({Role.SENIOR_CLAIMS}),
+    "FINANCE": frozenset({Role.SENIOR_FINANCE}),
+}
+
 # En el orden del menú. La primera que ve una persona es su pantalla de inicio.
 SCREENS: dict[str, frozenset[Role]] = {
+    "/dashboard": SENIORS,
     "/underwriting": UW,
     "/operations": OPS,
     "/mails": CASEWORK,
@@ -73,6 +81,10 @@ def can_open(roles: Collection[str], kind: str) -> bool:
 def kinds_for(roles: Collection[str]) -> list[str]:
     """Los trámites fijos. Para saber si se abre uno cualquiera, `can_open`."""
     return [kind for kind, allowed in VIEW.items() if can_see(roles, allowed)]
+
+
+def dashboards_for(roles: Collection[str]) -> list[str]:
+    return [area for area, allowed in DASHBOARDS.items() if can_see(roles, allowed)]
 
 
 def screens_for(roles: Collection[str]) -> list[str]:

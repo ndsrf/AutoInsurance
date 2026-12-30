@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import config, rulebook_store
 from ...contracts import Identity
@@ -19,8 +20,8 @@ router = APIRouter(prefix="/finance", tags=["Finanzas"])
 viewer = require(*OPS)
 
 
-@router.get("/summary")
-async def summary(s: Db, _: Identity = Depends(viewer)) -> dict[str, Any]:
+async def cap_today(s: AsyncSession) -> dict[str, Any]:
+    """Lo que han gastado hoy los pagos automáticos, de lo que permite la Compañía."""
     today = datetime.now(ZoneInfo(config.TIMEZONE)).date()
     used, count = (
         await s.execute(
@@ -30,7 +31,6 @@ async def summary(s: Db, _: Identity = Depends(viewer)) -> dict[str, Any]:
         )
     ).one()
     limits = rulebook_store.package_of(await rulebook_store.active(s)).pagos.condiciones
-    transfers = await http("GET", f"{config.BANK_URL}/transfers")
     return {
         "day": today.isoformat(),
         "used": float(used),
@@ -40,6 +40,13 @@ async def summary(s: Db, _: Identity = Depends(viewer)) -> dict[str, Any]:
         "kill_switch": await s.scalar(
             select(KillSwitch.engaged).where(KillSwitch.agent_id == "finance-payout-agent")
         ),
+    }
+
+
+@router.get("/summary")
+async def summary(s: Db, _: Identity = Depends(viewer)) -> dict[str, Any]:
+    transfers = await http("GET", f"{config.BANK_URL}/transfers")
+    return await cap_today(s) | {
         # Reintentos que el banco reconoció por su clave y no volvió a pagar.
         "deduplicated": sum(t["replays"] for t in transfers),
     }

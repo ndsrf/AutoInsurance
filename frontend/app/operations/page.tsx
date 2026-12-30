@@ -71,10 +71,12 @@ export default function Page() {
 
 function Operations() {
   const router = useRouter();
-  const param = useSearchParams().get("tab");
+  const query = useSearchParams();
+  const param = query.get("tab");
+  const asked = query.get("case");
   const tab: Tab = param === "payouts" || param === "premiums" ? param : "claims";
   const [picked, setPicked] = useState<string | null>(null);
-  useEffect(() => setPicked(null), [tab]);
+  useEffect(() => setPicked(asked), [tab, asked]);
 
   const claims = useApi<CaseRow[]>("/cases?kind=CLAIM");
   const payouts = useApi<CaseRow[]>("/cases?kind=PAYOUT");

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import {
   CaseHeader,
   DecisionForm,
@@ -34,18 +35,24 @@ const isMine = (c: CaseRow, user: User) =>
 export default function Page() {
   const { user } = useSession();
   // Quien no suscribe no tiene cola propia: al cambiar a esa persona, empieza en «Equipo».
-  return <Workbench key={String(user.roles.includes("underwriter"))} />;
+  return (
+    <Suspense fallback={<p className="text-muted">Cargando…</p>}>
+      <Workbench key={String(user.roles.includes("underwriter"))} />
+    </Suspense>
+  );
 }
 
 function Workbench() {
   const { user, users, lines } = useSession();
   const kinds = [...lines.map((l) => l.kind), "ENDORSEMENT"];
   const uw = kinds.join(",");
+  // Desde el Resumen del área se llega con un expediente ya elegido, que puede ser de cualquiera.
+  const asked = useSearchParams().get("case");
   const [view, setView] = useState<"mine" | "team" | "waiting" | "all">(
-    user.roles.includes("underwriter") ? "mine" : "team",
+    user.roles.includes("underwriter") && !asked ? "mine" : "team",
   );
   const [kind, setKind] = useState("");
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(asked);
   const queue = useApi<CaseRow[]>("/cases?queue=UNDERWRITING");
   const waiting = useApi<CaseRow[]>(`/cases?kind=${uw}&status=WAITING_BROKER`);
   const all = useApi<CaseRow[]>(view === "all" ? `/cases?kind=${uw}` : null);

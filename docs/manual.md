@@ -260,6 +260,26 @@ En siniestros y Finanzas no hay reparto: la cola es de todo el equipo, y aprueba
 
 Ver [ADR 007](adr/007-reparto-y-autorizaciones.md).
 
+## El resumen de cada área
+
+Un sénior empieza en **Resumen del área**: lo que espera una decisión, lo que se retrasa y cómo ha ido el periodo. Carlos, Marta y Lucía ven suscripción; Rosa Campos,
+siniestros; Pablo Rey, Finanzas. El Superusuario elige el área.
+
+![Resumen de Siniestros: pendientes, plazos, semáforo de fraude, importe aprobado y motivos](capturas/resumen-siniestros.webp)
+
+![Resumen de Finanzas: tope diario, pagos a falta de la segunda firma y cobros en tránsito](capturas/resumen-finanzas.webp)
+
+- **Tiempo hasta decidir** es la mediana de lo que pasa un expediente en la cola hasta que alguien decide. Lo que se espera al bróker no cuenta.
+- **Por qué llegan a una persona** agrupa los motivos sin importes ni datos del cliente. Un expediente puede tener varios.
+- **El equipo** cuenta las decisiones de cada persona, no su velocidad: cada expediente tiene una dificultad distinta.
+- Pulsa un expediente de **Lo más urgente** para abrirlo en su cola. El resumen no decide nada.
+- El histórico de muestra es solo de suscripción. Siniestros y Finanzas empiezan a cero: lanza algún caso desde el simulador.
+
+```bash
+./seguros resumen suscripcion
+./seguros resumen finanzas --dias 7
+```
+
 ## Añadir, editar y borrar usuarios
 
 Entra como **Superusuario** y abre **Usuarios**. Cada persona tiene un perfil: suscripción, siniestros o Finanzas, cada una también

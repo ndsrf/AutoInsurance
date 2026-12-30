@@ -603,6 +603,21 @@ await step("tecnica", async () => {
   await jaeger.close();
 });
 
+// Con todo lo anterior ya hecho, para que haya algo que resumir.
+await step("resumen", async () => {
+  for (const [username, area, name] of [
+    ["carlos.qa", "Suscripción", "resumen-suscripcion"],
+    ["rosa.claims", "Siniestros", "resumen-siniestros"],
+    ["pablo.finance", "Finanzas", "resumen-finanzas"],
+  ]) {
+    await as(username);
+    await module("Resumen del área");
+    await main.getByRole("heading", { name: `Resumen de ${area}` }).waitFor();
+    await settle();
+    await shot(name, { full: true, w: 1400, h: 900 });
+  }
+});
+
 // Al final: borra datos y deja en la auditoría todo lo anterior.
 await step("privacidad", async () => {
   await as("admin.arch");

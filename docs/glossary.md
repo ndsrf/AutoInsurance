@@ -56,6 +56,8 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Modo de pruebas | `MODEL_PLAYGROUND`, estado `trial` | Permite en la demo que un agente use un Modelo simulado o local sin pasar por el Golden Dataset. La versión activa no cambia. |
 | Superusuario | `super.lectura`, rol `superuser` | Usuario que consulta todo y gestiona los usuarios. No puede aprobar ni cambiar nada más. Maneja el simulador. |
 | Perfil | `PROFILES` en `backend/aip/security/access.py` | Lo que se elige al dar de alta a una persona: suscripción, siniestros o Finanzas, cada una también sénior, Gobierno IA o Superusuario. Lleva sus roles, no sus límites. |
+| Resumen del área | `/dashboard`, `backend/aip/dashboard.py` | Pantalla de inicio de un sénior: lo que espera ahora y cómo ha ido el periodo en suscripción, siniestros o Finanzas. No decide nada. |
+| Tiempo hasta decidir | `attention` en `backend/aip/dashboard.py` | Lo que pasa un Expediente en la Cola humana hasta que se decide, sin lo que se espera al bróker. |
 | QA Sampling | `backend/aip/services/gateway/quality.py` | Revisión a posteriori de una muestra de decisiones automáticas. |
 | Override rate | `GET /qa/kpis` | Proporción de revisiones QA en desacuerdo en los últimos 30 días. Alerta por encima del 12 %. |
 | Claim Check | `backend/aip/storage.py` | El documento se guarda cifrado en MinIO y por Temporal viaja solo su referencia y su SHA-256. |

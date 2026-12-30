@@ -609,6 +609,17 @@ def cmd_equipo(args: argparse.Namespace) -> Any:
     }
 
 
+SUMMARIES = {"suscripcion": "UNDERWRITING", "siniestros": "CLAIMS", "finanzas": "FINANCE"}
+
+
+def cmd_resumen(args: argparse.Namespace) -> Any:
+    """Lo mismo que «Resumen del área», sin los días en los que no pasó nada."""
+    path = f"/dashboard?area={SUMMARIES[args.area]}&days={args.dias}"
+    found = ok(api(args.como or READER, "GET", path))
+    found["daily"] = [d for d in found["daily"] if d["received"] or d["automatic"] or d["people"]]
+    return found
+
+
 def cmd_usuarios(args: argparse.Namespace) -> Any:
     """Quién puede entrar y con qué perfil. Los límites se fijan con `equipo limite`."""
     if args.operacion == "crear":
@@ -1213,6 +1224,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--a", metavar="USUARIO", help="por defecto, quien tenga menos carga")
     s.add_argument("--motivo", required=True)
     s.add_argument("--como", metavar="USUARIO", default="marta.senior")
+    s = add("resumen", cmd_resumen, "Lo que ve el sénior de un área: pendientes, plazos, motivos y equipo")
+    s.add_argument("area", choices=SUMMARIES)
+    s.add_argument("--dias", choices=["7", "30"], default="30")
+    s.add_argument("--como", metavar="USUARIO", help="por defecto, el superusuario")
     s = add(
         "equipo",
         cmd_equipo,

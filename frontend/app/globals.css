@@ -17,6 +17,9 @@
   --color-warn-soft: #fdf0d5;
   --color-bad: #a62b25;
   --color-bad-soft: #fbe5e3;
+  /* Series de las gráficas: quién decide. Se distinguen también con daltonismo. */
+  --color-auto: #008573;
+  --color-people: #7a4fc0;
 }
 
 body {

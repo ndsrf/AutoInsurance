@@ -1,4 +1,4 @@
-.PHONY: ollama audit backup restore up down reset logs ps check lint test eval spec portal gates demo load e2e capturas tools histories
+.PHONY: ollama audit backup restore up down reset logs ps check lint test eval spec portal gates demo load e2e capturas diagramas tools histories
 
 TESTS = docker compose run --rm --no-deps tests
 
@@ -77,3 +77,7 @@ e2e: ## Recorre el guion en un navegador y guarda capturas en data/evidence (req
 capturas: ## Rehace las imágenes de docs/capturas (requiere make reset y make up)
 	docker compose build e2e
 	docker compose run --rm --no-deps -v "$(CURDIR)/docs/capturas:/capturas" e2e node capturas.mjs
+
+diagramas: ## Dibuja las imágenes de docs/diagramas a partir de sus .mmd
+	docker compose build e2e
+	docker compose run --rm --no-deps -v "$(CURDIR)/docs/diagramas:/diagramas" e2e node diagramas.mjs

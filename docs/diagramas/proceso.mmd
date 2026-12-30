@@ -1,0 +1,27 @@
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  entrada["Bróker<br/>correo · API · SFTP"] --> control{"¿De<br/>confianza?"}
+  control -- No --> fuera["Se rechaza y<br/>no se abre nada"]
+  control -- Sí --> clas["Separar el mensaje<br/>y clasificar cada<br/>documento"]
+  clas -- "No se sabe<br/>de quién es" --> bandeja["Correos sin asignar<br/>elige una persona"]
+  clas --> abrir["Abrir el expediente<br/>y fijar sus versiones"]
+  bandeja --> abrir
+  config(["Reglas de la compañía<br/>y agentes de IA"]) -.-> abrir
+  abrir --> leer["Leer los datos,<br/>con página y cita"]
+  leer --> completar["Consultar otras fuentes<br/>y entender las palabras<br/>del bróker"]
+  completar --> reglas{"Aplicar<br/>las reglas"}
+  reglas -- "Falta<br/>un dato" --> broker["Se pide<br/>al bróker"]
+  broker -- Contesta --> persona
+  reglas -- "Duda<br/>o límite" --> persona["Decide una persona<br/>con límite, o dos"]
+  reglas -- "Claro" --> auto["Se resuelve<br/>solo"]
+  persona --> fin["Póliza por firmar, pago,<br/>cobro o rechazo"]
+  auto --> fin
+  auto -. muestra .-> qa["Control de calidad:<br/>casos de prueba para<br/>las versiones nuevas"]
+  classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  class clas,leer,completar ia
+  class control,fuera,abrir,reglas,auto,fin cod
+  class entrada,bandeja,broker,persona,qa per
+  class config cfg

@@ -1,0 +1,27 @@
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  c1(["Agente de suplementos<br/>y reglas vigentes"]) -.-> a["Fijar las versiones<br/>begin"]
+  c1 ~~~ c2(["Modelo y prompt de<br/>los agentes de lectura"]) -.-> b["Leer lo que se pide<br/>extract"]
+  c2 ~~~ s1(["PAS<br/>póliza contratada"]) -.-> c["Ver qué cambia<br/>endorsement_changes"]
+  s1 ~~~ c3(["Agente de Encaje<br/>+ coberturas del ramo"]) -.-> e["Entender la<br/>cobertura pedida<br/>fit"]
+  c3 ~~~ c4(["ramo.yaml<br/>de las reglas<br/>de la póliza"]) -.-> f["Consultar las fuentes<br/>que pueden cambiar<br/>ask_lookups"]
+  c4 ~~~ c5(["prima.yaml<br/>de las reglas<br/>de la póliza"]) -.-> g["Recalcular la prima<br/>rate_endorsement"]
+  c5 ~~~ c6(["suplementos/<br/>de las reglas vigentes<br/>+ confianza mínima<br/>del agente"]) -.-> h{"Decidir<br/>decide_<br/>endorsement"}
+  c6 ~~~ v1(["Kill Switch"]) -.-> k["Todo claro:<br/>se resuelve solo"]
+  v1 ~~~ v2(["Límite de cada persona<br/>en el ramo de la póliza"]) -.-> p["Decide una persona<br/>await_human"]
+  a --> b --> c --> e --> f --> g --> h
+  h --> k
+  h -- "Duda o límite" --> p
+  k -- "En pausa" --> p
+  k --> z["Suplemento por firmar,<br/>o rechazo"]
+  p --> z
+  classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  classDef vivo fill:#ffe4e6,stroke:#be123c,color:#4c0519,stroke-dasharray:4 3
+  class b,e ia
+  class s1,a,c,f,g,h,k,z cod
+  class p per
+  class c1,c2,c3,c4,c5,c6 cfg
+  class v1,v2 vivo

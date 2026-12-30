@@ -1,0 +1,22 @@
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  c1(["Agente del trámite<br/>plazo de la revisión"]) -.-> a["Entra en la cola<br/>_enqueue"]
+  c1 ~~~ v1(["Límite y disponibilidad<br/>de cada persona"]) -.-> b["En suscripción,<br/>asignar responsable<br/>_assign"]
+  a --> b --> c{"¿Qué hace?"}
+  c -- "Pide datos" --> d["Esperar al bróker<br/>_request"]
+  c2(["Agente del trámite<br/>plazo del bróker"]) -.-> d
+  c -- "Corrige" --> r["Volver a calcular<br/>y decidir<br/>_reassess"]
+  d -- "Contesta" --> r
+  r --> a2["Sigue en la cola"]
+  c -- "Decide" --> e{"¿Puede?<br/>_authorize"}
+  v2(["Rol y límite<br/>en ese momento"]) -.-> e
+  e -- No --> a2
+  e -- Sí --> z["Sigue el workflow,<br/>o firma otra persona"]
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  classDef vivo fill:#ffe4e6,stroke:#be123c,color:#4c0519,stroke-dasharray:4 3
+  class a,b,r,e,z,a2 cod
+  class c,d per
+  class c1,c2 cfg
+  class v1,v2 vivo

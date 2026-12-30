@@ -1,0 +1,31 @@
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  c1(["Agente de siniestros<br/>y reglas vigentes"]) -.-> a["Fijar las versiones<br/>begin"]
+  c1 ~~~ c2(["Modelo y prompt de<br/>los agentes de lectura"]) -.-> b["Leer el parte<br/>y sus facturas<br/>extract"]
+  c2 ~~~ s1(["PAS<br/>póliza contratada"]) -.-> c{"¿Firmada y<br/>en vigor?<br/>verify_policy"}
+  s1 ~~~ c3(["Agente de Encaje<br/>+ tipos de siniestro<br/>de las reglas"]) -.-> e["Entender la causa<br/>del daño<br/>fit"]
+  c3 ~~~ c4(["condiciones.yaml<br/>qué cubre cada daño<br/>+ suma y franquicia<br/>de la póliza"]) -.-> f["Cobertura e importe<br/>coverage"]
+  c4 ~~~ s2(["Motor de fraude<br/>externo"]) -.-> g["Semáforo de fraude<br/>score_fraud"]
+  s2 ~~~ c5(["condiciones y<br/>criterios .yaml<br/>+ confianza mínima<br/>del agente"]) -.-> h{"Decidir<br/>decide_claim"}
+  c5 ~~~ v1(["Kill Switch"]) -.-> k["Todo claro:<br/>se aprueba solo"]
+  v1 ~~~ v2(["Límite de cada<br/>persona en siniestros"]) -.-> p["Decide una persona<br/>await_human"]
+  a --> b --> c
+  c -- Sí --> e
+  c -- No --> no["Rechazo"]
+  e --> f --> g --> h
+  h --> k
+  h -- "Duda o límite" --> p
+  h -- "Fraude rojo" --> siu["SIU"]
+  k -- "En pausa" --> p
+  k --> z["Lanzar el workflow de pago<br/>start_payout"]
+  p -- "Aprueba" --> z
+  classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  classDef vivo fill:#ffe4e6,stroke:#be123c,color:#4c0519,stroke-dasharray:4 3
+  class b,e ia
+  class s1,s2,c,a,f,g,h,k,z,no,siu cod
+  class p per
+  class c1,c2,c3,c4,c5 cfg
+  class v1,v2 vivo

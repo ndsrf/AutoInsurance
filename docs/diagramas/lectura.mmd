@@ -1,0 +1,17 @@
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  doc["Un documento"] --> q{"¿Formato<br/>conocido?<br/>classify_format"}
+  q -- No --> a["Privacidad<br/>ocultar datos personales"]
+  c1(["Agente de Privacidad<br/>modelo y prompt"]) -.-> a
+  c1 ~~~ c2(["Agente de Ingesta<br/>modelo y prompt<br/>+ campos.yaml"]) -.-> b["Ingesta<br/>localizar el fragmento<br/>de cada dato"]
+  c2 ~~~ c3(["Agente del trámite<br/>modelo y prompt<br/>+ campos.yaml"]) -.-> c["Interpretación<br/>qué vale cada dato"]
+  c3 ~~~ c4(["Agente de Comprobación<br/>modelo y prompt"]) -.-> d["Comprobación<br/>si la cita dice ese valor"]
+  a --> b --> c --> d --> e["El código busca la cita<br/>en la página<br/>verify"]
+  e --> z["Datos con página y cita"]
+  q -- "Sí, sin IA" --> z
+  classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  class a,b,c,d ia
+  class doc,q,e,z cod
+  class c1,c2,c3,c4 cfg

@@ -6,6 +6,7 @@ El detalle de cada parte. Para una visión general, empieza por el [README](../R
 - [Cómo se lee un PDF](#cómo-se-lee-un-pdf)
 - [Qué pasa si la tarifa no conoce la actividad](#qué-pasa-si-la-tarifa-no-conoce-la-actividad)
 - [Qué pasa si falta un dato](#qué-pasa-si-falta-un-dato)
+- [La oferta al bróker](#la-oferta-al-bróker)
 - [Quién decide cada expediente](#quién-decide-cada-expediente)
 - [Añadir, editar y borrar usuarios](#añadir-editar-y-borrar-usuarios)
 - [Las reglas de cada compañía](#las-reglas-de-cada-compañía)
@@ -153,7 +154,7 @@ puede promocionar. El informe dice en qué paso se perdió el dato.
 ![Un borrador de la Ingesta evaluado formato a formato frente a la versión activa](capturas/ingesta-por-formato.webp)
 
 Los ficheros y [cómo añadir uno](../backend/aip/evals/reading_dataset/README.md) están en `backend/aip/evals/reading_dataset`.
-Privacidad, Comprobación, Correo y Encaje tienen además su propio examen, con 156 preguntas.
+Privacidad, Comprobación, Correo, Encaje y Ofertas tienen además su propio examen, con 214 preguntas.
 Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave o un [modelo local](#un-modelo-local-sin-claves).
 
 ## Qué pasa si la tarifa no conoce la actividad
@@ -213,6 +214,38 @@ Los correos no salen de la demo: se leen y se contestan desde el simulador o con
 decide una persona.
 
 ![Frase sobre el tabaco resaltada en el PDF y el dato de fumador por completar](capturas/dato-en-otro-sitio.webp)
+
+## La oferta al bróker
+
+Una solicitud aprobada, por las reglas o por una persona, no emite la póliza. El bróker recibe una **oferta** con la prima, la franquicia, las coberturas, la fecha de efecto y hasta cuándo vale, y el precio con las otras
+franquicias que admite el ramo. Contesta por correo, con sus palabras:
+
+| El bróker contesta | Qué pasa |
+| --- | --- |
+| Acepta la última oferta, sin añadir nada | Se emite la póliza, a falta de la firma externa |
+| Prefiere otra de las franquicias, también «acepto con 500 €» | Recibe otra oferta con ese precio, y tiene que aceptarla |
+| No la quiere | Se cierra sin póliza |
+| Pone una condición, pregunta, pide otro cambio o adjunta un documento | Vuelve a la persona que lleva el expediente, con su frase |
+| No está claro, o habla de una oferta anterior | Lo mismo |
+| Nada, y vence el plazo | Caduca y se cierra sin póliza |
+
+Lo que contesta lo entiende un agente aparte, **Ofertas**. No decide ni calcula precios, y su frase tiene que estar en el correo. Si está en pausa o falla, lo lee una persona.
+
+- **Por teléfono.** Cualquier persona de suscripción registra que el bróker acepta o que no la quiere, y cómo lo sabe. También puede retirar la oferta, y entonces el expediente vuelve a la cola.
+- **Si cambian los datos o las reglas del expediente,** la oferta deja de valer y hay que aprobar otra.
+- **La póliza empieza** en la fecha pedida, o el día en que el bróker acepta si es posterior.
+- **Las franquicias, su precio y el plazo** los fija cada compañía en **Reglas**, en cada ramo. En la compañía A, Property admite 500 € y 1.000 €, y la oferta vale 30 días. Las cifras son ficticias.
+- En una instalación que ya funcionaba, las reglas aprobadas no traen otras franquicias. Hasta que se añadan, la oferta sale solo con la del ramo y vale 30 días.
+
+Mientras se espera, el expediente está en **Esperando** y no cuenta como retraso. No hay recordatorio antes de que caduque, y los suplementos no llevan oferta.
+
+```bash
+./seguros responder SOL-2026-8800 --texto "Preferimos la franquicia de 500 euros"
+./seguros responder SOL-2026-8800 --texto "Aceptamos la oferta 2"
+./seguros oferta SOL-2026-8800 aceptada --motivo "Me lo confirma por teléfono"   # o rechazada, o retirar
+```
+
+Ver [ADR 023](adr/023-oferta-antes-de-emitir.md).
 
 ## Quién decide cada expediente
 
@@ -433,6 +466,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros ver-correo MAIL-102                  # documentos de un envío con varias solicitudes
 ./seguros asignar-correo MAIL-102 --repartir   # confirma el reparto propuesto; o escríbelo: LIFE=0,2 SOL-2026-8800=1
 ./seguros responder SOL-2026-8800 --texto "Material de cubierta: Hormigón"   # o --completa, o --pdf
+./seguros responder SOL-2026-8801 --texto "Aceptamos la oferta 1"   # sin su sí no se emite la póliza
 ./seguros pendiente
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent

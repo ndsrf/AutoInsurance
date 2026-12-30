@@ -416,11 +416,16 @@ def heard(c: dict[str, Any], seen: int) -> bool:
 
 def settled(c: dict[str, Any], seen: int) -> bool:
     """Lo que ha contestado el bróker ya tiene consecuencia."""
+    return followed(c, seen) or c["status"] == "PENDING_REVIEW"
+
+
+def followed(c: dict[str, Any], seen: int) -> bool:
+    """Hay un paso posterior a la respuesta. En revisión no basta el estado: ya era ese antes de contestar."""
     ends = {
         "OFFER_SENT", "ESCALATED_TO_HUMAN", "POLICY_SENT_TO_PAS", "OFFER_DECLINED", "APPLICATION_REJECTED",
     }  # fmt: skip
     after = [e["event"] for e in c["audit"][seen:]]
-    return bool(ends & set(after)) or c["status"] == "PENDING_REVIEW"
+    return bool(ends & set(after))
 
 
 RECORDED = {"aceptada": "ACCEPTED", "rechazada": "DECLINED", "retirar": "WITHDRAWN"}
@@ -434,7 +439,7 @@ def cmd_oferta(args: argparse.Namespace) -> Any:
     body = {"offer": sent[-1]["number"], "answer": RECORDED[args.respuesta], "justification": args.motivo}
     seen = len(before["audit"])
     ok(api(args.como or reviewer(before), "POST", f"/cases/{args.expediente}/offer", json=body))
-    poll(lambda: settled(c := case(args.expediente), seen) and c["status"] in SETTLED, "respuesta", 30)
+    poll(lambda: followed(c := case(args.expediente), seen) and c["status"] in SETTLED, "respuesta", 30)
     return evidence(case(args.expediente))
 
 

@@ -54,6 +54,14 @@ const mail = async (sample, sender) => {
   await simulator.getByLabel("PDF adjunto").selectOption(sample);
   await simulator.getByRole("button", { name: "Enviar correo" }).click();
 };
+// Contesta a la oferta como el bróker, con uno de los textos preparados.
+const answerOffer = async (id, reply = "Acepta", number = 1) => {
+  await simulator.locator("label", { hasText: "Contesta a" }).locator(`option[value="${id}"]`, { hasText: `oferta ${number}` }).waitFor({ state: "attached" });
+  await simulator.getByLabel("Contesta a").selectOption(id);
+  await simulator.getByRole("button", { name: reply, exact: true }).click();
+  await simulator.getByRole("button", { name: "Enviar correo" }).click();
+  await caseId("Correo aceptado");
+};
 // Abre un expediente como la persona que lo lleva. El propio portal dice quién es.
 const openAsResponsible = async (id) => {
   const mine = main.getByRole("tab", { name: /^Mi cola/ });
@@ -104,18 +112,41 @@ const cyberPdf = async () => {
   return { name: "cuestionario.pdf", mimeType: "application/pdf", buffer };
 };
 
-await step("Correo de un bróker: auto-aprobado, emitido y firmado", async () => {
+await step("Correo de un bróker: oferta automática, otra franquicia, aceptada y firmada", async () => {
   await mail("01_property_auto_aprobable.pdf", "Norte Brokers");
   issued = await caseId("Correo aceptado");
   await main.getByText("Todos", { exact: true }).first().click();
-  await item(issued).getByText("Pendiente de firma").waitFor();
+  await item(issued).getByText("Oferta enviada").waitFor();
   await item(issued).click();
   await main.getByText("Riesgo dentro de apetito y datos verificados").waitFor();
+  await main.getByRole("heading", { name: "Oferta 1" }).waitFor();
   await shot("01-correo-auto-aprobado");
+  await answerOffer(issued, "Prefiere 500 € de franquicia");
+  await main.getByRole("heading", { name: "Oferta 2" }).waitFor();
+  await main.getByText("Ofertas anteriores").click();
+  await main.getByText(/«Preferimos la franquicia de 500 euros/).waitFor();
+  await shot("38-oferta-con-otra-franquicia");
+  await answerOffer(issued, "Acepta", 2);
+  await item(issued).getByText("Pendiente de firma").waitFor();
   // La 1003 se queda sin firmar: la necesita el siniestro que se rechaza por eso.
   const unsigned = simulator.locator("li", { hasText: "POL-" }).filter({ hasNotText: "POL-2026-1003" });
   await unsigned.getByRole("button", { name: "Firmar", exact: true }).first().click();
   await toast("firmada en el PAS").waitFor();
+});
+
+await step("Una condición no emite la póliza: la ve quien lleva el expediente, que registra la aceptación", async () => {
+  const id = await launch("Property auto-aprobable");
+  await answerOffer(id, "Pone una condición");
+  await openAsResponsible(id);
+  await main.getByText(/pone una condición/).first().waitFor();
+  await shot("39-oferta-con-condicion");
+  await main.getByLabel("Cómo lo sabes").fill("Le explico que el robo ya está cubierto y acepta");
+  await button("El bróker acepta").click();
+  await toast("Aceptación registrada").waitFor();
+  await gone(item(id));
+  await main.getByText("Todos", { exact: true }).first().click();
+  await item(id).getByText("Pendiente de firma").waitFor();
+  await as("ana.underwriter");
 });
 
 await step("Un correo suplantado y un remitente desconocido se rechazan", async () => {
@@ -175,6 +206,7 @@ await step("QA: una discrepancia pasa a candidata del Golden Dataset", async () 
   await simulator.getByLabel("Forzar muestra QA").check();
   const id = await launch("Property auto-aprobable");
   await simulator.getByLabel("Forzar muestra QA").uncheck();
+  await answerOffer(id); // se inspecciona lo que se ha emitido
   await module("Inspección aleatoria");
   await button(`Inspeccionar ${id}`).click();
   await main.getByLabel("Discrepancia").check();

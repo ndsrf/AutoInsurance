@@ -24,6 +24,9 @@
 | Plazo para los Correos sin asignar | El menú enseña cuántos esperan. No hay alerta ni reparto. |
 | Insistir al bróker | Se le pide una vez de forma automática. Si no contesta en plazo, decide una persona. |
 | Pedir siempre lo justo | Si un dato está en el documento lo dice la Comprobación. Si no lo ve, puede acabar en una petición innecesaria. |
+| Avisar antes de que caduque una Oferta, o reabrirla después | Al vencer se cierra el Expediente y se dice al bróker. Hace falta una solicitud nueva ([ADR 023](adr/023-oferta-antes-de-emitir.md)). |
+| Emitir sin Oferta | Toda solicitud nueva la lleva. Los Suplementos, no. |
+| Ofrecer una franquicia que no está en las reglas | Lo que pida fuera de la lista del Ramo lo atiende una persona. |
 | Decidir solo con lo que entiende la IA | Si el Encaje no coincide con lo que está escrito y eso cambia algo, decide una persona. Los casos de prueba de las reglas comparan solo las palabras ([ADR 021](adr/021-encaje-en-las-reglas.md)). |
 | Banco, ERP, PAS o proveedor de firma reales | Son mocks en `backend/aip/services/`. La firma y la confirmación de transferencias se simulan desde el portal. |
 | Motor de fraude y APIs de evaluación reales | Reglas fijas sobre datos ficticios (`backend/aip/reference.py`). |
@@ -37,7 +40,7 @@
 | Aprender formatos solo | Un formato nuevo se añade a mano a `backend/aip/documents/formats.py`. Las revisiones no cambian la Lectura. |
 | Pruebas de modelos fuera de la demo | El modo de pruebas no existe con `MOCK_LLM=false`. Un modelo de verdad entra por el Golden Dataset y 4 ojos ([ADR 019](adr/019-modelos-de-prueba-y-locales.md)). |
 | Elegir la reserva desde el portal | Un borrador conserva la de la versión activa. Un modelo local no tiene. |
-| Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). Los Golden Datasets prueban el recorrido, no la calidad de un modelo. Con una clave, el de lectura y el de Clasificación sí comparan modelos, pero son 26 y 43 casos ficticios. Las 156 preguntas a los agentes de apoyo tienen el mismo límite. |
+| Evaluar la calidad de un modelo real | Con `MOCK_LLM=true` (por defecto) la extracción la hace un lector determinista (`backend/aip/llm/mock.py`). Los Golden Datasets prueban el recorrido, no la calidad de un modelo. Con una clave, el de lectura y el de Clasificación sí comparan modelos, pero son 26 y 43 casos ficticios. Las 214 preguntas a los agentes de apoyo tienen el mismo límite. |
 | Aplicar la lista de herramientas a lo que el workflow consulta siempre | `tool_allowlist` limita lo que elige la Investigación, que es el único agente que elige. En los demás describe las consultas fijas de su workflow, y nadie la comprueba ([ADR 011](adr/011-investigacion-con-lista-cerrada.md)). |
 | Investigar algo que no sea la actividad | La Investigación solo busca una actividad que la tarifa no reconoce, en los ramos que la piden, como Property. Las Consultas de la definición de un ramo se hacen siempre. |
 | Registro mercantil, catálogo CNAE e inspecciones reales | Unas pocas fichas ficticias en `backend/aip/reference.py`. Los códigos llevan peligros y clases inventados. |
@@ -62,4 +65,4 @@
 | Añadir desde el portal casos de lectura para un campo nuevo | Sus indicaciones no se pueden aprobar hasta que un caso lo traiga. Se añade a mano al Golden Dataset de lectura o, en Property y Life, guardando un Expediente. |
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Cualquier otro Ramo se examina con los casos de su definición. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
-| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life, Ciber y siniestros. Investigación, Clasificación, Comprobación, Privacidad, Correo y Encaje tienen su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |
+| Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life, Ciber y siniestros. Investigación, Clasificación, Comprobación, Privacidad, Correo, Encaje y Ofertas tienen su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |

@@ -14,14 +14,18 @@ flowchart TB
   broker -- Contesta --> persona
   reglas -- "Duda<br/>o límite" --> persona["Decide una persona<br/>con límite, o dos"]
   reglas -- "Claro" --> auto["Se resuelve<br/>solo"]
-  persona --> fin["Póliza por firmar, pago,<br/>cobro o rechazo"]
+  persona --> fin["Pago, cobro, suplemento<br/>o rechazo"]
   auto --> fin
+  persona -- "Póliza nueva" --> oferta["Oferta<br/>al bróker"]
+  auto -- "Póliza nueva" --> oferta
+  oferta -- "La acepta" --> emitir["Póliza<br/>por firmar"]
+  oferta -- "Duda" --> persona
   auto -. muestra .-> qa["Control de calidad:<br/>casos de prueba para<br/>las versiones nuevas"]
   classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
   classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
   classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
   classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
   class clas,leer,completar ia
-  class control,fuera,abrir,reglas,auto,fin cod
+  class control,fuera,abrir,reglas,auto,fin,oferta,emitir cod
   class entrada,bandeja,broker,persona,qa per
   class config cfg

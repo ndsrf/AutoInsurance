@@ -44,6 +44,8 @@ OFFER = "offer-agent"
 RESEARCH = "research-agent"
 # Propone reglas a partir de un manual. Lo que escribe es un borrador que prueba y aprueba una persona.
 RULES_WRITER = "rules-agent"
+# Contesta preguntas de una persona sobre un Expediente, con citas. No decide ni cambia nada.
+QUESTIONS = "question-agent"
 
 AGENTS = [
     # Los máximos son por documento.
@@ -68,6 +70,8 @@ AGENTS = [
         {"max_lookups": 8, "max_seconds": 300, "token_budget": 20_000},
     ),
     _agent(RULES_WRITER, "Redacción de reglas", [], {"token_budget": 120_000}),
+    # Por Expediente y día. No gasta del presupuesto de quien lo lee: preguntar mucho no lo deja sin leer.
+    _agent(QUESTIONS, "Preguntas", [], {"max_seconds": 240, "token_budget": 200_000}),
     _agent(
         "property-uw-agent",
         "Property",
@@ -188,8 +192,11 @@ READERS = [*(agent for kind, agent in AGENT_BY_KIND.items() if kind != "PAYOUT")
 # Agentes que trabajan dentro de otros: con qué nombre van en su configuración y quién los usa.
 HELPERS: dict[str, tuple[str, frozenset[str]]] = {
     "ingestion": (INGESTION, frozenset(READERS)),
-    "verification": (VERIFICATION, frozenset({*READERS, CLASSIFICATION})),
-    "privacy": (PRIVACY, frozenset({*READERS, CLASSIFICATION, RULES_WRITER, MAIL, VERIFICATION, OFFER})),
+    "verification": (VERIFICATION, frozenset({*READERS, CLASSIFICATION, QUESTIONS})),
+    "privacy": (
+        PRIVACY,
+        frozenset({*READERS, CLASSIFICATION, RULES_WRITER, MAIL, VERIFICATION, OFFER, QUESTIONS}),
+    ),
 }
 
 

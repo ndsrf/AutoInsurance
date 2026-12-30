@@ -50,6 +50,13 @@ y no existe con `MOCK_LLM=false`. Solo admite modelos simulados y locales, no ca
 - La actividad la escribe un tercero. Si intenta dar instrucciones, lo peor que consigue es que el agente consulte de menos, y entonces
   decide una persona. El texto libre del modelo solo llega al catálogo de actividades y a la pantalla.
 
+## Preguntas a un Expediente
+
+- Pregunta quien puede abrir el Expediente, y la respuesta solo sale de él. El agente no tiene Consultas ni credenciales, y la operación no escribe nada más que la auditoría y las llamadas a la IA.
+- Los documentos los escribe un tercero. Una frase que se apoye en una orden escondida se retira, y una frase falsa sin cita también. Lo que un documento afirma se repite con su cita, sea cierto o no.
+- El modelo recibe las fuentes y la pregunta con los datos personales ocultos, como en la lectura. Un Expediente de Life se trata siempre como dato de salud.
+- La pregunta y la respuesta no se guardan en claro. Están en la traza, con la clave del Expediente, y el Crypto-shredding las destruye.
+
 ## Ramos
 
 - Quien define un ramo elige datos, no pasos. Los 4 ojos, el Kill Switch, el tope diario, la Cita verificada y el paso a SIU son del producto y ninguna

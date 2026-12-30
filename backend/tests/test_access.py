@@ -42,6 +42,7 @@ WITHOUT_SESSION = {"/ingest/schemas/{kind}", "/ingest/sftp"}
 SIMULATED = {
     "/ingest/documents", "/ingest/email", "/ingest/submissions", "/readings/preview", "/sim/launch",
     "/sim/sign/{reference}", "/sim/confirm-transfer/{reference}", "/sim/lose-next-bank-response",
+    "/cases/{case_id}/questions",
 }  # fmt: skip
 
 USERS_ADMIN = {"/users", "/users/{username}", "/users/{username}/restore"}
@@ -129,7 +130,7 @@ async def test_the_superuser_reads_everything():
 
 
 async def test_the_superuser_only_changes_users():
-    """Lo demás que pasa simula a un tercero. Si añades una operación, tiene que quedar fuera."""
+    """Lo demás que pasa simula a un tercero o solo pregunta. Si añades una operación, tiene que quedar fuera."""
     passed = {r.path for r in routes() for m in r.methods - {"GET", "HEAD"} if await allowed(SUPERUSER, m, r)}
     assert passed == SIMULATED | USERS_ADMIN
 

@@ -1,4 +1,4 @@
-"""Los agentes de apoyo (Comprobación, Privacidad, Correo, Encaje y Ofertas): su examen y cómo se cambia el modelo de cada uno (ADR 020)."""
+"""Los agentes de apoyo (Comprobación, Privacidad, Correo, Encaje, Ofertas y Preguntas): su examen y cómo se cambia el modelo de cada uno (ADR 020)."""
 
 import pytest
 from fastapi import HTTPException
@@ -11,7 +11,14 @@ from aip.evals.runner import agent_config
 from aip.llm import mock_models
 from aip.services.gateway import governance
 
-AGENTS = (registry.VERIFICATION, registry.PRIVACY, registry.MAIL, registry.MATCHING, registry.OFFER)
+AGENTS = (
+    registry.VERIFICATION,
+    registry.PRIVACY,
+    registry.MAIL,
+    registry.MATCHING,
+    registry.OFFER,
+    registry.QUESTIONS,
+)
 
 
 @pytest.mark.parametrize("agent", AGENTS)
@@ -33,7 +40,8 @@ async def test_a_flawed_model_does_not_pass(agent, model):
 async def test_what_the_inventor_gets_wrong_is_never_made_up_for(agent):
     """Un visto bueno falso, un dato a la vista o un texto cortado bloquean aunque se acierte todo lo demás."""
     report = await language.run_language(agent_config(agent, {}, ("mock", "inventor")))
-    if agent == registry.MAIL:  # lo que se inventa no está en el correo, y el código no lo acepta
+    # Lo que se inventan estos dos no está en el correo ni en el expediente, y el código no lo acepta.
+    if agent in (registry.MAIL, registry.QUESTIONS):
         assert not report["critical"]
     else:
         assert report["critical"]

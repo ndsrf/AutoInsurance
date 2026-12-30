@@ -226,6 +226,7 @@ export const EVENT: Record<string, string> = {
   PREMIUM_POSTED_TO_PAS: "Cobro registrado en el PAS",
   RECONCILIATION_REJECTED: "Conciliación rechazada",
   READING_REVIEWED: "Lectura revisada",
+  QUESTION_ASKED: "Pregunta a la IA",
   QA_AGREE: "QA: conforme",
   QA_DISAGREE: "QA: discrepancia",
   GOLDEN_CASE_SAVED: "Guardado como caso del Golden Dataset",

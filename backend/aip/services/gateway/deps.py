@@ -104,11 +104,11 @@ async def fields_of(s: AsyncSession, case: Case) -> tuple[FieldSpec, ...]:
     return fields(case.kind, await rulebook_store.of_case(s, case), values, fits_of(case))
 
 
-def counter(s: AsyncSession, source: str, digest: str) -> Tracer:
-    """Anota cada llamada al modelo hecha desde el portal. Sin Expediente, pero el consumo cuenta igual."""
+def counter(s: AsyncSession, source: str, digest: str | None, key_id: str | None = None) -> Tracer:
+    """Anota cada llamada al modelo hecha desde el portal. `key_id`: la clave de su Expediente, si es sobre uno."""
 
     async def count(a: Attempt) -> None:
-        uri, sha = await store_trace(unfiled_key(), asdict(a))
+        uri, sha = await store_trace(key_id or unfiled_key(), asdict(a))
         s.add(
             LlmCall(
                 workflow_id=source,

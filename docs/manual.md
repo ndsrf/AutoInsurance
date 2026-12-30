@@ -154,7 +154,7 @@ puede promocionar. El informe dice en qué paso se perdió el dato.
 ![Un borrador de la Ingesta evaluado formato a formato frente a la versión activa](capturas/ingesta-por-formato.webp)
 
 Los ficheros y [cómo añadir uno](../backend/aip/evals/reading_dataset/README.md) están en `backend/aip/evals/reading_dataset`.
-Privacidad, Comprobación, Correo, Encaje y Ofertas tienen además su propio examen, con 214 preguntas.
+Privacidad, Comprobación, Correo, Encaje, Ofertas y Preguntas tienen además su propio examen, con 246 preguntas.
 Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave o un [modelo local](#un-modelo-local-sin-claves).
 
 ## Qué pasa si la tarifa no conoce la actividad
@@ -246,6 +246,28 @@ Mientras se espera, el expediente está en **Esperando** y no cuenta como retras
 ```
 
 Ver [ADR 023](adr/023-oferta-antes-de-emitir.md).
+
+## Preguntar a un expediente
+
+Debajo de los motivos, el panel **Pregunta a la IA sobre este expediente** contesta con lo que consta en él: «¿Por qué ha llegado a mí?», «¿Qué falta?», «¿Cómo se ha calculado la prima?» o lo
+que escribas.
+
+![Respuesta a «¿Por qué ha llegado a mí?» y a «¿Cuál es el material de cubierta?», con la cita de cada frase](capturas/preguntas.webp)
+
+- Cada frase dice de dónde sale. Si es de un documento, pulsa la cita para ver la página.
+- Una frase que no se puede comprobar no se enseña. La respuesta dice cuántas se han quitado.
+- No decide ni recomienda. A «¿Debería aprobarlo?» contesta que lo decides tú, con los motivos anotados.
+- Cada pregunta se contesta por separado, sin recordar la anterior.
+- Pregunta quien puede abrir el expediente. En el historial consta quién, no qué.
+
+```bash
+./seguros preguntar SOL-2026-8800 "¿Por qué ha llegado a mí?"
+```
+
+**Qué demuestra la IA simulada.** El recorrido, los permisos, las citas y que una respuesta inventada no llega a la pantalla. No demuestra que se entienda cualquier pregunta: reconoce palabras como «falta»,
+«prima» o «plazo» y repite lo anotado. Para preguntas libres hace falta un [modelo real](#usar-un-modelo-real), y su acierto está sin medir.
+
+El modelo se elige en **Gobierno IA**, en `question-agent`. Ver [ADR 025](adr/025-preguntar-al-expediente.md).
 
 ## Quién decide cada expediente
 
@@ -448,6 +470,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros lanzar property_low_confidence --canal SFTP
 ./seguros cola
 ./seguros ver SOL-2026-8800
+./seguros preguntar SOL-2026-8800 "¿Qué falta?"   # contesta con citas y no decide
 ./seguros historial POL-2026-1001   # qué fue automático, qué hizo una persona y qué un tercero
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cuestionario en inglés" --tipo MEDICAL --documento 1   # qué era de verdad
 ./seguros versiones      # qué versiones de workflow quedan con Expedientes abiertos

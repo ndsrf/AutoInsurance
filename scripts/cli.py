@@ -447,6 +447,25 @@ def cmd_ver(args: argparse.Namespace) -> Any:
     return evidence(case(args.expediente))
 
 
+def cmd_preguntar(args: argparse.Namespace) -> Any:
+    who = args.como or READER
+    path = f"/cases/{args.expediente}/questions"
+    found = ok(api(who, "POST", path, json={"text": args.pregunta}, timeout=300))
+    return {
+        "pregunta": found["question"],
+        "resultado": found["outcome"],
+        "aviso": found["message"] or None,
+        "respuesta": [
+            {"frase": x["text"], "citas": [{"fuente": q["title"], "cita": q["quote"]} for q in x["quotes"]]}
+            for x in found["statements"]
+        ],
+        "frases_retiradas": found["dropped"],
+        "sin_leer": found["unread"],
+        "modelo": found["step"]["model"],
+        "ia_simulada": found["simulated"],
+    }
+
+
 def cmd_traza(args: argparse.Namespace) -> Any:
     """Sin número de llamada, las lista; con él, lo enviado al modelo y lo que contestó."""
     if args.llamada is None:
@@ -1198,6 +1217,12 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--como", metavar="USUARIO", help="por defecto, quien lleva el expediente")
     s = add("ver", cmd_ver, "Estado, motivos, citas y eventos de un expediente")
     s.add_argument("expediente")
+    s = add(
+        "preguntar", cmd_preguntar, "Pregunta a la IA sobre un expediente: contesta con citas y no decide"
+    )
+    s.add_argument("expediente")
+    s.add_argument("pregunta", help="por ejemplo «¿Qué falta?»")
+    s.add_argument("--como", metavar="USUARIO", help="por defecto, el usuario de consulta")
     s = add("traza", cmd_traza, "Lo que se envió al modelo en cada llamada de un expediente")
     s.add_argument("expediente")
     s.add_argument("llamada", nargs="?", type=int)

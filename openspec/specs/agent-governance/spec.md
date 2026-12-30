@@ -588,7 +588,7 @@ Prueba: `backend/tests/test_models.py::test_a_local_model_that_passes_can_be_pro
 
 ### Requirement: Cada acción con IA es un agente
 
-La Clasificación, el Correo, Privacidad, la Ingesta, la Interpretación de cada ramo, la Comprobación, el Encaje, la Investigación, las Ofertas y la Redacción de reglas DEBEN (SHALL) tener cada una su versión, prompt, modelo y Kill Switch. Una
+La Clasificación, el Correo, Privacidad, la Ingesta, la Interpretación de cada ramo, la Comprobación, el Encaje, la Investigación, las Ofertas, la Redacción de reglas y Preguntas DEBEN (SHALL) tener cada una su versión, prompt, modelo y Kill Switch. Una
 Compañía DEBE (SHALL) poder elegir para cada una un modelo local o de un proveedor, sin cambiar las demás.
 
 #### Scenario: Local y en la nube a la vez

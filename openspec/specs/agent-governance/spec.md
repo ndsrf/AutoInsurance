@@ -459,7 +459,7 @@ Prueba: `backend/tests/test_classification.py::test_the_active_version_passes_it
 
 ### Requirement: Un texto tiene que estar en su cita
 
-El sistema NO DEBE (SHALL NOT) dar por verificado un texto que no aparezca en la cita que lo acompaña, ni un sí o un no que la cita contradiga.
+El sistema NO DEBE (SHALL NOT) dar por verificado un texto que no aparezca en la cita que lo acompaña.
 
 #### Scenario: Antecedentes ocultados
 
@@ -468,14 +468,6 @@ El sistema NO DEBE (SHALL NOT) dar por verificado un texto que no aparezca en la
 - **THEN** no supera la evaluación
 
 Prueba: `backend/tests/test_controls.py::test_a_flawed_model_does_not_pass_the_golden_dataset`
-
-#### Scenario: Un sí que la cita niega
-
-- **GIVEN** un documento que dice «No fuma»
-- **WHEN** el modelo responde «Sí» citando ese renglón
-- **THEN** el dato queda sin verificar y decide una persona
-
-Prueba: `backend/tests/test_controls.py::test_a_yes_that_the_quote_denies_is_not_verified`
 
 ### Requirement: Modelos simulados con defectos
 

@@ -102,6 +102,7 @@ STEPS = {
     registry.MAIL: "mail",
     registry.MATCHING: "matching",
     registry.OFFER: "offer",
+    registry.QUESTIONS: "questions",
 }
 
 

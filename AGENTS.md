@@ -58,6 +58,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros ver-correo MAIL-102            # sus documentos y el reparto propuesto si trae varias solicitudes
 ./seguros asignar-correo MAIL-102 --repartir --como laura.claims   # confirma lo suyo, o SOL-2026-8800=1 LIFE=0,2
 ./seguros ver SOL-2026-8800
+./seguros preguntar SOL-2026-8800 "¿Qué falta?"   # contesta con la cita de cada frase y no decide
 ./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
 ./seguros reglas ver                     # versiones de las reglas; con una, sus ficheros. También comparar, evaluar, aprobar y volver
 ./seguros reglas comprobar companias/compania-b   # si unos ficheros están bien escritos, sin guardar nada
@@ -126,6 +127,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   ([ADR 021](docs/adr/021-encaje-en-las-reglas.md)). Una regla nueva que mire un texto libre usa `fitting.says`, nunca `in`.
 - **Una póliza nueva se emite con lo que dice la última Oferta aceptada,** sin volver a calcular nada. Qué se hace con cada respuesta está en `backend/aip/rules/offers.py`; ante la duda, una persona. Otro proceso
   que necesite un sí del bróker hereda de `OfferWorkflow` ([ADR 023](docs/adr/023-oferta-antes-de-emitir.md)).
+- **Preguntas solo sabe lo que escribe `backend/aip/dossier.py`** y lo que hay en los documentos. Un dato nuevo del Expediente que interese a quien decide se añade ahí, como una frase que se pueda citar
+  ([ADR 025](docs/adr/025-preguntar-al-expediente.md)).
 - **Una acción nueva con IA es un agente nuevo** en `backend/aip/registry.py`, con su prompt, su Kill Switch y su Golden Dataset en `backend/aip/evals/`. Así cada Compañía elige su modelo
   por separado ([ADR 020](docs/adr/020-el-lenguaje-lo-entiende-la-ia.md)).
 - **Cómo se lee un campo concreto** va en sus Indicaciones de lectura, en las reglas de la Compañía. El prompt es para lo que vale en todos los ramos

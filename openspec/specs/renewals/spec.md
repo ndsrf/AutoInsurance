@@ -300,3 +300,11 @@ El sistema DEBE (SHALL) enseñar a suscripción las pólizas que vencen, con sus
 - **THEN** siniestros recibe un 403 y el Superusuario no puede buscar vencimientos
 
 Prueba: `backend/tests/test_renewals.py::test_who_sees_the_renewals`
+
+#### Scenario: Se pregunta por la propuesta
+
+- **GIVEN** una Renovación con otras condiciones
+- **WHEN** una persona pregunta por el Expediente
+- **THEN** la IA dispone de la propuesta, los siniestros, la prima, la Franquicia y el último día para no renovar, en frases que se pueden citar
+
+Prueba: `backend/tests/test_questions.py::test_the_facts_tell_what_a_renewal_proposes`

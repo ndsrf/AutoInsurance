@@ -16,6 +16,7 @@ import { OfferPanel } from "@/components/offer";
 import { NewerRules } from "@/components/rules/newer";
 import { SaveGoldenCase } from "@/components/golden";
 import { CaseHistory } from "@/components/history";
+import { AskCase } from "@/components/questions";
 import { Assignment } from "@/components/team";
 import { Badge, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Tabs } from "@/components/ui";
 import { ANSWER, KIND, LINE_LOOKUP, LOOKUP, RENEWAL, RESEARCH_END, STATUS, day, eur, eur0, num, pct, show, signed, timeLeft, when } from "@/lib/format";
@@ -251,6 +252,7 @@ function Detail({ id }: { id: string }) {
       <div className="min-w-0 space-y-4">
         <Reasons c={c} />
         {c.data.renewal && <RenewalPanel renewal={c.data.renewal} policy={c.data.policy} />}
+        <AskCase key={`ask-${c.id}`} c={c} onFocus={setFocus} />
         {diff && (
           <Panel title="Cambios sobre la póliza vigente">
             <div className="space-y-3 px-4 py-3 text-sm">

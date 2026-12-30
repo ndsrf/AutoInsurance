@@ -159,6 +159,23 @@ await step("Un correo suplantado y un remitente desconocido se rechazan", async 
   await from.selectOption({ label: "Atlas Correduría" });
 });
 
+await step("Preguntas al expediente: contesta con citas y no decide", async () => {
+  const id = await launch("Life con un dato sin contestar");
+  await main.getByRole("tab", { name: /^Esperando/ }).click();
+  await item(id).click();
+  const panel = main.locator("section", { has: page.getByRole("heading", { name: /^Pregunta a la IA/ }) }).last();
+  await panel.getByRole("button", { name: "¿Qué falta?" }).click();
+  const missing = panel.getByRole("article", { name: "¿Qué falta?" });
+  await missing.getByText(/^Falta un dato imprescindible/).first().waitFor();
+  await panel.getByLabel("Tu pregunta").fill("¿Debería aprobarlo?");
+  await panel.getByRole("button", { name: "Preguntar", exact: true }).click();
+  await panel.getByText("Eso lo decides tú").waitFor();
+  await shot("39-preguntas");
+  // Sigue en «Esperando»: preguntar no lo ha movido.
+  await item(id).waitFor();
+  await main.getByText("Esperando al bróker").first().waitFor();
+});
+
 await step("Confianza baja: la suscriptora corrige y aprueba", async () => {
   await mail("02_property_baja_confianza.pdf");
   const id = await caseId("Correo aceptado");
@@ -239,6 +256,7 @@ await step("Renovaciones: una sale sola, y cambiar condiciones o no renovar lo d
 });
 
 await step("QA: una discrepancia pasa a candidata del Golden Dataset", async () => {
+  await as("carlos.qa");
   await simulator.getByLabel("Forzar muestra QA").check();
   const id = await launch("Property auto-aprobable");
   await simulator.getByLabel("Forzar muestra QA").uncheck();

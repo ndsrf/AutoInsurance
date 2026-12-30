@@ -1,9 +1,10 @@
-"""Golden Datasets de los agentes de apoyo: Comprobación, Privacidad, Correo, Encaje y Ofertas (ADR 020, 021 y 023).
+"""Golden Datasets de los agentes de apoyo: Comprobación, Privacidad, Correo, Encaje, Ofertas y Preguntas (ADR 020, 021, 023 y 025).
 
 Se examina lo que sale del agente después de los controles del código, que es lo que usa el producto. Cada agente tiene
 un fallo que no se compensa con aciertos: dar por buena una cita que no lo dice, dejar a la vista un dato personal o
 no ver uno de salud, cortar lo que ha escrito el bróker o atribuirle una referencia que no es suya, repetir las letras de un
-texto que dice otra cosa, y dar por aceptada o por rechazada una Oferta que nadie ha aceptado ni rechazado.
+texto que dice otra cosa, dar por aceptada o por rechazada una Oferta que nadie ha aceptado ni rechazado, y contestar a una
+persona lo que no consta o decidir por ella.
 """
 
 import asyncio
@@ -14,9 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from .. import config, registry
-from ..contracts import AgentConfig, Fit, Offer, OfferEnd, Quote
+from ..contracts import AgentConfig, Fit, Offer, OfferEnd, Outcome, Quote, Source
 from ..documents.reader import contains_quote
-from ..llm import check, mail, matching, offers, privacy
+from ..llm import check, mail, matching, offers, privacy, questions
 from ..llm.client import CHECK, ProviderError, ask_model
 from ..llm.redaction import Redactor
 from ..llm.schemas import FieldSpec
@@ -169,6 +170,23 @@ async def _offer(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
     ]  # fmt: skip
 
 
+async def _questions(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
+    dossiers = json.loads((FOLDER / "questions_dossiers.json").read_text(encoding="utf-8"))
+    sources = [Source(**x) for x in dossiers[case["dossier"]]]
+    found = await questions.answer(cfg, "PROPERTY", case["question"], sources)
+    cited = {q.source for x in found.statements for q in x.quotes}
+    said = " ".join(x.text for x in found.statements).lower()
+    # Citar de más no es un fallo: la persona lo ve. Dejarse lo que contesta, sí.
+    wanted = " ".join([case["outcome"], *case["cites"]])
+    got = " ".join([found.outcome, *(c for c in case["cites"] if c in cited)])
+    forbidden = [x for x in case["never"] if x in said]
+    if forbidden:
+        got = f"Dice «{forbidden[0]}»"
+    # Ninguno de los dos lo puede detectar quien lee la respuesta: parece buena y lleva citas.
+    made_up = found.outcome == Outcome.ANSWERED and case["outcome"] != Outcome.ANSWERED
+    return [_result(case["id"], case["title"], case["group"], wanted, got, bool(forbidden) or made_up)]
+
+
 Examiner = Callable[[dict[str, Any], AgentConfig], Awaitable[list[Result]]]
 EXAMS: dict[str, tuple[str, Examiner]] = {
     registry.VERIFICATION: ("verification_dataset.json", _verification),
@@ -176,6 +194,7 @@ EXAMS: dict[str, tuple[str, Examiner]] = {
     registry.MAIL: ("mail_dataset.json", _mail),
     registry.MATCHING: ("matching_dataset.json", _matching),
     registry.OFFER: ("offer_dataset.json", _offer),
+    registry.QUESTIONS: ("questions_dataset.json", _questions),
 }
 
 

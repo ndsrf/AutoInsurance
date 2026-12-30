@@ -32,13 +32,16 @@ async def _timeline(
 
 @router.get("/cases/{case_id}/history")
 async def case_history(case_id: str, s: Db, ident: Identity = Depends(caseworker)) -> dict[str, Any]:
+    return await history_of(s, check_visible(await s.get(Case, case_id), ident), ident)
+
+
+async def history_of(s: AsyncSession, case: Case, ident: Identity) -> dict[str, Any]:
     """Un siniestro y su orden de pago comparten historial: son la misma operación."""
-    case = check_visible(await s.get(Case, case_id), ident)
-    ids = {case_id}
+    ids = {case.id}
     if case.kind == "CLAIM":
-        ids.add(f"payout-{case_id}")
+        ids.add(f"payout-{case.id}")
     elif case.kind == "PAYOUT":
-        ids.add(case_id.removeprefix("payout-"))
+        ids.add(case.id.removeprefix("payout-"))
     return await _timeline(s, list(await s.scalars(select(Case).where(Case.id.in_(ids)))), ident)
 
 

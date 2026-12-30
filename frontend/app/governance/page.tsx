@@ -70,7 +70,7 @@ interface Version {
 interface Agent {
   shadow: { compared: number; differ: number } | null;
   agent_id: string;
-  step: "classification" | "ingestion" | "interpretation" | "research" | "verification" | "privacy" | "mail" | "matching" | "offer" | null;
+  step: "classification" | "ingestion" | "interpretation" | "research" | "verification" | "privacy" | "mail" | "matching" | "offer" | "questions" | null;
   label: string;
   kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
   versions: Version[];
@@ -200,6 +200,11 @@ const STEPS = [
     step: "offer",
     title: "Ofertas",
     text: "Dice qué contesta el bróker a una oferta. Emitir, enviar otra o avisar a una persona lo decide el código.",
+  },
+  {
+    step: "questions",
+    title: "Preguntas",
+    text: "Contesta a quien tiene un expediente delante, con la cita de cada frase. No decide ni cambia nada, y lo que no puede citar no se enseña.",
   },
   { step: null, title: "Sin lectura", text: "No leen documentos de expedientes." },
 ] as const;

@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    ColumnElement,
     DateTime,
     FetchedValue,
     ForeignKey,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import JSONB, insert
@@ -249,6 +251,11 @@ class LlmCall(Base):
     trace_sha256: Mapped[str | None]
     copied: Mapped[bool] = mapped_column(default=False)  # tiene copia en Langfuse
     at: Mapped[datetime] = created()
+
+
+def calls_about(case_id: str) -> ColumnElement[bool]:
+    """Las de su workflow y las de las preguntas sobre él, que llevan `/preguntas/` y el día detrás."""
+    return or_(LlmCall.workflow_id == case_id, LlmCall.workflow_id.startswith(f"{case_id}/", autoescape=True))
 
 
 class Alert(Base):

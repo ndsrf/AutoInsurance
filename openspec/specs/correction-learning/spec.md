@@ -232,7 +232,7 @@ Prueba: `backend/tests/test_learning.py::test_it_warns_if_the_data_is_corrected_
 
 - **GIVEN** un cambio en vigor y otro aprobado después sobre las mismas reglas
 - **WHEN** se quita el primero, con su evaluación y su firma
-- **THEN** el segundo se conserva
+- **THEN** el segundo se conserva, y del fallo se puede pedir otra propuesta
 
 Prueba: `backend/tests/test_learning.py::test_a_change_can_be_taken_back_without_losing_later_ones`
 

@@ -342,7 +342,7 @@ async def propose(number: int, body: Wanted, s: Db, ident: Identity = Depends(ed
     group = await _pick(s, number, ident)
     mine = (await _groups(s))[group.id]
     now = await learning.state(s, group, mine)
-    if now.status not in ("READY", "PROPOSED"):
+    if now.status not in ("READY", "PROPOSED", "REVERTED"):
         raise HTTPException(409, now.missing or "Este fallo ya no admite otra propuesta")
     rules_row = await rulebook_store.active(s)
     package = rulebook_store.package_of(rules_row)
@@ -358,7 +358,7 @@ async def propose(number: int, body: Wanted, s: Db, ident: Identity = Depends(ed
     if why := rules.missing(lessons):
         raise HTTPException(409, why)
     same_place = learning.where(group) == ("rules" if in_rules else "agents")
-    if group.change and group.draft and same_place and group.base != base:
+    if now.status == "PROPOSED" and group.change and same_place and group.base != base:
         change = Change(**group.change)
     else:
         studied, _ = rules.split(lessons)

@@ -404,6 +404,9 @@ async def test_a_change_can_be_taken_back_without_losing_later_ones(api, samples
     assert found["evaluation"]["passed"] and part_of(found, "franquicia") == 200
     await api.approve(MARTA, back["version"])
     assert (await group_of(api))["status"] == "REVERTED"
+    # El fallo sigue ahí: se puede pedir otra propuesta.
+    again = await call(api, CARLOS, "POST", f"/learning/groups/{group['id']}/propose", json={})
+    assert (again["status"], again["draft"]["base"]) == ("PROPOSED", back["version"])
 
 
 async def test_it_warns_if_the_data_is_corrected_more_than_before(api, samples):  # noqa: F811

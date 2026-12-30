@@ -15,7 +15,7 @@ const STEPS = ["Recoger", "Proponer", "Examinar", "Aprobar", "Vigilar"];
 
 function stepOf(g: Group): number {
   if (g.status === "COLLECTING") return 0;
-  if (g.status === "READY") return 1;
+  if (g.status === "READY" || g.status === "REVERTED") return 1;
   if (g.status === "PROPOSED") return g.draft?.exam?.passed && g.draft.passed ? 3 : 2;
   return 4;
 }
@@ -45,6 +45,8 @@ export function GroupCard({
   const example = g.corrections.find((c) => c.teaches && c.case_id) ?? g.corrections.find((c) => c.teaches);
   // Una propuesta que no se ha aprobado se puede pedir otra vez.
   const open = !d || d.status === "draft";
+  // Si se quitó el cambio, el fallo vuelve a estar sin arreglar.
+  const unsolved = g.status === "READY" || g.status === "REVERTED";
 
   const act = (action: () => Promise<string>) =>
     run(async () => {
@@ -179,13 +181,13 @@ export function GroupCard({
         {canAct && (
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2">
-              {(g.status === "READY" || (g.status === "PROPOSED" && open)) && (
+              {(unsolved || (g.status === "PROPOSED" && open)) && (
                 <Button
-                  variant={g.status === "READY" ? "primary" : "plain"}
+                  variant={unsolved ? "primary" : "plain"}
                   disabled={busy || (!g.in_rules && !governs)}
                   onClick={() => propose()}
                 >
-                  {g.status === "READY" ? "Pedir una propuesta" : "Pedir la propuesta otra vez"}
+                  {unsolved ? "Pedir una propuesta" : "Pedir la propuesta otra vez"}
                 </Button>
               )}
               {g.status === "PROPOSED" && open && g.in_rules && d?.where === "rules" && d.exam && !d.exam.passed && governs && (
@@ -210,7 +212,7 @@ export function GroupCard({
               )}
               {g.status !== "LIVE" && !dismissing && <Button onClick={() => setDismissing(true)}>Descartar</Button>}
             </div>
-            {g.status === "READY" && !g.in_rules && !governs && (
+            {unsolved && !g.in_rules && !governs && (
               <p className="text-muted">Este cambio va en el prompt de un agente: lo propone Gobierno IA.</p>
             )}
             {g.status === "PROPOSED" && d && !d.stale && d.status === "draft" && blocked && (

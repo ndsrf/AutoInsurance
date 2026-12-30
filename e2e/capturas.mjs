@@ -703,7 +703,7 @@ await step("aprendizaje", async () => {
   await fault.getByRole("button", { name: "Examinar" }).click();
   await fault.getByText(/Con el cambio acierta (\d+) de \1 /).waitFor();
   await clearToasts();
-  await shot("aprendizaje", { w: 1400, h: 900 });
+  await shot("aprendizaje", { of: fault, w: 1300 });
   await as("marta.senior");
   await fault.getByRole("button", { name: "Aprobar", exact: true }).click();
   await fault.getByText("En los 30 días anteriores").waitFor();

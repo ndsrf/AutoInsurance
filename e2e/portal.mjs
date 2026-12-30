@@ -679,7 +679,22 @@ await step("Aprendizaje: lo que se corrige una y otra vez se arregla con dos per
   await fault.getByText("En los 30 días anteriores").waitFor();
   await shot("40-aprendizaje-en-vigor");
   await fault.getByRole("button", { name: "Quitar este cambio" }).click();
-  await toast("creado sin este cambio").waitFor();
+  const version = (await toast("creado sin este cambio").innerText()).match(/v\d+/)[0];
+  const shown = async () => {
+    await page.goto(`${PORTAL}/rules?version=${version}`);
+    await main.getByRole("heading", { name: new RegExp(version) }).first().waitFor();
+  };
+  await page.waitForFunction(() => localStorage.getItem("aip-user") === "marta.senior"); // antes de recargar
+  await shown();
+  await button("Evaluar").click();
+  await main.getByRole("heading", { name: new RegExp(`Evaluación de ${version}`) }).waitFor();
+  await as("carlos.qa");
+  await page.waitForFunction(() => localStorage.getItem("aip-user") === "carlos.qa");
+  await shown();
+  await button("Aprobar").click();
+  await main.locator("tr", { hasText: version }).first().getByText("En vigor").waitFor();
+  await module("Aprendizaje");
+  await fault.getByText("Cambio quitado").waitFor();
 });
 
 await step("Ciber: se aprueba solo con sus consultas, y el siniestro se paga sin la franquicia", async () => {

@@ -833,7 +833,11 @@ def learning() -> None:
     if few:
         check("Con pocas no se aprende",
               api(senior, "POST", f"/learning/groups/{few['id']}/propose", json={}).status_code == 409)  # fmt: skip
-    ready = next((g for g in mine if g["status"] == "READY"), None)
+    # Repetido el recorrido, es un fallo cuyo cambio se quitó.
+    enough = [
+        g for g in found["groups"] if g["field"] == "suma_asegurada" and g["status"] in ("READY", "REVERTED")
+    ]
+    ready = max(enough, key=lambda g: len(g["corrections"]), default=None)
     if ready is None:
         return
     group = ok(api(senior, "POST", f"/learning/groups/{ready['id']}/propose", json={}))

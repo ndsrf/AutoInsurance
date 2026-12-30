@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from sqlalchemy import update
 from temporalio.exceptions import ApplicationError
 
+from ... import langfuse
 from ...activities.budget import reservation
 from ...activities.core import load_agent_config
 from ...contracts import DocType, SortedBy, Sorting
@@ -66,13 +67,17 @@ class Calls:
 
     async def adopt(self, case_id: str) -> None:
         """Con Expediente hay clave: ya se puede guardar, cifrado, lo que se envió y lo que se contestó."""
-        await self._store(key_id_for(case_id), workflow_id=case_id)
+        made = self.made
+        await self._store(key_id_for(case_id), workflow_id=case_id, copied=langfuse.enabled())
+        for id_, attempt in made:
+            async with Session() as s:
+                await langfuse.copy_call(s, id_, attempt)
 
     async def keep(self) -> None:
         """Lo que no acaba en ningún Expediente se guarda por un tiempo limitado."""
         await self._store(unfiled_key())
 
-    async def _store(self, key_id: str, **values: str) -> None:
+    async def _store(self, key_id: str, **values: str | bool) -> None:
         for id_, attempt in self.made:
             uri, digest = await store_trace(key_id, asdict(attempt))
             async with Session() as s:

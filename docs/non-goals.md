@@ -5,6 +5,8 @@
 | Kubernetes | Todo se levanta con Docker Compose (`docker-compose.yml`), con un contenedor por pool de workers. Las copias se añaden a mano con `--scale`; no hay escalado automático. |
 | mTLS | Las conexiones internas van en claro (HTTP, Temporal sin TLS, MinIO con `secure=False`). Los puertos publicados escuchan solo en `127.0.0.1`. |
 | Métricas, Grafana y retención de trazas | Las trazas OpenTelemetry van a un Jaeger en memoria: se pierden al reiniciarlo. |
+| Gestionar los prompts o el Golden Dataset en Langfuse | Mandan los de la plataforma, con evaluación y 4 ojos. Langfuse, si se enciende, solo enseña copias de las llamadas y compara modelos ([ADR 022](adr/022-langfuse-como-visor.md)). |
+| Entrar en Langfuse con los usuarios del portal | Tiene una sola cuenta de demo. |
 | Temporal Worker Versioning | Una sola imagen de worker lleva todas las Versiones de workflow admitidas ([ADR 005](adr/005-versiones-de-workflow.md)). No se mantienen contenedores antiguos, no se migra un Expediente abierto a otra versión y no se puede volver a una imagen anterior con Expedientes de una versión nueva abiertos. |
 | Servidor de correo real | El canal de correo es un endpoint que recibe los resultados SPF, DKIM y DMARC como campos del formulario. El simulador y el CLI envían por ese mismo endpoint, así que pasan los mismos controles. |
 | Portal o usuario para el bróker | El bróker contesta por correo, SFTP o la API de documentos. Lo que dice por teléfono lo escribe una persona en el Expediente. |

@@ -24,6 +24,8 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 | Rehacer las imágenes del README y del manual, tras `make reset` y `make up` | `make capturas` |
 | Dibujar los diagramas de `docs/diagramas` | `make diagramas` |
 | Arrancar Ollama y descargar un modelo local | `make ollama MODEL=<modelo>` |
+| Arrancar Langfuse y enviarle una copia de las llamadas a la IA | `make langfuse` |
+| Comparar modelos en Langfuse | `make comparar MODELOS="perfecto inventor"` |
 | Grabar historiales tras añadir una versión de workflow | `make histories` |
 | Buscar vulnerabilidades en dependencias | `make audit` |
 | Copiar los datos y las claves, y recuperarlos | `make backup`, `make restore DIR=<copia>` |

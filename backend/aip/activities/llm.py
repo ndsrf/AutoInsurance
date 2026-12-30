@@ -5,6 +5,7 @@ from dataclasses import asdict
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from .. import langfuse
 from ..contracts import AgentConfig, DocumentRef, Extraction, Fit, LookupChoice, LookupStep
 from ..db import LlmCall, RuleVersion, Session
 from ..llm import matching, research
@@ -24,24 +25,25 @@ def _tracer(workflow_id: str, document_sha256: str | None) -> Tracer:
         key_id = key_id_for(workflow_id)
         uri, digest = await store_trace(key_id, asdict(a))
         async with Session() as s:
-            s.add(
-                LlmCall(
-                    workflow_id=workflow_id,
-                    agent_id=a.agent_id,
-                    config_version=a.config_version,
-                    prompt_version=a.prompt_version,
-                    provider=a.provider,
-                    model=a.model,
-                    document_sha256=document_sha256,
-                    tokens_in=a.tokens_in,
-                    tokens_out=a.tokens_out,
-                    latency_ms=a.latency_ms,
-                    error=a.error,
-                    trace_uri=uri,
-                    trace_sha256=digest,
-                )
+            call = LlmCall(
+                workflow_id=workflow_id,
+                agent_id=a.agent_id,
+                config_version=a.config_version,
+                prompt_version=a.prompt_version,
+                provider=a.provider,
+                model=a.model,
+                document_sha256=document_sha256,
+                tokens_in=a.tokens_in,
+                tokens_out=a.tokens_out,
+                latency_ms=a.latency_ms,
+                error=a.error,
+                trace_uri=uri,
+                trace_sha256=digest,
+                copied=langfuse.enabled(),
             )
+            s.add(call)
             await s.commit()
+            await langfuse.copy_call(s, call.id, a)
 
     return trace
 

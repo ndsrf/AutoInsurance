@@ -1,5 +1,6 @@
 // Hace las capturas del README y del manual, con la plataforma recién arrancada (make reset, make up y make capturas).
 // Con nombres de pasos como argumentos hace solo esos: node capturas.mjs reglas gobierno
+import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
@@ -601,6 +602,43 @@ await step("tecnica", async () => {
   await jaeger.waitForTimeout(2500);
   await shot("jaeger", { target: jaeger, w: 1500, h: 850 });
   await jaeger.close();
+});
+
+// Solo si está encendido (make langfuse).
+const LANGFUSE = "http://localhost:3001";
+await step("langfuse", async () => {
+  const viewer = await context.newPage();
+  const up = await viewer.goto(`${LANGFUSE}/auth/sign-in`).catch(() => null);
+  if (!up) {
+    console.log("  Langfuse está apagado: se queda la captura anterior");
+    return viewer.close();
+  }
+  await page.bringToFront();
+  await as("laura.claims");
+  await module("Claims y Finanzas");
+  await mail("12_claim_otro_formato.pdf", "Atlas Correduría");
+  const id = await caseId("Correo aceptado");
+  await viewer.bringToFront();
+  await viewer.locator("input[name=email]").fill("demo@aip.local");
+  await viewer.locator("input[name=password]").fill("langfuse-dev-only");
+  await viewer.getByRole("button", { name: /sign in/i }).first().click();
+  await viewer.waitForURL(/organization|project/);
+  await viewer.waitForTimeout(15_000); // lo que tarda la lectura en llegar a Langfuse
+  const trace = createHash("sha256").update(id).digest("hex").slice(0, 32); // como en backend/aip/langfuse.py
+  await viewer.goto(`${LANGFUSE}/project/aip/traces/${trace}`);
+  await viewer.getByText("claims-agent").first().click();
+  await viewer.getByText("Assistant").first().waitFor();
+  await shot("langfuse", { target: viewer, w: 1500, h: 900 });
+
+  // Después de make comparar.
+  await viewer.goto(`${LANGFUSE}/project/aip/experiments`);
+  const runs = viewer.locator("table [role=checkbox]");
+  await runs.nth(3).waitFor();
+  for (const i of [1, 2, 3]) await runs.nth(i).click();
+  await viewer.getByRole("button", { name: "Compare", exact: true }).click();
+  await viewer.waitForTimeout(5000);
+  await shot("langfuse-comparar", { target: viewer, w: 2000, h: 900 });
+  await viewer.close();
 });
 
 // Con todo lo anterior ya hecho, para que haya algo que resumir.

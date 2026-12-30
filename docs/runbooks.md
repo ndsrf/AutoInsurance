@@ -9,6 +9,7 @@ Las alertas están en `/alerts` y en `./seguros alertas`. Cada aviso queda en la
 | Plazo vencido en una cola | `./seguros cola` | Reparte la cola. Si es por volumen, añade copias del worker que se esté quedando atrás. |
 | Agente en pausa | Quién lo pausó, en `/governance` | Corrige la causa. Lo reactiva otra persona de Gobierno IA. |
 | El proveedor falla | `./seguros traza <expediente>`: el error de cada llamada | El respaldo entra solo. Si fallan los dos, pausa el agente. |
+| Un borrado de cliente dice que Langfuse no responde | Si está arrancado: `docker compose ps langfuse` | Ejecuta `make langfuse` y repite el borrado. No se ha destruido ninguna clave. |
 | Cadena de auditoría rota | `./seguros auditoria`: la primera entrada que no cuadra | Trátalo como un incidente. Compara con los tramos `audit/` del bucket WORM, que no se pueden cambiar. |
 
 ## Copia de seguridad y recuperación

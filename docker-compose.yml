@@ -41,6 +41,12 @@ x-llm: &llm
   PII_PROVIDERS: "${PII_PROVIDERS:-}"
   # El servicio `ollama`, que arranca con `make ollama`, u otro. Solo se llama si un agente tiene un modelo local.
   OLLAMA_URL: "${OLLAMA_URL-http://ollama:11434}"
+# Copia de las llamadas a la IA en Langfuse. Vacío: apagado. `make langfuse` lo enciende (ADR 022).
+x-langfuse: &langfuse
+  LANGFUSE_URL: "${LANGFUSE_URL:-}"
+  LANGFUSE_PUBLIC_KEY: pk-lf-dev-only
+  LANGFUSE_SECRET_KEY: sk-lf-dev-only
+  LANGFUSE_RETENTION_DAYS: "${LANGFUSE_RETENTION_DAYS:-30}"
 x-hosts: &hosts { extra_hosts: ["host.docker.internal:host-gateway"] }
 
 x-health: &health
@@ -198,7 +204,7 @@ services:
     <<: [*backend, *hosts]
     command: python -m aip.worker llm
     environment:
-      <<: [*env, *kms, *llm, *pool]
+      <<: [*env, *kms, *llm, *pool, *langfuse]
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     depends_on: { <<: *after-bootstrap }
@@ -225,7 +231,7 @@ services:
   archiver:
     <<: *backend
     command: python -m aip.archiver
-    environment: { <<: [*env, *pool] }
+    environment: { <<: [*env, *pool, *langfuse] }
     depends_on: { bootstrap: { condition: service_completed_successfully } }
 
   # --- Ingesta y portal ---------------------------------------------------------
@@ -233,7 +239,7 @@ services:
     <<: [*backend, *hosts]
     command: uvicorn aip.services.gateway.app:app --host 0.0.0.0 --port 8000 --no-access-log
     environment:
-      <<: [*env, *kms, *llm]
+      <<: [*env, *kms, *llm, *langfuse]
       # Con MOCK_LLM=false, para clasificar los documentos que llegan, probar un PDF y evaluar borradores.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -275,6 +281,85 @@ services:
     healthcheck: { <<: *health, test: ["CMD", "ollama", "list"] }
     restart: unless-stopped
 
+  # --- Langfuse, opcional (make langfuse) -------------------------------------------
+  # Comparte PostgreSQL y MinIO, con un usuario propio en cada uno que solo ve lo suyo.
+  langfuse-setup:
+    <<: *backend
+    profiles: [langfuse]
+    command: python -m aip.langfuse_setup
+    environment:
+      <<: *env
+      DATABASE_URL: postgresql+psycopg://aip:aip-dev-only@postgres:5432/aip
+      LANGFUSE_DB_PASSWORD: langfuse-dev-only
+      LANGFUSE_S3_PASSWORD: langfuse-dev-only
+    depends_on: { bootstrap: { condition: service_completed_successfully } }
+    restart: on-failure:5
+
+  langfuse:
+    image: langfuse/langfuse:4.107.0
+    profiles: [langfuse]
+    environment: &langfuse-env
+      DATABASE_URL: postgresql://langfuse:langfuse-dev-only@postgres:5432/langfuse
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: langfuse-dev-only
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      REDIS_CONNECTION_STRING: redis://langfuse-queue:6379
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: langfuse-dev-only
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      NEXTAUTH_URL: http://localhost:3001
+      NEXTAUTH_SECRET: dev-only
+      SALT: dev-only
+      ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      # Sin avisar de su uso a los autores de Langfuse.
+      TELEMETRY_ENABLED: "false"
+      HOSTNAME: 0.0.0.0
+      AUTH_DISABLE_SIGNUP: "true"
+      LANGFUSE_INIT_ORG_ID: aip
+      LANGFUSE_INIT_ORG_NAME: AutoInsurance
+      LANGFUSE_INIT_PROJECT_ID: aip
+      LANGFUSE_INIT_PROJECT_NAME: Demo
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: pk-lf-dev-only
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: sk-lf-dev-only
+      LANGFUSE_INIT_USER_EMAIL: demo@aip.local
+      LANGFUSE_INIT_USER_NAME: Demo
+      LANGFUSE_INIT_USER_PASSWORD: langfuse-dev-only
+    ports: ["127.0.0.1:3001:3000"]
+    depends_on: &langfuse-needs
+      langfuse-setup: { condition: service_completed_successfully }
+      clickhouse: { condition: service_healthy }
+      langfuse-queue: { condition: service_healthy }
+    healthcheck: { <<: *health, start_period: 90s, test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/public/health"] }
+    restart: unless-stopped
+
+  langfuse-worker:
+    image: langfuse/langfuse-worker:4.107.0
+    profiles: [langfuse]
+    environment: { <<: *langfuse-env }
+    # Las migraciones las hace `langfuse`.
+    depends_on: { <<: *langfuse-needs, langfuse: { condition: service_healthy } }
+    restart: unless-stopped
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.87.14
+    profiles: [langfuse]
+    environment: { CLICKHOUSE_DB: default, CLICKHOUSE_USER: langfuse, CLICKHOUSE_PASSWORD: langfuse-dev-only }
+    volumes: ["langfuse-data:/var/lib/clickhouse"]
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"] }
+    restart: unless-stopped
+
+  langfuse-queue:
+    image: valkey/valkey:8.1-alpine
+    profiles: [langfuse]
+    command: valkey-server --maxmemory-policy noeviction --save ""
+    healthcheck: { <<: *health, test: ["CMD", "valkey-cli", "ping"] }
+    restart: unless-stopped
+
   # --- Herramientas (make test | make eval | make demo) ----------------------------
   tests:
     image: aip-backend-test
@@ -298,7 +383,7 @@ services:
     profiles: [tools]
     # El navegador ve las mismas URL que una persona, pero dentro de la red de Docker.
     environment:
-      HOST_RULES: MAP localhost:3000 portal:3000, MAP localhost:8233 temporal-ui:8080, MAP localhost:8002 codec:8002, MAP localhost:16686 jaeger:16686
+      HOST_RULES: MAP localhost:3000 portal:3000, MAP localhost:8233 temporal-ui:8080, MAP localhost:8002 codec:8002, MAP localhost:16686 jaeger:16686, MAP localhost:3001 langfuse:3000
     volumes: ["./data/evidence:/evidence"]
 
   demo:
@@ -318,6 +403,19 @@ services:
       TEMPORAL_UI_URL: http://temporal-ui:8080
     volumes: ["./scripts:/scripts:ro"]
 
+  langfuse-compare:
+    <<: [*backend, *hosts]
+    profiles: [tools]
+    restart: "no"
+    entrypoint: python -m aip.langfuse_compare
+    environment:
+      <<: [*env, *llm, *langfuse]
+      LANGFUSE_URL: http://langfuse:3000
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      COMPANIES_DIR: /companias
+    volumes: ["${COMPANIES_DIR:-./companias}:/companias:ro"]
+
   load:
     <<: *backend
     profiles: [tools]
@@ -332,3 +430,4 @@ volumes:
   auth-keys:
   kms-keys:
   ollama-models:
+  langfuse-data:

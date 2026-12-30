@@ -14,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from temporalio.client import WorkflowExecutionStatus
 from temporalio.service import RPCError
 
-from . import alerting, config
+from . import alerting, config, langfuse
 from .db import ArchiveMark, AuditEvent, Case, DataKey, LlmCall, Session, dump
 from .storage import UNFILED, archive
 from .temporal import connect
@@ -120,6 +120,11 @@ async def archive_loop() -> None:
                 )
             )
         await expire_unfiled_traces(datetime.now(UTC))
+        try:
+            async with Session() as s:
+                await langfuse.expire(s, datetime.now(UTC))
+        except langfuse.Unavailable as e:
+            log.warning("Copias pendientes de borrar: %s", e)
         try:
             await alerting.evaluate()
         except SQLAlchemyError as e:

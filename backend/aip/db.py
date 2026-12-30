@@ -247,6 +247,7 @@ class LlmCall(Base):
     error: Mapped[str | None]
     trace_uri: Mapped[str | None]
     trace_sha256: Mapped[str | None]
+    copied: Mapped[bool] = mapped_column(default=False)  # tiene copia en Langfuse
     at: Mapped[datetime] = created()
 
 

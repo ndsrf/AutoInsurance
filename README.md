@@ -53,6 +53,7 @@ imágenes y tarda unos minutos. Después abre <http://localhost:3000>.
 | Portal | <http://localhost:3000> | Usuario en la cabecera, sin contraseña |
 | Temporal UI | <http://localhost:8233> | Descifra con la sesión del portal, según el rol |
 | Jaeger, trazas de los servicios | <http://localhost:16686> | |
+| Langfuse, llamadas a la IA (con `make langfuse`) | <http://localhost:3001> | `demo@aip.local` / `langfuse-dev-only` |
 | MinIO | <http://localhost:9001> | `aipadmin` / `aipadmin-dev-only` |
 | Gateway, Swagger | <http://localhost:8000/docs> | Token de `POST /login` en Auth |
 | Auth, Swagger | <http://localhost:8001/docs> | |
@@ -189,6 +190,14 @@ Al modelo no le llegan los datos con forma fija ni, con reglas y un detector loc
 | **Temporal**. Cada expediente es un proceso que se puede seguir paso a paso. | **Jaeger**. La misma solicitud, de servicio en servicio. |
 | ![Línea de tiempo de un expediente en Temporal UI](docs/capturas/temporal.webp) | ![Traza de una solicitud a través de los servicios](docs/capturas/jaeger.webp) |
 
+**Langfuse, opcional.** Cada llamada a la IA de un expediente, con su prompt y su respuesta, ya sin datos personales a la vista. Se arranca con `make langfuse`, en tu máquina y sin claves.
+
+![Un siniestro en Langfuse: las llamadas de cada agente y, en la elegida, marcadores en lugar del nombre, el NIF y el IBAN](docs/capturas/langfuse.webp)
+
+También [compara modelos](docs/manual.md#ver-las-llamadas-a-la-ia-en-langfuse) con los mismos documentos: `make comparar`. Los de la imagen son simulados, dos de ellos con defectos a propósito.
+
+![Los mismos documentos leídos por tres modelos simulados, con sus aciertos lado a lado](docs/capturas/langfuse-comparar.webp)
+
 **Alertas.** Una por situación, sin avisos repetidos.
 
 ![Alerta de un agente en pausa](docs/capturas/alertas.webp)
@@ -305,7 +314,7 @@ flowchart TB
 
   subgraph operar["Operación"]
     direction LR
-    trazas["Trazas<br/>OpenTelemetry y Jaeger<br/>cada llamada al modelo"]
+    trazas["Trazas<br/>OpenTelemetry, Jaeger<br/>y Langfuse opcional<br/>cada llamada al modelo"]
     alertas["Alertas<br/>sin avisos repetidos"]
     qa["Control de calidad<br/>muestra y Shadow"]
     copia["Copia y restauración"]
@@ -391,6 +400,7 @@ Sin IA en ningún paso.
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |
 | `make e2e` | El recorrido en un navegador, con capturas en `data/evidence` |
+| `make comparar` | Los mismos documentos con varios modelos, para verlos en Langfuse. No aprueba nada |
 | `make capturas` | Rehace las imágenes de este README y del manual, tras `make reset` y `make up` |
 | `make diagramas` | Dibuja las imágenes de los diagramas de workflows a partir de `docs/diagramas/*.mmd` |
 

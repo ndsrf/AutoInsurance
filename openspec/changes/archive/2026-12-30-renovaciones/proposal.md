@@ -21,7 +21,7 @@ Pedido por Javier el 2026-12-30. La funcionalidad no estaba en el mapa: su secci
 
 ## Decisiones de diseño
 
-Las razones están en el [ADR 024](../../../docs/adr/024-renovaciones.md).
+Las razones están en el [ADR 024](../../../../docs/adr/024-renovaciones.md).
 
 ## Supuestos sin confirmar
 

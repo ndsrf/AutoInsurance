@@ -83,6 +83,15 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `endorsement_auto` | Suplemento auto-aprobable | `PENDING_SIGNATURE` |
 | `endorsement_review` | Suplemento con aumento del 90 % | `PENDING_REVIEW` |
 
+## `renewals` · Renovaciones
+
+**Especificación:** [openspec/specs/renewals/spec.md](../openspec/specs/renewals/spec.md)  
+**Pantalla:** `/renewals`, y `/underwriting` para decidirlas  
+**Workflow:** `RenewalWorkflow`  
+**Código:** `backend/aip/renewals.py`, `backend/aip/rules/renewals.py`, `backend/aip/workflows/renewal.py`, `backend/aip/workflows/offers.py`, `backend/aip/services/gateway/renewals.py`, `backend/aip/services/pas.py`, `companias/compania-a/renovaciones/criterios.yaml`, `companias/compania-b/renovaciones/criterios.yaml`, `backend/tests/test_renewals.py`, `backend/tests/test_renewal_flow.py`, `scripts/cli.py`, `frontend/app/renewals/page.tsx`
+
+Se abren solas: al arrancar la demo hay cuatro pólizas que vencen pronto, una por cada propuesta y otra a la que le falta un dato.
+
 ## `claims` · Siniestros
 
 **Especificación:** [openspec/specs/claims/spec.md](../openspec/specs/claims/spec.md)  

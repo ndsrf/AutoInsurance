@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ from aip.contracts import (
     ReadFormat,
     Reading,
     ReassignRequest,
+    RenewalInput,
     ReviewRequest,
 )
 from aip.llm.client import from_structured
@@ -435,7 +437,70 @@ async def offer_withdrawn_open(h):
     return handle
 
 
+async def renewal_open(h, claims=()):
+    """Una póliza que vence, revisada."""
+    number = "POL-2026-1007"
+    h.world.policies[number] = policy(number) | {"rules_version": "v1", "premium_paid_at": "2026-03-01"}
+    h.world.claims = list(claims)
+    inp = RenewalInput(
+        case_id="REN-2027-1007",
+        kind="PROPERTY",
+        channel="INTERNAL",
+        broker_id=h.world.policies[number]["broker_id"],
+        policy_id=number,
+    )
+    return await h.start("RenewalWorkflow", inp, inp.case_id)
+
+
+async def renewal_answer(h, handle, text: str) -> None:
+    h.world.said["renovacion.pdf"] = text
+    broker = h.world.policies["POL-2026-1007"]["broker_id"]
+    reply = letter("renovacion.pdf").model_copy(update={"broker_id": broker})
+    await h.update(handle, ANA, "broker_reply", reply)
+
+
+async def renewal_accepted(h):
+    handle = await renewal_open(h)
+    await event(h, "OFFER_SENT")
+    await renewal_answer(h, handle, "Aceptamos la oferta 1.")
+    await handle.result()
+    return handle
+
+
+async def renewal_silent_open(h):
+    """El silencio la devuelve a una persona."""
+    h.world.thresholds["property-uw-agent"] = {"offer_valid_seconds": 1}
+    handle = await renewal_open(h)
+    await reviewing(h, handle)
+    return handle
+
+
+async def renewal_policy_changed_open(h):
+    """La póliza cambia entre la Oferta y el sí."""
+    handle = await renewal_open(h)
+    await event(h, "OFFER_SENT")
+    mine = h.world.policies["POL-2026-1007"]
+    h.world.policies[mine["id"]] = mine | {"premium": 900}
+    await renewal_answer(h, handle, "Aceptamos la oferta 1.")
+    await reviewing(h, handle)
+    return handle
+
+
+async def renewal_lapsed(h):
+    day = (date.today() - timedelta(days=60)).isoformat()
+    handle = await renewal_open(h, [{"status": "PAID", "amount": 900, "occurred": day}] * 3)
+    await reviewing(h, handle)
+    no = ReviewRequest(action=Action.REJECT, justification="Tres siniestros en un año")
+    await h.update(handle, ANA, "submit_decision", no)
+    await handle.result()
+    return handle
+
+
 SITUATIONS = [
+    renewal_accepted,
+    renewal_silent_open,
+    renewal_policy_changed_open,
+    renewal_lapsed,
     offer_open,
     offer_other_deductible,
     offer_declined,

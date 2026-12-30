@@ -1,0 +1,30 @@
+%%{init: {"flowchart": {"nodeSpacing": 24, "rankSpacing": 34}}}%%
+flowchart TB
+  c1(["renovaciones/<br/>condiciones.yaml"]) -.-> a["Buscar vencimientos,<br/>cada hora<br/>scan"]
+  c1 ~~~ c2(["Agente del ramo<br/>y reglas vigentes"]) -.-> b["Fijar las versiones<br/>begin"]
+  c2 ~~~ s1(["PAS y expedientes<br/>póliza y siniestros"]) -.-> c["Poner los datos al día<br/>_load"]
+  s1 ~~~ c3(["ramo.yaml<br/>+ agente de Encaje"]) -.-> d["Consultar las fuentes<br/>enrich"]
+  c3 ~~~ c4(["prima.yaml y<br/>criterios.yaml<br/>del ramo"]) -.-> e["Recalcular la prima<br/>underwrite"]
+  c4 ~~~ c5(["renovaciones/<br/>criterios.yaml"]) -.-> h{"Proponer<br/>propose"}
+  c5 ~~~ v1(["Kill Switch"]) -.-> k["Renovar igual,<br/>sin dudas"]
+  v1 ~~~ v2(["Límite de cada persona<br/>en el ramo"]) -.-> p["Decide una persona<br/>await_human"]
+  v2 ~~~ c6(["Agente de Ofertas"]) -.-> o["Oferta al bróker<br/>offer"]
+  a --> b --> c --> d --> e --> h
+  h --> k --> o
+  h -- "Cambiar, no renovar<br/>o duda" --> p
+  k -- "En pausa" --> p
+  p --> o
+  o -- "Silencio, otra cosa o<br/>la póliza ha cambiado" --> p
+  o -- "Acepta" --> z["Periodo nuevo<br/>por firmar"]
+  o -- "Rechaza" --> n["No se renueva"]
+  p -- "Dos meses antes<br/>o más" --> n
+  classDef ia fill:#ede9fe,stroke:#7c3aed,color:#1f1147
+  classDef cod fill:#e0f2fe,stroke:#0369a1,color:#0c2a3d
+  classDef per fill:#fef3c7,stroke:#b45309,color:#3b2405
+  classDef cfg fill:#dcfce7,stroke:#15803d,color:#0b2e17,stroke-dasharray:4 3
+  classDef vivo fill:#ffe4e6,stroke:#be123c,color:#4c0519,stroke-dasharray:4 3
+  class d,o ia
+  class s1,a,b,c,e,h,k,z,n cod
+  class p per
+  class c1,c2,c3,c4,c5,c6 cfg
+  class v1,v2 vivo

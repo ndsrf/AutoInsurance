@@ -29,29 +29,29 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 - **Cómo trabaja:** envía por correo, SFTP o API, con uno o varios documentos, y contesta a los correos que recibe.
 - **Qué necesita:** no repetir datos que ya mandó, recibir una sola petición con todo lo que falta y poder usar su propia referencia.
 - **Qué no puede hacer:** decidir nada. Lo que contesta lo confirma una persona antes de usarse.
-- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Siniestros](../openspec/specs/claims/spec.md)
+- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Renovaciones](../openspec/specs/renewals/spec.md), [Siniestros](../openspec/specs/claims/spec.md)
 
 ## `underwriter`
 
 **Suscripción.** Lleva los Expedientes que el reparto le asigna.
 
 - **Usuarios de la demo:** `ana.underwriter`
-- **Pantallas:** `/underwriting`, `/mails`, `/policies`, `/readings`, `/team`, `/qa`, `/alerts`
+- **Pantallas:** `/underwriting`, `/renewals`, `/mails`, `/policies`, `/readings`, `/team`, `/qa`, `/alerts`
 - **Cómo trabaja:** compara el documento con lo leído, corrige o pide lo que falta, y aprueba o rechaza con un motivo.
 - **Qué necesita:** ver por qué un Expediente espera a una persona y de qué página sale cada dato.
 - **Qué no puede hacer:** decidir por encima de su Autorización, ni un Expediente de otro Responsable, ni ver siniestros o pagos.
-- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md)
+- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Renovaciones](../openspec/specs/renewals/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md)
 
 ## `senior_underwriter`
 
 **Suscripción sénior.** Suscribe con límites más altos y cuida de la calidad del equipo.
 
 - **Usuarios de la demo:** `carlos.qa`, `marta.senior`, `lucia.vida`
-- **Pantallas:** `/dashboard`, `/underwriting`, `/mails`, `/policies`, `/readings`, `/team`, `/qa`, `/rules`, `/alerts`
+- **Pantallas:** `/dashboard`, `/underwriting`, `/renewals`, `/mails`, `/policies`, `/readings`, `/team`, `/qa`, `/rules`, `/alerts`
 - **Cómo trabaja:** empieza por el Resumen del área, reasigna Expedientes, revisa la muestra de QA Sampling, guarda casos raros y aprueba las reglas de los ramos y de los Suplementos.
 - **Qué necesita:** ver de un vistazo qué se retrasa y por qué, y saber qué cambia una Versión de reglas antes de aprobarla.
 - **Qué no puede hacer:** aprobar unas reglas que ha escrito, ni cambiar límites, ni actuar en un ramo sin Autorización.
-- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md)
+- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Renovaciones](../openspec/specs/renewals/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md)
 
 ## `claims_handler`
 
@@ -113,7 +113,7 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 **Superusuario.** Gestiona quién entra y con qué Perfil.
 
 - **Usuarios de la demo:** `super.lectura`
-- **Pantallas:** `/dashboard`, `/underwriting`, `/operations`, `/mails`, `/policies`, `/readings`, `/governance`, `/team`, `/qa`, `/rules`, `/alerts`, `/users`
+- **Pantallas:** `/dashboard`, `/underwriting`, `/renewals`, `/operations`, `/mails`, `/policies`, `/readings`, `/governance`, `/team`, `/qa`, `/rules`, `/alerts`, `/users`
 - **Cómo trabaja:** añade, edita, borra y recupera usuarios, consulta cualquier pantalla y maneja el simulador.
 - **Qué necesita:** que un cambio de Perfil valga desde la siguiente petición y que el rastro de quien se va se conserve.
 - **Qué no puede hacer:** aprobar, corregir, configurar ni borrar nada más que usuarios.

@@ -53,7 +53,8 @@ class RenewalWorkflow(UnderwritingWorkflow):
     # --- Puntos de extensión -------------------------------------------------
     def responsibles(self) -> list[dict[str, Any]]:
         assert self.renewal_rules
-        return [*super().responsibles(), rules_responsible(self.renewal_rules, renewals.SECTION)]
+        known, more = super().responsibles(), rules_responsible(self.renewal_rules, renewals.SECTION)
+        return known if more in known else [*known, more]
 
     def basis(self) -> Any:
         """También la póliza: si un Suplemento la cambia, la Oferta enviada ya no la describe."""

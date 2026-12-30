@@ -153,7 +153,7 @@ export function DocumentViewer({ c, focus, onFocus }: { c: CaseDetail; focus: Fo
     return (
       <Panel title="Documento">
         <p className="p-4 text-sm text-muted">
-          {c.seeded ? "Expediente histórico de muestra, sin documento." : "Entrada estructurada por API: no hay PDF ni extracción con IA."}
+          {c.seeded ? "Expediente histórico de muestra, sin documento." : c.kind === "RENEWAL" ? "Los datos salen de la póliza." : "Entrada estructurada por API: no hay PDF ni extracción con IA."}
         </p>
       </Panel>
     );

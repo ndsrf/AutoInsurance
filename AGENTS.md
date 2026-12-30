@@ -46,6 +46,7 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros cola                           # lo que espera a una persona, y a quién
 ./seguros equipo                         # límites por área, carga y disponibilidad
 ./seguros resumen siniestros --dias 7    # lo que ve el sénior de un área: pendientes, plazos, motivos y equipo
+./seguros renovaciones                   # pólizas que vencen, con sus siniestros, su prima y la propuesta; con --buscar, busca ahora
 ./seguros usuarios                       # quién puede entrar, con su perfil; también crear, editar, borrar y recuperar
 ./seguros reasignar SOL-2026-8800 --motivo "Vacaciones"   # a quien tenga menos carga
 ./seguros decidir SOL-2026-8800 aprobar --como ana.underwriter   # sin --como, su Responsable

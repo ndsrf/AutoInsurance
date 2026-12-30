@@ -214,6 +214,38 @@ decide una persona.
 
 ![Frase sobre el tabaco resaltada en el PDF y el dato de fumador por completar](capturas/dato-en-otro-sitio.webp)
 
+## Renovar las pólizas que vencen
+
+Cada hora se buscan las pólizas que vencen pronto: 90 días antes en la Compañía A y 120 en la B. Por cada una se abre un expediente que suma sus siniestros, recalcula la prima
+y propone qué hacer. Al arrancar la demo ya hay cuatro en **Renovaciones**.
+
+![Pantalla Renovaciones: cuatro pólizas que vencen, con sus siniestros, su prima y la propuesta](capturas/renovaciones.webp)
+
+| Póliza de la demo | Qué le pasa | Propuesta |
+| --- | --- | --- |
+| Papelería Indautxu | Sin siniestros y con la prima casi igual | Renovar igual. La oferta sale sola |
+| Consultora Chamartín | Dos siniestros, el 79 % de la prima | Cambiar condiciones: un 20 % de recargo y una franquicia de 600 € |
+| Maderas Campillo | Tres siniestros que suman casi cuatro primas | No renovar |
+| Elena Robles | La póliza no guarda si fuma | Se pide al bróker antes de calcular |
+
+- Cambiar condiciones o no renovar lo decide siempre una persona, la responsable del expediente. Si va contra la propuesta, explica por qué.
+- Con menos de dos meses por delante ya no se puede dejar de renovar. La pantalla enseña el último día.
+- Lo aprobado sale como oferta, igual que una solicitud. La póliza no cambia hasta que el bróker acepta. Si no contesta, vuelve a la cola.
+- El periodo nuevo se firma y empieza solo cuando acaba el anterior. Un siniestro de antes conserva las condiciones de entonces.
+- Cuándo se busca y los criterios de cada propuesta se cambian en **Reglas**, en la sección Renovaciones. Las cifras de la demo son de ejemplo.
+- Una instalación anterior no tiene esa sección: se importa y se aprueba como cualquier cambio de reglas.
+
+![Propuesta de cambiar condiciones, con los siniestros, la prima y la franquicia de antes y de ahora](capturas/renovacion-propuesta.webp)
+
+```bash
+./seguros renovaciones                   # lo que vence y qué se propone
+./seguros renovaciones --buscar          # busca ahora, sin esperar a la hora
+./seguros responder REN-2027-1007 --texto "Aceptamos la oferta 1."
+./seguros decidir REN-2027-1009 rechazar --motivo "Tres siniestros en un año"
+```
+
+Ver [ADR 024](adr/024-renovaciones.md).
+
 ## Quién decide cada expediente
 
 Los expedientes de suscripción, los de cualquier ramo y los Suplementos, que necesitan a una persona se reparten solos. Van a quien esté disponible, tenga

@@ -63,3 +63,7 @@
 | Guardar cualquier Expediente en el Golden Dataset | Solo los de Property y Life con PDF. Cualquier otro Ramo se examina con los casos de su definición. Los casos guardados viven en la base de datos: `make eval` y CI usan solo los del código, y `make reset` los borra. |
 | Anonimizar sin que nadie lo revise | El código sustituye lo que reconoce y avisa de lo dudoso, pero no reconoce cualquier nombre. Una persona lee el texto antes de guardarlo. |
 | Casos del Golden Dataset para todos los agentes | Solo hay casos de Property, Life, Ciber y siniestros. Investigación, Clasificación, Comprobación, Privacidad, Correo y Encaje tienen su propio dataset. Una versión nueva de Suplementos, pagos o primas no se puede promocionar hasta que se añadan casos suyos. |
+| Renovar o dar de baja por silencio | Si el bróker no contesta a una Oferta de renovación, decide una persona ([ADR 024](adr/024-renovaciones.md)). |
+| Heredar el ajuste de prima de un año a otro | La prima de una Renovación se calcula entera. Quien quiera mantener un ajuste lo firma otra vez. |
+| Comunicar al tomador | Los avisos de una Renovación van al bróker. No hay carta certificada ni acuse de recibo. |
+| Oposición del tomador | Si el cliente no quiere seguir, el bróker rechaza la Oferta. No se comprueba su mes de preaviso. |

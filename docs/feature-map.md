@@ -35,14 +35,14 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
-| `property_auto` | Property auto-aprobable | `PENDING_SIGNATURE` |
+| `property_auto` | Property auto-aprobable | `OFFER_SENT` |
 | `property_low_confidence` | Property con confianza baja | `PENDING_REVIEW` |
 | `property_reject` | Property fuera de apetito | `REJECTED` |
 | `property_high_sum` | Property de alta suma (4 ojos) | `PENDING_REVIEW` |
-| `property_rare_activity` | Property con actividad fuera de la tarifa | `PENDING_SIGNATURE` |
+| `property_rare_activity` | Property con actividad fuera de la tarifa | `OFFER_SENT` |
 | `property_rare_hazard` | Property con actividad rara y peligrosa | `PENDING_REVIEW` |
 | `property_injection` | Property con prompt injection | `PENDING_REVIEW` |
-| `life_auto` | Life auto-aprobable | `PENDING_SIGNATURE` |
+| `life_auto` | Life auto-aprobable | `OFFER_SENT` |
 | `life_review` | Life con antecedentes médicos | `PENDING_REVIEW` |
 | `life_excluded` | Life fuera de la edad de contratación | `PENDING_REVIEW` |
 | `life_unanswered` | Life con un dato sin contestar | `WAITING_BROKER` |
@@ -64,7 +64,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
-| `ciber_auto` | Ciber auto-aprobable | `PENDING_SIGNATURE` |
+| `ciber_auto` | Ciber auto-aprobable | `OFFER_SENT` |
 | `ciber_review` | Ciber con servicios expuestos en internet | `PENDING_REVIEW` |
 | `ciber_reject` | Ciber fuera de apetito | `REJECTED` |
 | `ciber_unanswered` | Ciber con un dato sin contestar | `WAITING_BROKER` |

@@ -137,6 +137,14 @@ def counter(s: AsyncSession, source: str, digest: str) -> Tracer:
     return count
 
 
+def _waiting_until(case: Case, data: dict[str, Any]) -> str | None:
+    if case.status == "WAITING_BROKER" and data.get("request"):
+        return data["request"]["due_at"]
+    if case.status == "OFFER_SENT" and data.get("offers"):
+        return data["offers"][-1]["valid_until"]
+    return None
+
+
 def case_view(case: Case, full: bool = False) -> dict[str, Any]:
     out = dump(case)
     out["workflow_version"] = workflow_versions.of_case(
@@ -146,9 +154,7 @@ def case_view(case: Case, full: bool = False) -> dict[str, Any]:
         data = out.pop("data") or {}
         out["reasons"] = (data.get("decision") or {}).get("reasons", [])
         out["review"] = data.get("review")
-        out["waiting_until"] = (
-            data["request"]["due_at"] if case.status == "WAITING_BROKER" and data.get("request") else None
-        )
+        out["waiting_until"] = _waiting_until(case, data)
         out["fraud"] = data.get("fraud")
         out["payout"] = data.get("payout")
         out["reconciliation"] = data.get("reconciliation")

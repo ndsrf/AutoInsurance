@@ -53,6 +53,11 @@ VERSIONS = (
         "workflow-v14",
         "Un agente dice con qué palabras de las reglas encaja cada texto; si cambia algo, decide una persona",
     ),
+    Version(
+        15,
+        "workflow-v15",
+        "Una solicitud aprobada sale como Oferta y la póliza se emite solo si el bróker la acepta",
+    ),
 )
 CURRENT = VERSIONS[-1].number
 

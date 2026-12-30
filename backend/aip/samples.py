@@ -170,7 +170,7 @@ def _premium(r: random.Random, **over: Any) -> dict[str, Any]:
 SCENARIOS = {
     s.id: s
     for s in [
-        Scenario("property_auto", "PROPERTY", "Property auto-aprobable", "PENDING_SIGNATURE", _property),
+        Scenario("property_auto", "PROPERTY", "Property auto-aprobable", "OFFER_SENT", _property),
         Scenario("property_low_confidence", "PROPERTY", "Property con confianza baja", "PENDING_REVIEW", _low_confidence),
         Scenario("property_reject", "PROPERTY", "Property fuera de apetito", "REJECTED",
                  lambda r: _property(r, tomador="Pirotecnia Levante SL", nif="B46770073",
@@ -179,7 +179,7 @@ SCENARIOS = {
         Scenario("property_high_sum", "PROPERTY", "Property de alta suma (4 ojos)", "PENDING_REVIEW",
                  lambda r: _property(r, tomador="Torre Norte Inmuebles SA", nif="A28880084",
                                      suma_asegurada=12_500_000, superficie=14_000)),
-        Scenario("property_rare_activity", "PROPERTY", "Property con actividad fuera de la tarifa", "PENDING_SIGNATURE",
+        Scenario("property_rare_activity", "PROPERTY", "Property con actividad fuera de la tarifa", "OFFER_SENT",
                  lambda r: _property(r, tomador="Colmena Espacios SL", nif="B50770014",
                                      actividad="Espacio de coworking")),
         Scenario("property_rare_hazard", "PROPERTY", "Property con actividad rara y peligrosa", "PENDING_REVIEW",
@@ -193,7 +193,7 @@ SCENARIOS = {
         Scenario("property_scanned", "PROPERTY", "Property escaneada", "PENDING_REVIEW", _property, "scanned"),
         Scenario("property_logo_table", "PROPERTY", "Property con logo y tabla", "PENDING_REVIEW",
                  _property, "logo_table"),
-        Scenario("life_auto", "LIFE", "Life auto-aprobable", "PENDING_SIGNATURE", _life),
+        Scenario("life_auto", "LIFE", "Life auto-aprobable", "OFFER_SENT", _life),
         Scenario("life_review", "LIFE", "Life con antecedentes médicos", "PENDING_REVIEW",
                  lambda r: _life(r, edad=52, fumador=True, imc=31.2, capital=260_000,
                                  antecedentes="Hipertensión en tratamiento")),
@@ -207,7 +207,7 @@ SCENARIOS = {
                  lambda r: _life(r, impreso={"Índice de masa corporal": None, "Antecedentes médicos": None}),
                  extras=("medical_form", "conditions")),
         Scenario("life_email", "LIFE", "Life en un correo sin PDF", "PENDING_REVIEW", _life, "email"),
-        Scenario("ciber_auto", "CIBER", "Ciber auto-aprobable", "PENDING_SIGNATURE", _ciber, line="ciber"),
+        Scenario("ciber_auto", "CIBER", "Ciber auto-aprobable", "OFFER_SENT", _ciber, line="ciber"),
         Scenario("ciber_review", "CIBER", "Ciber con servicios expuestos en internet", "PENDING_REVIEW",
                  lambda r: _ciber(r, tomador="Textil Moncayo SA", nif="A50440040", sector="Fabricación textil",
                                   facturacion=9_000_000, web="textil-moncayo.example", plan_respuesta=True),

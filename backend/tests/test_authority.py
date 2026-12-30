@@ -412,6 +412,7 @@ async def test_an_automatic_decision_names_its_rules_and_who_answers_for_them(ha
         ("property-uw-agent", "v1"),
         ("matching-agent", "v1"),
         ("reglas de Compañía A", "v1"),
+        ("offer-agent", "v1"),  # quien entendió que el bróker acepta
     ]
     assert rules[0]["responsible"] == {"sub": "admin.arch", "name": "Alex"}
     assert final.details["decided_by_rules"] == rules

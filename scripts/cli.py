@@ -34,7 +34,8 @@ PORTAL = "http://localhost:3000"
 # Estados en los que el expediente ya no avanza sin una persona o un tercero.
 SETTLED = (
     "PENDING_REVIEW", "PENDING_SIGNATURE", "REJECTED", "PAID", "SIU", "PREMIUM_PAID", "IN_TRANSIT",
-    "BLOCKED", "PAYMENT_BLOCKED", "WAITING_BROKER", "NOT_RENEWED",
+    "BLOCKED", "PAYMENT_BLOCKED", "WAITING_BROKER", "OFFER_SENT", "OFFER_DECLINED", "OFFER_EXPIRED",
+    "NOT_RENEWED",
 )  # fmt: skip
 KINDS = ("PROPERTY", "LIFE", "ENDORSEMENT", "CLAIM", "PREMIUM")
 PROFILES = [
@@ -128,6 +129,20 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
         }
         if d.get("request")
         else None,
+        "ofertas": [
+            {
+                "numero": o["number"],
+                "estado": o["status"],
+                "prima": o["premium"],
+                "franquicia": o["deductible"],
+                "otras_franquicias": {f"{q['deductible']:g}": q["premium"] for q in o["options"]},
+                "hasta": o["valid_until"],
+                "contesta": {k: o["answer"][k] for k in ("intent", "quote", "deductible", "points")}
+                if o["answer"]
+                else None,
+            }
+            for o in d.get("offers", [])
+        ],
         "respuestas": [r["document"]["filename"] for r in d.get("replies", []) if not r.get("attachment")],
         "documentos": documents(c),
         "sin_coincidir": {
@@ -388,7 +403,7 @@ def cmd_asignar_correo(args: argparse.Namespace) -> Any:
 
 
 def cmd_responder(args: argparse.Namespace) -> Any:
-    """Contesta a una petición como el bróker y espera a que se una al expediente."""
+    """Contesta a una petición o a una oferta como el bróker y espera a que se una al expediente."""
     who = args.de or broker_request(args.expediente)["sender"]
     files = [(Path(p).name, Path(p).read_bytes()) for p in args.pdf or []]
     if args.completa:
@@ -397,9 +412,36 @@ def cmd_responder(args: argparse.Namespace) -> Any:
     ok(reply(args.expediente, args.texto, files, who))
 
     def joined() -> bool:
-        return any(e["event"] == "BROKER_REPLIED" for e in case(args.expediente)["audit"][seen:])
+        now = case(args.expediente)
+        events = {e["event"] for e in now["audit"][seen:]}
+        # Tras contestar a una oferta queda por ver en qué acaba.
+        return "BROKER_REPLIED" in events or ("OFFER_ANSWERED" in events and settled(now, seen))
 
     poll(joined, "lectura de la respuesta", 60)
+    return evidence(case(args.expediente))
+
+
+def settled(c: dict[str, Any], seen: int) -> bool:
+    """Lo que ha contestado el bróker ya tiene consecuencia."""
+    ends = {
+        "OFFER_SENT", "ESCALATED_TO_HUMAN", "POLICY_SENT_TO_PAS", "OFFER_DECLINED", "APPLICATION_REJECTED",
+    }  # fmt: skip
+    after = [e["event"] for e in c["audit"][seen:]]
+    return bool(ends & set(after)) or c["status"] == "PENDING_REVIEW"
+
+
+RECORDED = {"aceptada": "ACCEPTED", "rechazada": "DECLINED", "retirar": "WITHDRAWN"}
+
+
+def cmd_oferta(args: argparse.Namespace) -> Any:
+    """Registra lo que el bróker ha contestado por teléfono a la última oferta, o la retira."""
+    before = case(args.expediente)
+    if not (sent := before["data"].get("offers")):
+        raise ApiError(409, "Ese expediente no tiene ninguna oferta")
+    body = {"offer": sent[-1]["number"], "answer": RECORDED[args.respuesta], "justification": args.motivo}
+    seen = len(before["audit"])
+    ok(api(args.como or reviewer(before), "POST", f"/cases/{args.expediente}/offer", json=body))
+    poll(lambda: settled(c := case(args.expediente), seen) and c["status"] in SETTLED, "respuesta", 30)
     return evidence(case(args.expediente))
 
 

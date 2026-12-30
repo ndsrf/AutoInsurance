@@ -11,6 +11,7 @@ import math
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -529,7 +530,20 @@ def _named(key: str, value: str) -> Any:
     return lambda raw: [{key: str(k), value: v} for k, v in raw.items()] if isinstance(raw, dict) else raw
 
 
+class DeductibleOption(Strict):
+    importe: float
+    vale: float  # por cuánto se multiplica la prima
+
+
+def _amounts(raw: Any) -> Any:
+    """En el fichero, `{500: 0.93}`."""
+    return [{"importe": k, "vale": v} for k, v in raw.items()] if isinstance(raw, dict) else raw
+
+
 class LineTerms(CoverTerms):
+    # Las que el bróker puede elegir en vez de la del Ramo sin que lo vea nadie.
+    otras_franquicias: Annotated[list[DeductibleOption], BeforeValidator(_amounts)] = []
+    validez_oferta_dias: int = Field(default=30, ge=1, le=365)
     # Lo más que se paga por una cobertura. Las que no figuran llegan a la suma asegurada.
     sublimites: Annotated[list[Sublimit], BeforeValidator(_named("cobertura", "hasta"))] = []
 
@@ -1028,6 +1042,15 @@ def _line(line: Line, out: list[str]) -> None:
         check.fail("cada sublímite es de una cobertura del ramo, sin repetir")
     for x in terms.sublimites:
         check.number(f"sublímite de {x.cobertura}", x.hasta)
+    amounts = [x.importe for x in terms.otras_franquicias]
+    if amounts != sorted(set(amounts)) or any(a <= terms.franquicia for a in amounts):
+        check.fail("las otras franquicias son mayores que la del ramo, de menor a mayor y sin repetir")
+    for x in terms.otras_franquicias:
+        check.number(f"franquicia de {x.importe:g}", x.vale)
+    if any(a.vale < b.vale for a, b in pairwise(terms.otras_franquicias)) or any(
+        x.vale > 1 for x in terms.otras_franquicias
+    ):
+        check.fail("con una franquicia mayor la prima no puede subir")
     if line.siniestros:
         _types(line.siniestros.condiciones.tipos, covers, check)
     asked = {"tomador": "texto", "nif": "texto"} | {f.id: f.tipo for f in line.campos if f.asked}

@@ -28,6 +28,7 @@ APPROVED = frozenset(
     {"PENDING_SIGNATURE", "SIGNED", "PAYMENT_PENDING", "PAYMENT_BLOCKED", "PAID", "PREMIUM_PAID"}
 )
 REJECTED = frozenset({"REJECTED", "BLOCKED", "NOT_RENEWED"})
+NOT_TAKEN = frozenset({"OFFER_DECLINED", "OFFER_EXPIRED"})  # el bróker no ha querido la póliza
 SOON = timedelta(hours=1)
 BY_WORDS = "Por sus palabras: "  # ver `rules/fitting.py`
 MISSING = "Faltan datos: pedidos al bróker"
@@ -87,6 +88,7 @@ def queue_now(items: Iterable[Item], now: datetime) -> dict[str, float]:
         "due_soon": sum(timedelta(0) < x <= SOON for x in left),
         "unassigned": sum(i.assigned_to is None for i in waiting),
         "waiting_broker": sum(i.status == "WAITING_BROKER" for i in items),
+        "offers": sum(i.status == "OFFER_SENT" for i in items),
     }
 
 
@@ -127,11 +129,12 @@ def by_kind(items: Iterable[Item], since: datetime) -> list[dict[str, Any]]:
         row["automatic"] += automatic(i)
         row["approved"] += i.status in APPROVED
         row["rejected"] += i.status in REJECTED
+        row["not_taken"] += i.status in NOT_TAKEN
         row["siu"] += i.status == "SIU"
         if i.status in APPROVED:
             money[i.kind]["amount"] += i.amount
             money[i.kind]["premium"] += i.premium
-    keys = ("pending", "received", "closed", "automatic", "approved", "rejected", "siu")
+    keys = ("pending", "received", "closed", "automatic", "approved", "rejected", "not_taken", "siu")
     out = [{"kind": k, **{x: row[x] for x in keys}, **money[k]} for k, row in sorted(rows.items())]
     return [r for r in out if any(r[x] for x in keys)]
 

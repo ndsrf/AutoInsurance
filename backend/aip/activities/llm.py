@@ -1,14 +1,25 @@
-"""Activities que llaman al modelo (tq-llm-agents): leer un documento, elegir una Consulta y encajar un texto en las reglas. No tienen credenciales de PAS ni de banco."""
+"""Activities que llaman al modelo (tq-llm-agents): leer un documento, elegir una Consulta, encajar un texto en las reglas y entender la respuesta a una Oferta. No tienen credenciales de PAS ni de banco."""
 
+import asyncio
 from dataclasses import asdict
 
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from .. import langfuse
-from ..contracts import AgentConfig, DocumentRef, Extraction, Fit, LookupChoice, LookupStep
+from ..contracts import (
+    AgentConfig,
+    DocumentRef,
+    Extraction,
+    Fit,
+    LookupChoice,
+    LookupStep,
+    Offer,
+    OfferReading,
+)
 from ..db import LlmCall, RuleVersion, Session
-from ..llm import matching, research
+from ..documents.reader import read_pages
+from ..llm import matching, offers, research
 from ..llm.client import Attempt, Tracer
 from ..llm.reading import read_document
 from ..rulebook_store import package_of
@@ -97,4 +108,25 @@ async def match_terms(
     return await matching.match(cfg, kind, asked, labels, hide, health, reservation(cfg, workflow_id), trace)
 
 
-ACTIVITIES = [extract_document, choose_lookup, match_terms]
+@activity.defn
+async def read_offer_reply(
+    kind: str, docs: list[DocumentRef], offer: Offer, cfg: AgentConfig, on_behalf: str
+) -> OfferReading:
+    """Qué contesta el bróker a una Oferta. La pausa del agente del ramo (`on_behalf`) también cuenta."""
+    await check_kill_switch(on_behalf)
+    workflow_id = activity.info().workflow_id
+    try:
+        data = [await load_document(doc) for doc in docs]
+    except (IntegrityError, KeyDestroyed) as e:
+        raise ApplicationError(
+            f"Documento no legible: {e}", type="DocumentIntegrity", non_retryable=True
+        ) from e
+    pages = [p for each in data for p in await asyncio.to_thread(read_pages, each)]
+    trace = _tracer(workflow_id, docs[0].sha256)
+    said = await offers.answer(
+        cfg, kind, offer, [p.text for p in pages], reservation(cfg, workflow_id), trace
+    )
+    return said.model_copy(update={"unread": any(p.unread for p in pages)})
+
+
+ACTIVITIES = [extract_document, choose_lookup, match_terms, read_offer_reply]

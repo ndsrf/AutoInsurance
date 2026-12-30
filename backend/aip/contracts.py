@@ -64,6 +64,9 @@ class Action(StrEnum):
     REJECT = "REJECT"
     REQUEST_INFO = "REQUEST_INFO"
     SEND_TO_SIU = "SEND_TO_SIU"
+    # Lo que contesta el bróker a una Oferta, cuando lo registra una persona. Van por `record_answer`.
+    ACCEPT_OFFER = "ACCEPT_OFFER"
+    DECLINE_OFFER = "DECLINE_OFFER"
 
 
 class Identity(BaseModel):
@@ -407,6 +410,93 @@ class BrokerRequest(BaseModel):
 class BrokerReply(BaseModel):
     broker_id: str
     documents: list[DocumentRef]
+    offer: int | None = None  # la última Oferta que había salido al llegar. Lo anota el workflow
+
+
+class Quote(BaseModel):
+    """Lo que cuesta la póliza con una Franquicia."""
+
+    deductible: float
+    premium: float
+
+
+class Proposal(BaseModel):
+    """Lo que se quiere ofrecer. No supone que sea una solicitud nueva."""
+
+    title: str  # «Oferta para su solicitud»
+    premium: float
+    deductible: float
+    options: list[Quote] = []  # las demás Franquicias que puede elegir sin volver a preguntar a nadie
+    coverages: list[str] = []
+    lines: list[tuple[str, str]] = []  # el resto de las condiciones, ya escritas
+    effective_from: str
+    valid_days: int = 30
+    valid_to: str | None = None  # nunca más allá de este momento, en ISO y con zona horaria
+    automatic: bool = False  # la aprueban las reglas, sin una persona
+
+    def priced(self) -> dict[float, float]:
+        return {self.deductible: self.premium} | {q.deductible: q.premium for q in self.options}
+
+
+class OfferStatus(StrEnum):
+    SENT = "SENT"
+    REPLACED = "REPLACED"  # ha salido otra después
+    ACCEPTED = "ACCEPTED"
+    DECLINED = "DECLINED"
+    EXPIRED = "EXPIRED"
+    WITHDRAWN = "WITHDRAWN"
+
+
+class OfferPoint(BaseModel):
+    """Algo que el bróker añade a su respuesta y que hay que atender antes de emitir."""
+
+    kind: Literal["CHANGE", "CONDITION", "QUESTION"]
+    quote: str
+
+
+class OfferReading(BaseModel):
+    """Lo que el agente de Ofertas entiende de una respuesta. No decide: lo hace `rules/offers.py`."""
+
+    intent: Literal["ACCEPT", "DECLINE", "CHANGE", "OTHER"] = "OTHER"
+    quote: str = ""  # la frase que lo dice. Vacía si la que dio el agente no está en el texto
+    deductible: float | None = None  # la Franquicia que pide, con su cifra en el texto
+    number: int | None = None  # la Oferta a la que dice que contesta
+    points: list[OfferPoint] = []
+    unread: bool = False  # hay páginas que no se han podido leer
+    step: StepUse | None = None
+
+
+class Offer(BaseModel):
+    """Una Oferta enviada. Lo que se emite es exactamente lo que dice, no un cálculo nuevo."""
+
+    number: int
+    premium: float
+    deductible: float
+    options: list[Quote] = []
+    coverages: list[str] = []
+    lines: list[tuple[str, str]] = []
+    effective_from: str
+    automatic: bool
+    text: str
+    sent_at: str
+    valid_until: str
+    status: OfferStatus = OfferStatus.SENT
+    answer: OfferReading | None = None  # la última respuesta
+
+
+class OfferEnd(StrEnum):
+    ACCEPTED = "ACCEPTED"
+    DECLINED = "DECLINED"
+    EXPIRED = "EXPIRED"
+    REVIEW = "REVIEW"  # lo que contesta lo tiene que ver una persona; el motivo va en la decisión
+
+
+class OfferRecord(BaseModel):
+    """Lo que una persona registra de una Oferta: lo que el bróker ha dicho por teléfono, o que se retira."""
+
+    offer: int  # la que tenía delante
+    answer: Literal["ACCEPTED", "DECLINED", "WITHDRAWN"]
+    justification: str
 
 
 class Approval(BaseModel):

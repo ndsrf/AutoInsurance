@@ -1,5 +1,6 @@
 """Entorno de tests: Temporal real de desarrollo, sistemas externos en memoria."""
 
+import asyncio
 import contextlib
 import os
 import shutil
@@ -30,12 +31,14 @@ from aip.contracts import (
     Identity,
     LookupChoice,
     LookupStep,
+    Offer,
+    OfferReading,
     PayoutInput,
     Person,
     ProductConfig,
     RulesConfig,
 )
-from aip.llm import matching, research
+from aip.llm import matching, offers, research
 from aip.llm.client import from_structured
 from aip.lookups import CATALOGUE, LOOKUPS
 from aip.reference import BENEFICIARIES, SEED_POLICIES
@@ -126,6 +129,13 @@ class World:
         # Lo que devuelve la lectura, igual para todo o por nombre de fichero; sin ello, falla.
         self.read: Extraction | dict[str, Extraction] | None = None
         self.opened: list[str] = []
+        # Lo que escribe el bróker sobre una Oferta, por nombre de fichero, y cómo falla el agente que lo lee.
+        self.said: dict[str, str] = {}
+        self.offer_error: str | None = None
+        self.offer_model = "perfecto"
+        self.reading_offer = asyncio.Event()
+        self.reading_offer.set()  # sin él, la lectura se queda a medias
+        self.mails: dict[str, str] = {}
 
     def events(self) -> list[str]:
         return [p.event for p in self.patches]
@@ -222,6 +232,7 @@ class World:
         @activity.defn
         async def notify_broker(case_id: str, step: str, subject: str, body: str) -> None:
             seen(f"notify:{step}")
+            w.mails[step] = body
 
         @activity.defn
         async def start_payout(order: PayoutInput) -> str:
@@ -280,6 +291,17 @@ class World:
                 raise ApplicationError("fallo", type=w.match_error or "KillSwitchActive", non_retryable=True)
             cfg = cfg.model_copy(update={"model": w.match_model})
             return await matching.match(cfg, kind, asked, labels, hide, health)
+
+        @activity.defn
+        async def read_offer_reply(
+            kind: str, docs: list[DocumentRef], offer: Offer, cfg: AgentConfig, on_behalf: str
+        ) -> OfferReading:
+            seen("read_offer_reply")
+            await w.reading_offer.wait()
+            if w.offer_error or w.killed & {cfg.agent_id, on_behalf}:
+                raise ApplicationError("fallo", type=w.offer_error or "KillSwitchActive", non_retryable=True)
+            pages = [w.said.get(d.filename, "Acepto la oferta.") for d in docs]
+            return await offers.answer(cfg.model_copy(update={"model": w.offer_model}), kind, offer, pages)
 
         @activity.defn
         async def run_lookup(tool: str, value: Any) -> dict[str, Any]:

@@ -168,6 +168,8 @@ class CaseWorkflow:
         # Desde la versión 14: con qué palabras de las reglas encaja cada texto, y qué agente lo dice.
         self.matcher: AgentConfig | None = None
         self.fits: dict[str, Fit] = {}
+        # Desde la versión 15: hay una Oferta enviada y se espera lo que conteste el bróker (`offers.py`).
+        self._offering = False
 
     @property
     def t(self) -> dict[str, float]:
@@ -663,8 +665,27 @@ class CaseWorkflow:
         assert self.cfg
         self._recomputing = True
         self._revision += 1
-        given: list[str] = []
         self._notices = []
+        given = await self._read_documents(reply)
+        if given:
+            confirm = ", ".join(requests.labels(self.kind, given, self.specs))
+            self._notices.insert(0, f"Respuesta del bróker: confirma {confirm}")
+        elif not self._notices and not self.ex.conflicts:
+            self._notices.append("La respuesta del bróker no trae ningún dato nuevo que se haya entendido")
+        self._discard_signatures()
+        await self.assess()
+        self._explain()
+        self.required = self.signatures()
+        await self._enqueue(
+            "BROKER_REPLIED",
+            data={"extraction": self.ex.model_dump(mode="json"), "replies": self.replies},
+            details={"fields": requests.labels(self.kind, given, self.specs)},
+        )
+        self._recomputing = False
+
+    async def _read_documents(self, reply: BrokerReply) -> list[str]:
+        """Une a los datos lo que traen esos documentos. Devuelve los que han aportado o aclarado algo."""
+        given: list[str] = []
         for doc in reply.documents:
             number = len(self.replies) + 1
             entry: dict[str, Any] = {"document": doc.model_dump(), "at": workflow.now().isoformat()}
@@ -681,21 +702,7 @@ class CaseWorkflow:
                 if read.reading and read.reading.unread_pages:
                     self._notices.append("La respuesta del bróker tiene páginas sin leer")
             self.replies.append(entry)
-        if given:
-            confirm = ", ".join(requests.labels(self.kind, given, self.specs))
-            self._notices.insert(0, f"Respuesta del bróker: confirma {confirm}")
-        elif not self._notices and not self.ex.conflicts:
-            self._notices.append("La respuesta del bróker no trae ningún dato nuevo que se haya entendido")
-        self._discard_signatures()
-        await self.assess()
-        self._explain()
-        self.required = self.signatures()
-        await self._enqueue(
-            "BROKER_REPLIED",
-            data={"extraction": self.ex.model_dump(mode="json"), "replies": self.replies},
-            details={"fields": requests.labels(self.kind, given, self.specs)},
-        )
-        self._recomputing = False
+        return given
 
     def _discard_signatures(self) -> None:
         """Una firma previa, y la prima que ajustó, se dieron sobre otros datos: dejan de valer."""
@@ -763,13 +770,17 @@ class CaseWorkflow:
 
     @workflow.update
     async def broker_reply(self, reply: BrokerReply) -> None:
-        self._inbox.append(reply)
+        self._inbox.append(self._received(reply))
+
+    def _received(self, reply: BrokerReply) -> BrokerReply:
+        """Lo que hay que anotar en el momento en que llega."""
+        return reply
 
     @broker_reply.validator
     def _check_reply(self, reply: BrokerReply) -> None:
-        if self.version < 5 or not is_read(self.kind):
+        if self.version < 5 or not (is_read(self.kind) or self._offering):
             raise ValueError("Este Expediente no admite respuestas por correo: corrige los datos a mano")
-        if not self._reviewing or self._deciding:
+        if not (self._reviewing or self._offering) or self._deciding:
             raise ValueError("El Expediente no espera ninguna respuesta")
         if not self.inp or reply.broker_id != self.inp.broker_id:
             raise ValueError("El Expediente es de otro bróker")
@@ -837,6 +848,8 @@ class CaseWorkflow:
             raise ValueError("Se están recalculando los datos corregidos; inténtalo de nuevo")
         if self._asking:
             raise ValueError("Se está enviando una petición al bróker; inténtalo de nuevo")
+        if req.action in (Action.ACCEPT_OFFER, Action.DECLINE_OFFER):
+            raise ValueError("Lo que contesta el bróker a una oferta se registra en la propia oferta")
         who = current_identity.get()
         previous = self.approvals if req.action == Action.APPROVE else []
         try:

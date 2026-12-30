@@ -2,3 +2,5 @@ automatico_hasta: 500000
 dos_firmas_por_encima_de: 5000000
 coberturas: [Incendio, Agua, Robo]
 franquicia: 300
+otras_franquicias: {600: 0.94, 1500: 0.85}
+validez_oferta_dias: 20

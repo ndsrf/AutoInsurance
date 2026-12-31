@@ -389,6 +389,40 @@ MATCH_SCHEMA: dict[str, Any] = {
 
 
 # Lo que devuelve Preguntas: frases sueltas, cada una con las fuentes en las que se apoya.
+GROUPS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["groups"],
+    "properties": {
+        "groups": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["title", "examples"],
+                "properties": {
+                    "title": {"type": "string"},
+                    "examples": {"type": "array", "items": {"type": "integer"}},
+                },
+            },
+        }
+    },
+}
+
+CHANGE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["part", "texts", "why"],
+    "properties": {
+        "part": {
+            "type": "string",
+            "enum": ["tambien_aparece_como", "no_confundir_con", "como_leerlo", "prompt", "nada"],
+        },
+        "texts": {"type": "array", "items": {"type": "string"}},
+        "why": {"type": "string"},
+    },
+}
+
 ANSWER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,

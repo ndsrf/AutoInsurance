@@ -14,9 +14,11 @@ from sqlalchemy import (
     FetchedValue,
     ForeignKey,
     Identity,
+    Integer,
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
     or_,
     select,
@@ -329,6 +331,66 @@ class GoldenCase(Base):
     expected: Mapped[dict[str, Any]]
     saved_by: Mapped[str]
     saved_on: Mapped[date] = mapped_column(server_default=func.current_date())
+
+
+class Correction(Base):
+    """Un dato que leyó la IA y ha cambiado una persona. Lo que decía el documento va cifrado y anonimizado."""
+
+    __tablename__ = "corrections"
+    __table_args__ = (UniqueConstraint("case_id", "field", "source"), {"schema": "core"})
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), Identity(), primary_key=True
+    )
+    case_id: Mapped[str] = mapped_column(index=True)
+    source: Mapped[int] = mapped_column(default=0)  # 0, la solicitud; n, el documento n que se le unió
+    kind: Mapped[str]
+    broker_id: Mapped[str]
+    field: Mapped[str]
+    label: Mapped[str]
+    # Con qué se leyó.
+    agent_id: Mapped[str]
+    config_version: Mapped[str]
+    prompt_version: Mapped[str]
+    provider: Mapped[str]
+    model: Mapped[str]
+    rules_version: Mapped[str | None]
+    document_sha256: Mapped[str]
+    cause: Mapped[str | None]  # ver `Cause`; nulo mientras nadie lo dice
+    obstacle: Mapped[str | None]  # por qué no enseña nada, aunque la IA leyera mal
+    group_id: Mapped[int | None] = mapped_column(index=True)
+    # Valor leído, valor correcto y las dos frases. Se vacía al borrar al cliente.
+    content: Mapped[dict[str, Any]] = mapped_column(EncryptedJson, default=dict)
+    by: Mapped[str]
+    at: Mapped[datetime] = created()
+
+
+class LearningGroup(Base):
+    """Correcciones del mismo fallo y el cambio que propone la IA para que no se repita (ADR 026)."""
+
+    __tablename__ = "learning_groups"
+    __table_args__ = {"schema": "core"}
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), Identity(), primary_key=True
+    )
+    kind: Mapped[str]
+    field: Mapped[str]
+    label: Mapped[str]
+    agent_id: Mapped[str]  # quien leyó mal
+    title: Mapped[str]
+    studied: Mapped[list[int]] = mapped_column(
+        JSONB, default=list
+    )  # las que vio la IA; las demás la examinan
+    change: Mapped[dict[str, Any] | None]
+    step: Mapped[dict[str, Any] | None]  # con qué versión se propuso
+    problem: Mapped[str | None]  # por qué no ha salido un cambio que se pueda usar
+    # El borrador: una Versión de reglas o la de un agente, y sobre cuál se escribió.
+    draft: Mapped[str | None]
+    base: Mapped[str | None]
+    proposed_by: Mapped[str | None]
+    proposed_at: Mapped[datetime | None]
+    dismissed_by: Mapped[str | None]
+    dismissed_reason: Mapped[str | None]
+    created_at: Mapped[datetime] = created()
 
 
 class Notification(Base):

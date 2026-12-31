@@ -21,6 +21,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `property_scanned` | Property escaneada | `PENDING_REVIEW` |
 | `claim_other_format` | Siniestro en otro formato | `PENDING_REVIEW` |
 | `property_logo_table` | Property con logo y tabla | `PENDING_REVIEW` |
+| `property_two_sums` | Property con dos capitales | `PENDING_REVIEW` |
 | `claim_letter` | Siniestro en una carta | `PENDING_REVIEW` |
 | `claim_with_invoice` | Siniestro con su factura en otro PDF | `PAID` |
 | `life_medical_form` | Life con el cuestionario médico aparte | `PENDING_REVIEW` |
@@ -147,6 +148,12 @@ Se abren solas: al arrancar la demo hay cuatro pólizas que vencen pronto, una p
 **Especificación:** [openspec/specs/case-questions/spec.md](../openspec/specs/case-questions/spec.md)  
 **Pantalla:** panel «Pregunta a la IA sobre este expediente» en `/underwriting` y `/operations`  
 **Código:** `backend/aip/dossier.py`, `backend/aip/llm/questions.py`, `backend/aip/services/gateway/questions.py`, `backend/aip/evals/language.py`, `backend/tests/test_questions.py`, `frontend/components/questions.tsx`, `scripts/cli.py`
+
+## `correction-learning` · Aprender de las correcciones
+
+**Especificación:** [openspec/specs/correction-learning/spec.md](../openspec/specs/correction-learning/spec.md)  
+**Pantalla:** `/learning`, y el motivo al corregir en `/underwriting` y `/operations`  
+**Código:** `backend/aip/corrections.py`, `backend/aip/learning.py`, `backend/aip/rules/learning.py`, `backend/aip/llm/learning.py`, `backend/aip/services/learning_exam.py`, `backend/aip/services/gateway/learning.py`, `backend/aip/learning_samples.py`, `backend/aip/evals/language.py`, `backend/tests/test_learning.py`, `scripts/cli.py`, `frontend/app/learning/page.tsx`, `frontend/components/learning/group.tsx`
 
 ## `qa-sampling` · QA Sampling
 

@@ -308,6 +308,41 @@ class ChangeRules(BaseModel):
     reason: str
 
 
+class Cause(StrEnum):
+    """Por qué se ha corregido un dato. Solo lo que la IA leyó mal enseña algo."""
+
+    MISREAD = "MISREAD"
+    CHANGED = "CHANGED"  # el documento decía otra cosa y ya no vale
+    WRONG_DOCUMENT = "WRONG_DOCUMENT"
+
+
+class Lesson(BaseModel):
+    """Una corrección, tal como la ve el agente de Aprendizaje: anonimizada y sin decir de qué Expediente es."""
+
+    id: int
+    read: str = ""  # de dónde sacó la IA el valor
+    right: str = ""  # dónde estaba el bueno
+    # Solo para el código: no se envían al modelo.
+    document: str = ""
+    by: str = ""
+
+
+class ChangePart(StrEnum):
+    """El cambio más pequeño que arregla un fallo repetido. Los tres primeros son Indicaciones de lectura."""
+
+    ALSO = "tambien_aparece_como"
+    UNLIKE = "no_confundir_con"
+    HOW = "como_leerlo"
+    PROMPT = "prompt"
+    NONE = "nada"
+
+
+class Change(BaseModel):
+    part: ChangePart
+    texts: list[str] = []
+    why: str = ""
+
+
 class Decision(BaseModel):
     route: Route
     reasons: list[str] = []

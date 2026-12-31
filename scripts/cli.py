@@ -761,7 +761,7 @@ def cmd_corregir(args: argparse.Namespace) -> Any:
             who,
             "POST",
             f"/cases/{args.expediente}/corrections",
-            json={"fields": fields},
+            json={"fields": fields} | ({"cause": CAUSES[args.motivo]} if args.motivo else {}),
         )
     )
 
@@ -770,6 +770,94 @@ def cmd_corregir(args: argparse.Namespace) -> Any:
 
     poll(recalculated, "recálculo", 30)
     return evidence(case(args.expediente))
+
+
+CAUSES = {"leyo-mal": "MISREAD", "ha-cambiado": "CHANGED", "otro-documento": "WRONG_DOCUMENT"}
+LEARNING_STEPS = {
+    "proponer": "pide el cambio a la IA y lo guarda como borrador",
+    "evaluar": "examina el borrador con documentos que la IA no ha visto y con el Golden Dataset",
+    "aprobar": "lo pone en vigor; tiene que ser otra persona",
+    "quitar": "prepara un borrador sin ese cambio",
+    "descartar": "no es un fallo de la IA, o no compensa",
+    "motivo": "dice por qué se hizo una corrección",
+}
+
+
+def learning_view(g: dict[str, Any]) -> dict[str, Any]:
+    out = {
+        "fallo": g["id"],
+        "titulo": g["title"],
+        "dato": f"{g['kind']} · {g['label']}",
+        "estado": g["status"],
+        "correcciones": len(g["corrections"]),
+        "personas": len({c["by"] for c in g["corrections"]}),
+        "falta": g["missing"],
+        "cambio": {"donde": g["change"]["part"], "que": g["change"]["texts"], "por_que": g["change"]["why"]}
+        if g["change"]
+        else None,
+        "problema": g["problem"],
+    }
+    if d := g["draft"]:
+        out["borrador"] = {k: d[k] for k in ("where", "version", "status", "blocker")}
+        if d["exam"]:
+            out["examen"] = {
+                "superado": d["exam"]["passed"],
+                "documentos_que_no_habia_visto": d["exam"]["cases"],
+                "aciertos_antes": d["exam"]["before"],
+                "aciertos_despues": d["exam"]["after"],
+                "por_que_no": d["exam"]["why"],
+            }
+    if g["effect"]:
+        out["efecto"] = {"resultado": g["effect"], "antes": g["before"], "desde_el_cambio": g["after"]}
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def cmd_aprendizaje(args: argparse.Namespace) -> Any:
+    def overview(who: str = READER) -> dict[str, Any]:
+        return ok(api(who, "GET", "/learning"))
+
+    if args.operacion is None:
+        found = overview()
+        return {
+            "fallos": [learning_view(g) for g in found["groups"]],
+            "sin_agrupar": [
+                {k: c.get(k) for k in ("id", "case_id", "label", "cause", "obstacle", "teaches")}
+                for c in found["ungrouped"]
+            ],
+        }
+    who = args.como or OWNER["PROPERTY"]
+    if args.operacion == "agrupar":
+        return [learning_view(g) for g in ok(api(who, "POST", "/learning/groups"))["groups"]]
+    if args.operacion == "motivo":
+        body = {"cause": CAUSES[args.motivo]}
+        return ok(api(who, "POST", f"/learning/corrections/{args.numero}/cause", json=body))
+    path = f"/learning/groups/{args.numero}"
+    if args.operacion == "proponer":
+        body = {"place": "agents"} if args.en_el_prompt else {}
+        return learning_view(ok(api(who, "POST", f"{path}/propose", json=body)))
+    if args.operacion == "quitar":
+        return ok(api(who, "POST", f"{path}/revert"))
+    if args.operacion == "descartar":
+        return learning_view(ok(api(who, "POST", f"{path}/dismiss", json={"reason": args.motivo})))
+
+    def group() -> dict[str, Any]:
+        found = next((g for g in overview()["groups"] if g["id"] == args.numero), None)
+        if found is None:
+            raise ApiError(404, "Ese fallo no existe")
+        return found
+
+    draft, agent = group()["draft"], group()["agent_id"]
+    if draft is None:
+        raise ApiError(409, "Todavía no hay ninguna propuesta")
+    in_rules, version = draft["where"] == "rules", draft["version"]
+    where = f"/rules/versions/{version}" if in_rules else f"/governance/agents/{agent}/versions/{version}"
+    if args.operacion == "evaluar":
+        ok(api(args.como or (OWNER["PROPERTY"] if in_rules else "admin.arch"), "POST", f"{where}/evaluate"))
+    elif in_rules:
+        rules_approve(version, args.como, None)
+    else:
+        ok(api(args.como or "nuria.gov", "POST", f"{where}/promote"))
+    return learning_view(group())
 
 
 def cmd_pendiente(args: argparse.Namespace) -> Any:
@@ -1388,7 +1476,29 @@ def parser() -> argparse.ArgumentParser:
     s = add("corregir", cmd_corregir, "Corrige datos extraídos y espera al recálculo")
     s.add_argument("expediente")
     s.add_argument("campo", nargs="+", metavar="campo=valor")
+    s.add_argument("--motivo", choices=CAUSES, help="por qué: solo lo que la IA leyó mal sirve para aprender")
     s.add_argument("--como", metavar="USUARIO")
+    s = add("aprendizaje", cmd_aprendizaje, "Lo que se corrige una y otra vez, y el cambio que lo evitaría")
+    s.set_defaults(como=None)
+    learned = s.add_subparsers(
+        dest="operacion", metavar="agrupar|proponer|evaluar|aprobar|quitar|descartar|motivo"
+    )
+    learned.add_parser("agrupar", help="junta las correcciones del mismo fallo")
+    for name, text in LEARNING_STEPS.items():
+        t = learned.add_parser(name, help=text)
+        t.add_argument("numero", type=int)
+        if name == "descartar":
+            t.add_argument("--motivo", required=True)
+        if name == "motivo":
+            t.add_argument("motivo", choices=CAUSES)
+        if name == "proponer":
+            t.add_argument(
+                "--en-el-prompt",
+                action="store_true",
+                help="una frase para el prompt, si la indicación no basta",
+            )
+    for t in learned.choices.values():
+        t.add_argument("--como", metavar="USUARIO")
     add("pendiente", cmd_pendiente, "Firmas y transferencias que esperan a un tercero")
     s = add("firmar", cmd_firmar, "Firma una póliza o un suplemento en el PAS")
     s.add_argument("referencia")

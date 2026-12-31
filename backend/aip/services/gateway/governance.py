@@ -11,7 +11,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import Client
 
-from ... import config, langfuse, registry, rulebook_store
+from ... import config, corrections, langfuse, learning, registry, rulebook_store
 from ...activities.core import active_agent_config, config_of
 from ...alerting import CHAIN_CHECK
 from ...contracts import AgentConfig, Identity, Role
@@ -30,6 +30,8 @@ from ...security.crypto import KeyDestroyed, KmsKeys
 from ...security.identity import require
 from ...storage import client as minio_client
 from ..common import Db
+from ..learning_exam import Reader, examine
+from .cases import document_of
 from .deps import http, require_authority
 from .golden import new_cases_blocker, saved_cases
 
@@ -103,6 +105,7 @@ STEPS = {
     registry.MATCHING: "matching",
     registry.OFFER: "offer",
     registry.QUESTIONS: "questions",
+    registry.LEARNING: "learning",
 }
 
 
@@ -374,6 +377,16 @@ async def evaluate(agent_id: str, version: str, s: Db, ident: Identity = Depends
             report["evaluated_with"]["las reglas"] = rules.version
         # Un modelo local lee el prompt de verdad, aunque los demás agentes sean simulados.
         report["prompt_tested"] = not simulated(config_of(row))
+        if group := await learning.of_draft(s, version, agent_id):
+            active = await active_agent_config(agent_id)
+            exam = await examine(
+                s,
+                group,
+                Reader(active, package),
+                Reader(_with_draft(active, config_of(row)), package),
+                document_of,
+            )
+            report |= {"learning": exam, "passed": report["passed"] and exam["passed"]}
     except ProviderError as e:
         raise HTTPException(503, f"No se ha podido evaluar: {e}") from e
     row.evaluation = report
@@ -656,6 +669,7 @@ async def shred(ref: str, request: Request, s: Db, ident: Identity = Depends(adm
         c.data = {"shredded": True}
         if c.document:
             c.document = {k: v for k, v in c.document.items() if k != "sorting"}
+    await corrections.erase(s, [c.id for c in cases])
     customer.display_name = "[Cliente borrado]"
     customer.shredded_at, customer.shredded_by = datetime.now(UTC), ident.sub
     await _audit(

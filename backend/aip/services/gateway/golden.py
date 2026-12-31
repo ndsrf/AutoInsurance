@@ -14,13 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import config, rulebook_store
 from ...activities.core import active_agent_config
-from ...contracts import Identity, Role
+from ...contracts import Identity, Role, Sorting
+from ...corrections import note_type
 from ...db import AuditEvent, Broker, Case, GoldenCase, dump
 from ...documents.anonymize import anonymize, printed
 from ...documents.reader import read_pages
 from ...evals import classification
 from ...evals.runner import run_case
-from ...llm.classify import MAX_PAGE_TEXT, MAX_PAGES, labels
+from ...llm.classify import MAX_PAGE_TEXT, MAX_PAGES, label_of, labels
 from ...llm.client import ProviderError
 from ...llm.schemas import FieldSpec, read_value
 from ...lookups import LINE_LOOKUPS
@@ -271,7 +272,15 @@ async def save_type(
     case_id: str, body: ConfirmedType, s: Db, ident: Identity = Depends(senior)
 ) -> dict[str, Any]:
     """Guarda la corrección como caso de evaluación. El Expediente no cambia."""
-    return await _keep(case_id, await _build_type(case_id, body, s, ident), body.seen, s, ident)
+    built = await _build_type(case_id, body, s, ident)
+    case = await _owned(case_id, s, ident)
+    replies = [r["document"] for r in (case.data or {}).get("replies", [])]
+    document = [case.document, *replies][body.source] or {}
+    said = Sorting(**(document.get("sorting") or {"by": "CODE"}))
+    read = label_of(said.proposed, said.proposed_kind)
+    if built["seen"] == body.seen:
+        await note_type(s, case, body.source, document, read, body.label, built["case"]["pages"], ident.sub)
+    return await _keep(case_id, built, body.seen, s, ident)
 
 
 async def _keep(case_id: str, out: dict[str, Any], seen: str, s: Db, ident: Identity) -> dict[str, Any]:

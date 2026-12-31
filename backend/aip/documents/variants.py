@@ -42,6 +42,13 @@ def _printed(value: Any, type_: str) -> str:
     return str(value).replace(".", ",") if type_ == "number" else str(value)
 
 
+def cells_of(name: str, type_: str, d: dict[str, Any]) -> list[tuple[str, str]]:
+    """Lo que un impreso ajeno pone para un dato. Con `celdas`, algo más o algo distinto."""
+    if other := d.get("celdas", {}).get(name):
+        return other
+    return [] if d.get(name) is None else [(ALIASES[name][0], _printed(d[name], type_))]
+
+
 def _logo() -> Picture:
     """Un logotipo ficticio, como imagen: su texto no se puede leer como texto del PDF."""
     picture = Picture(io.BytesIO(logo()), width=5.2 * cm, height=1.5 * cm)
@@ -52,9 +59,9 @@ def _logo() -> Picture:
 def table(kind: str, d: dict[str, Any], with_logo: bool = False) -> bytes:
     """Una tabla en una sola página, con otros nombres para los datos."""
     rows = [
-        [Paragraph(ALIASES[s.name][0], BODY), Paragraph(_printed(d[s.name], s.type), BODY)]
+        [Paragraph(label, BODY), Paragraph(value, BODY)]
         for s in specs_of(kind)
-        if d.get(s.name) is not None
+        for label, value in cells_of(s.name, s.type, d)
     ]
     rows += [[Paragraph(label, BODY), Paragraph(value, BODY)] for label, value in d.get("own", [])]
     title = TITLES.get(kind) or f"Petición de cobertura · {form_title(kind).lower()}"

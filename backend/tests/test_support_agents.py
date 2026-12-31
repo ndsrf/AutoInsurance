@@ -1,4 +1,4 @@
-"""Los agentes de apoyo (Comprobación, Privacidad, Correo, Encaje, Ofertas y Preguntas): su examen y cómo se cambia el modelo de cada uno (ADR 020)."""
+"""Los agentes de apoyo (Comprobación, Privacidad, Correo, Encaje, Ofertas, Preguntas y Aprendizaje): su examen y cómo se cambia el modelo de cada uno (ADR 020)."""
 
 import pytest
 from fastapi import HTTPException
@@ -18,6 +18,7 @@ AGENTS = (
     registry.MATCHING,
     registry.OFFER,
     registry.QUESTIONS,
+    registry.LEARNING,
 )
 
 

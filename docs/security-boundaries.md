@@ -58,6 +58,14 @@ y no existe con `MOCK_LLM=false`. Solo admite modelos simulados y locales, no ca
 - El modelo recibe las fuentes y la pregunta con los datos personales ocultos, como en la lectura. Un Expediente de Life se trata siempre como dato de salud.
 - La pregunta y la respuesta no se guardan en claro. Están en la traza, con la clave del Expediente, y el Crypto-shredding las destruye.
 
+## Aprender de las correcciones
+
+- Una propuesta sale de documentos que escribe un tercero. El código rechaza las que parecen una orden, llevan cifras o nombran algo que no está en al menos dos documentos. Después hacen falta el examen y otra persona.
+- Las frases se guardan anonimizadas y cifradas, y Privacidad las repasa antes de enviarlas al modelo. Un nombre que no reconozca ninguno de los dos podría quedar en ellas.
+- El modelo no recibe quién corrigió ni de qué Expediente es cada ejemplo. Gobierno IA ve las frases, sin Expediente ni valores.
+- Para examinar un cambio se vuelven a leer los documentos originales, que no se copian. El informe solo dice si se acertó. Los de un cliente borrado ya no se pueden abrir.
+- Cada Compañía tiene su instalación, así que lo aprendido en una no llega a otra.
+
 ## Ramos
 
 - Quien define un ramo elige datos, no pasos. Los 4 ojos, el Kill Switch, el tope diario, la Cita verificada y el paso a SIU son del producto y ninguna

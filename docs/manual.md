@@ -154,7 +154,7 @@ puede promocionar. El informe dice en qué paso se perdió el dato.
 ![Un borrador de la Ingesta evaluado formato a formato frente a la versión activa](capturas/ingesta-por-formato.webp)
 
 Los ficheros y [cómo añadir uno](../backend/aip/evals/reading_dataset/README.md) están en `backend/aip/evals/reading_dataset`.
-Privacidad, Comprobación, Correo, Encaje, Ofertas y Preguntas tienen además su propio examen, con 246 preguntas.
+Privacidad, Comprobación, Correo, Encaje, Ofertas, Preguntas y Aprendizaje tienen además su propio examen, con 258 preguntas.
 Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave o un [modelo local](#un-modelo-local-sin-claves).
 
 ## Qué pasa si la tarifa no conoce la actividad
@@ -320,6 +320,42 @@ que escribas.
 «prima» o «plazo» y repite lo anotado. Para preguntas libres hace falta un [modelo real](#usar-un-modelo-real), y su acierto está sin medir.
 
 El modelo se elige en **Gobierno IA**, en `question-agent`. Ver [ADR 025](adr/025-preguntar-al-expediente.md).
+
+## Aprender de lo que se corrige
+
+Cuando varias personas corrigen el mismo fallo, la pantalla **Aprendizaje** lo convierte en un cambio pequeño que evita el siguiente. Trae correcciones de ejemplo.
+
+1. **Corrige y di por qué.** Lanza «Property con dos capitales», pulsa **Corregir datos**, escribe 640000 en la suma asegurada y elige **La IA lo leyó mal**. Los otros motivos, «El dato ha cambiado» y «Era otro
+   documento», no enseñan nada a la IA. Si no eliges ninguno, puedes decirlo después en Aprendizaje.
+
+   ![Los tres motivos al corregir un dato](capturas/corregir-con-motivo.webp)
+
+2. **Busca lo que se repite.** Con Carlos Ruiz, en **Aprendizaje**, pulsa **Buscar fallos repetidos**. De la suma asegurada hay bastantes correcciones. De la fecha de efecto faltan: se necesitan 5 documentos y 2 personas.
+3. **Pide una propuesta.** La IA ve la mitad de los ejemplos, cinco como mucho, y propone un cambio: aquí, que la suma también aparece como «Suma total a cubrir».
+4. **Examínala.** Se leen los documentos que la IA no ha visto, sin el cambio y con él, y se pasa el Golden Dataset.
+5. **Que la apruebe otra persona.** Carlos no puede. Cambia a Marta Vidal y pulsa **Aprobar**.
+
+   ![Un fallo repetido con lo que pasa hoy, el cambio propuesto y su examen](capturas/aprendizaje.webp)
+
+6. **Mira si ha servido.** Con diez lecturas desde el cambio, la pantalla dice si el dato se corrige menos. Si se corrige más salta una alerta. **Quitar este cambio** prepara un borrador sin él, que también se evalúa y se firma.
+
+   ![Un cambio en vigor, con lo que se corregía antes y desde entonces](capturas/aprendizaje-en-vigor.webp)
+
+- El cambio va en las reglas si el dato admite [indicaciones de lectura](#las-reglas-de-cada-compañía). Si no, es una frase para el prompt de un agente, que propone y aprueba Gobierno IA.
+- Si las reglas cambian antes de firmar, hay que pedir la propuesta otra vez. Se conserva lo que haya cambiado.
+- Cada sénior ve los fallos de su área. Gobierno IA ve todos, sin saber de qué expediente ni de qué cliente son.
+- No se aprende de aprobaciones, rechazos ni primas.
+
+```bash
+./seguros corregir SOL-2026-8800 suma_asegurada=640000 --motivo leyo-mal
+./seguros aprendizaje agrupar
+./seguros aprendizaje proponer 2      # también evaluar, aprobar, quitar y descartar
+```
+
+**Qué demuestra la IA simulada.** El recorrido, el examen y las firmas. No demuestra que las propuestas sean buenas: junta los ejemplos por el nombre que lleva el dato, y solo puede examinar «También aparece como». Lo demás
+necesita un [modelo real](#usar-un-modelo-real).
+
+El modelo se elige en **Gobierno IA**, en `learning-agent`. Ver [ADR 026](adr/026-aprender-de-las-correcciones.md).
 
 ## Quién decide cada expediente
 
@@ -546,7 +582,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros firmar POL-2026-8800
 ./seguros agente pausar property-uw-agent
 
-# Comprobar los 39 casos contra su resultado esperado
+# Comprobar los 40 casos contra su resultado esperado
 ./seguros verificar
 ```
 

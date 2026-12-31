@@ -37,7 +37,7 @@ Valen para cualquier agente de programación y para cualquier persona. Siguen lo
 plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el comando está mal escrito.
 
 ```bash
-./seguros verificar                      # los 39 escenarios contra su estado esperado
+./seguros verificar                      # los 40 escenarios contra su estado esperado
 ./seguros lanzar property_low_confidence # un caso, con motivos, citas y eventos
 ./seguros correo data/samples/06_claim_normal.pdf --de produccion@nortebrokers.example
 ./seguros correo data/samples/19_life_con_cuestionario.pdf data/samples/19b_cuestionario_medico.pdf   # varios documentos
@@ -59,6 +59,8 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros asignar-correo MAIL-102 --repartir --como laura.claims   # confirma lo suyo, o SOL-2026-8800=1 LIFE=0,2
 ./seguros ver SOL-2026-8800
 ./seguros preguntar SOL-2026-8800 "¿Qué falta?"   # contesta con la cita de cada frase y no decide
+./seguros corregir SOL-2026-8800 suma_asegurada=640000 --motivo leyo-mal   # solo ese motivo sirve para aprender
+./seguros aprendizaje                    # fallos repetidos; también agrupar, proponer, evaluar, aprobar, quitar y descartar
 ./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
 ./seguros reglas ver                     # versiones de las reglas; con una, sus ficheros. También comparar, evaluar, aprobar y volver
 ./seguros reglas comprobar companias/compania-b   # si unos ficheros están bien escritos, sin guardar nada
@@ -131,6 +133,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   `backend/aip/rules/billing.py`. `premium` es siempre la prima neta de un año ([ADR 027](docs/adr/027-datos-del-contrato.md)).
 - **Preguntas solo sabe lo que escribe `backend/aip/dossier.py`** y lo que hay en los documentos. Un dato nuevo del Expediente que interese a quien decide se añade ahí, como una frase que se pueda citar
   ([ADR 025](docs/adr/025-preguntar-al-expediente.md)).
+- **Aprendizaje propone y no aplica.** Lo que enseña una corrección y cuándo hay bastantes está en `backend/aip/rules/learning.py`. Las correcciones que examinan un cambio no se enseñan nunca al agente que lo propone
+  ([ADR 026](docs/adr/026-aprender-de-las-correcciones.md)).
 - **Una acción nueva con IA es un agente nuevo** en `backend/aip/registry.py`, con su prompt, su Kill Switch y su Golden Dataset en `backend/aip/evals/`. Así cada Compañía elige su modelo
   por separado ([ADR 020](docs/adr/020-el-lenguaje-lo-entiende-la-ia.md)).
 - **Cómo se lee un campo concreto** va en sus Indicaciones de lectura, en las reglas de la Compañía. El prompt es para lo que vale en todos los ramos

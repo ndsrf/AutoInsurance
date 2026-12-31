@@ -136,7 +136,18 @@ export interface Tax {
 export const FREQUENCIES = ["semestral", "trimestral", "mensual"] as const;
 /** Las formas de pago que se ofrecen además de la anual, con su recargo. */
 export type Payments = Partial<Record<(typeof FREQUENCIES)[number], number | null>>;
-export type Terms = Record<string, number | string[] | Mapping[] | Sublimit[] | DeductibleOption[] | Months | Payments | Tax[] | null>;
+export interface CoverPrice {
+  cobertura: string;
+  vale: number | null;
+}
+/** Lo que el bróker puede pedir al contestar a una oferta sin que lo vea nadie. */
+export interface BrokerChanges {
+  efecto_dias: number | null;
+  forma_de_pago: boolean;
+  quitar_coberturas: CoverPrice[];
+  anadir_coberturas: CoverPrice[];
+}
+export type Terms = Record<string, BrokerChanges | number | string[] | Mapping[] | Sublimit[] | DeductibleOption[] | Months | Payments | Tax[] | null>;
 export interface Section {
   criterios: Rule[];
   pruebas: { casos: Example[]; documentos: Record<string, Outcome> };
@@ -299,6 +310,13 @@ export function sectionOf(content: Content, key: SectionKey): Section {
   return found;
 }
 
+/** Las coberturas de un Ramo. Sus siniestros también cuentan con las que solo tiene quien las pide. */
+export function coversOf({ condiciones }: RuleLine, key: SectionKey): string[] {
+  const changes = condiciones.cambios_del_broker as BrokerChanges | undefined;
+  const extra = isLineClaims(key) ? (changes?.anadir_coberturas ?? []).map((c) => c.cobertura) : [];
+  return [...(condiciones.coberturas as string[]), ...extra];
+}
+
 const sumFact = (f: Fact, { suma }: RuleLine): Fact => ({ ...f, name: suma.campo, label: suma.etiqueta });
 
 /** Las secciones de unas reglas. Las de un Ramo salen de lo que se está escribiendo, no de las que rigen. */
@@ -368,7 +386,7 @@ export function emptyLine(nombre: string, id: string): RuleLine {
     titulos: [`seguro de ${nombre.toLowerCase()}`],
     palabras: [],
     consultas: [],
-    ...section({ automatico_hasta: null, dos_firmas_por_encima_de: null, coberturas: [], franquicia: null, otras_franquicias: [], validez_oferta_dias: 30, sublimites: [], duracion_meses: { minimo: 12, maximo: 12 }, formas_de_pago: {}, impuestos: [] }),
+    ...section({ automatico_hasta: null, dos_firmas_por_encima_de: null, coberturas: [], franquicia: null, otras_franquicias: [], validez_oferta_dias: 30, sublimites: [], duracion_meses: { minimo: 12, maximo: 12 }, formas_de_pago: {}, impuestos: [], cambios_del_broker: { efecto_dias: 0, forma_de_pago: false, quitar_coberturas: [], anadir_coberturas: [] } }),
     campos: [],
     prima: { base: "suma_asegurada", pasos: [], prima_minima: null, recargo_por_cobertura: null, perfil: { medio_desde: null, alto_desde: null } },
     suma: { campo: "suma_asegurada", etiqueta: "Suma asegurada", ...NO_HINTS },
@@ -502,6 +520,7 @@ export function termLabel(section: SectionKey, key: string, line?: RuleLine): st
       duracion_meses: "Meses que puede durar una póliza sin que la vea nadie",
       formas_de_pago: "Formas de pago, con su recargo sobre la prima",
       impuestos: "Impuestos y recargos que se cobran con la prima",
+      cambios_del_broker: "Cambios que el bróker puede pedir sin que los vea nadie",
       tope_diario: "Tope diario de pagos automáticos (EUR)",
       tolerancia: "Tolerancia de descuadre (EUR)",
       cobertura_por_tipo: "Cobertura que corresponde a cada tipo de siniestro",
@@ -512,6 +531,16 @@ export function termLabel(section: SectionKey, key: string, line?: RuleLine): st
 export function termText(value: Terms[string]): string {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     if ("minimo" in value) return `De ${decimal(value.minimo)} a ${decimal(value.maximo)}`;
+    if ("efecto_dias" in value) {
+      const covers = (what: string, rows: CoverPrice[]) => rows.map((c) => `${what} ${c.cobertura} (prima × ${decimal(c.vale)})`);
+      const allowed = [
+        ...(value.efecto_dias ? [`Fecha de efecto, hasta ${value.efecto_dias} días`] : []),
+        ...(value.forma_de_pago ? ["Forma de pago"] : []),
+        ...covers("Quitar", value.quitar_coberturas),
+        ...covers("Añadir", value.anadir_coberturas),
+      ];
+      return allowed.join(", ") || "Ninguno";
+    }
     const asked = Object.entries(value as Payments).map(([name, v]) => `${name} (+${v == null ? "–" : pct(v, 2)})`);
     return ["anual", ...asked].join(", ");
   }

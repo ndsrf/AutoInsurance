@@ -21,7 +21,7 @@ La lectura de la cubierta es dudosa, así que el caso espera a una persona, con 
 | [Entrada](#entra-un-envío) | Correo, API y SFTP. Rechaza correos suplantados y brókeres sin registrar. Admite varios documentos por envío y clasifica cada uno |
 | [Lectura](docs/manual.md#cómo-se-lee-un-pdf) | Saca cada dato con su página y su cita. Los formatos conocidos se leen con código; los demás, los escaneados y los correos sin PDF, con IA, y los confirma una persona |
 | [Suscripción](#se-decide-la-solicitud) | Property, Life y Ciber, sus suplementos y sus renovaciones. Calcula la prima, consulta fuentes externas e investiga las actividades que la tarifa no conoce |
-| [Oferta](docs/manual.md#la-oferta-al-bróker) | Envía al bróker el precio, con sus impuestos y sus recibos. El bróker acepta, elige otra franquicia o pide otro cambio. La póliza se emite solo si acepta |
+| [Oferta](docs/manual.md#la-oferta-al-bróker) | Envía al bróker el precio, con sus impuestos y sus recibos. El bróker acepta, o pide otra franquicia, fecha, forma de pago o cobertura de las que admite cada compañía y recibe otra oferta sin esperar. La póliza se emite solo si acepta |
 | [Preguntas](#se-decide-la-solicitud) | Contesta a «¿por qué ha llegado a mí?» o «¿qué falta?» con la cita de cada frase. No decide |
 | [Datos que faltan](docs/manual.md#qué-pasa-si-falta-un-dato) | Se los pide solo al bróker y une su respuesta al expediente |
 | [Siniestros y dinero](#se-paga-un-siniestro-y-se-cobra-una-prima) | Detecta fraude, paga sin repetir, exige dos firmas y concilia las primas con el banco |
@@ -96,7 +96,7 @@ Capturas de la demo en marcha, con datos ficticios. Pulsa una imagen para amplia
 | **Suplemento con mucho aumento**. Compara la póliza vigente con lo pedido. | **4 ojos**. Por encima de cierta suma hacen falta dos firmas de personas distintas. |
 | ![Suma asegurada antes y después, con el cambio de prima](docs/capturas/suplemento-cambios.webp) | ![Decisión con dos firmas: una hecha y otra pendiente](docs/capturas/suscripcion-4-ojos.webp) |
 
-**La póliza se emite solo si el bróker acepta.** Aquí ha preferido otra franquicia y ha recibido otra oferta. Contesta con sus palabras; si pone una condición o no está claro, decide una persona.
+**La póliza se emite solo si el bróker acepta.** Aquí ha preferido otra franquicia y ha recibido otra oferta. Contesta con sus palabras. También puede cambiar la fecha, el pago o una cobertura si las reglas lo admiten; con cualquier otra condición, o si no está claro, decide una persona.
 
 <img src="docs/capturas/oferta.webp" alt="Segunda oferta a un bróker, con su prima, la franquicia que ha pedido y la oferta anterior" width="480">
 
@@ -419,7 +419,7 @@ Sin IA en ningún paso.
 | --- | --- |
 | `make check` | Todo lo que pasa CI: estilo, tests, evals, especificaciones y compilación del portal |
 | `make test` | Reglas, 4 ojos, idempotencia, Kill Switch, cifrado y workflows sobre un servidor de Temporal real |
-| `make eval` | Los 25 casos del Golden Dataset, los 26 de lectura, los 11 de Investigación, los 43 de Clasificación y las 258 preguntas a los agentes de apoyo. Una aprobación indebida o un dato inventado lo bloquean |
+| `make eval` | Los 25 casos del Golden Dataset, los 26 de lectura, los 11 de Investigación, los 43 de Clasificación y las 284 preguntas a los agentes de apoyo. Una aprobación indebida o un dato inventado lo bloquean |
 | `make gates` | Rompe 22 reglas a propósito y exige que cada control lo detecte |
 | `make demo` | Todos los flujos por API, sobre la plataforma arrancada |
 | `make load` | 100 Expedientes a la vez: ritmo, colas, conexiones y que no se repiten pagos ni archivos |

@@ -24,6 +24,7 @@ import {
   type Section,
   type SectionKey,
   type Trial,
+  coversOf,
 } from "./model";
 import { FieldsEditor } from "./own-fields";
 import { PriceEditor } from "./price";
@@ -193,7 +194,7 @@ export function Editor({
             <DerivedEditor line={line} facts={facts} update={updateLine} />
           </>
         )}
-        <TermsEditor section={key} line={line} terms={section.condiciones} covers={line?.condiciones.coberturas as string[] | undefined} update={(change) => update((s) => change(s.condiciones))} />
+        <TermsEditor section={key} line={line} terms={section.condiciones} covers={line && coversOf(line, key)} update={(change) => update((s) => change(s.condiciones))} />
         <CasesEditor
           section={section}
           info={info}

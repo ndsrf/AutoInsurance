@@ -10,9 +10,19 @@ from datetime import date
 from typing import Any
 
 from .. import lines
-from ..contracts import Decision, DocType, Evidence, Extraction, Fit, Gap, ProductTerms, Rating, Route
+from ..contracts import (
+    Decision,
+    DocType,
+    Evidence,
+    Extraction,
+    Fit,
+    Gap,
+    ProductTerms,
+    Rating,
+    Route,
+)
 from ..lookups import LINE_LOOKUPS
-from ..rulebook import LOOKUP_FACTS, Line, Package, line_of, section_of
+from ..rulebook import LOOKUP_FACTS, Covers, Line, Package, line_of, section_of
 from . import claims, contract, engine, fitting
 from .engine import Data, Fired, judge
 from .fitting import says
@@ -149,31 +159,40 @@ def doubts(
 
 
 def underwrite(
-    kind: str, ex: Extraction, enrichment: dict[str, Any], package: Package, minimum: float
+    kind: str,
+    ex: Extraction,
+    enrichment: dict[str, Any],
+    package: Package,
+    minimum: float,
+    covers: Covers | None = None,
 ) -> tuple[Rating | None, Decision]:
     """Prima y decisión de una solicitud, con lo que ha entendido el agente de Encaje (`enrichment["fits"]`).
 
     Se decide también con las palabras tal cual. Si no sale lo mismo, la prima es la del agente y decide una persona."""
-    rating, said = _underwrite(kind, ex, enrichment, package, minimum)
+    rating, said = _underwrite(kind, ex, enrichment, package, minimum, covers)
     if not (fits := fitting.of(enrichment.get("fits"))):
         return rating, said
     literal = {k: v for k, v in enrichment.items() if k != "fits"}
-    other, written = _underwrite(kind, ex, literal, package, minimum)
+    other, written = _underwrite(kind, ex, literal, package, minimum, covers)
     labels = fitting.labels(section_of(kind), package)
     return rating, fitting.agree(said, written, (rating, said) == (other, written), fits, labels)
 
 
 def _underwrite(
-    kind: str, ex: Extraction, enrichment: dict[str, Any], package: Package, minimum: float
+    kind: str,
+    ex: Extraction,
+    enrichment: dict[str, Any],
+    package: Package,
+    minimum: float,
+    covers: Covers | None = None,
 ) -> tuple[Rating | None, Decision]:
     """Sin todos los datos no hay prima."""
     section, risk, fits = section_of(kind), risk_values(ex), fitting.of(enrichment.get("fits"))
     data = risk_data(kind, risk, enrichment, package, _unclear(ex))
     # Sin lo que siempre da una Consulta tampoco hay prima, aunque la solicitud esté completa.
     unanswered = any(not package.facts(section)[name].may_miss for name in data.unknown)
-    verdict = judge(
-        section, package, data, complete=not (unanswered or incomplete(kind, risk, package, fits))
-    )
+    complete = not (unanswered or incomplete(kind, risk, package, fits))
+    verdict = judge(section, package, data, complete=complete, covers=covers)
     rejects = _trusted(section, package, verdict.of("rechazar"), ex, minimum)
     if rejects and not package.section(section).proposes_rejection:
         return verdict.rating, Decision(route=Route.AUTO_REJECT, reasons=rejects)

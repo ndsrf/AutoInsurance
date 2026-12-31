@@ -149,6 +149,21 @@ await step("Una condición no emite la póliza: la ve quien lleva el expediente,
   await as("ana.underwriter");
 });
 
+await step("Un cambio de la lista de Reglas: otra oferta sin que la vea una persona", async () => {
+  const id = await launch("Property auto-aprobable");
+  await main.getByText("Todos", { exact: true }).first().click();
+  await item(id).getByText("Oferta enviada").waitFor();
+  await item(id).click();
+  await main.getByText("Si pide uno de estos cambios, recibe otra oferta").waitFor();
+  await answerOffer(id, "Quita Cristales");
+  await main.getByRole("heading", { name: "Oferta 2" }).waitFor();
+  await main.getByText("Incendio, Agua, Robo", { exact: true }).waitFor();
+  await main.getByText("Ofertas anteriores").click();
+  await shot("41-oferta-con-un-cambio-del-broker");
+  await answerOffer(id, "Acepta", 2);
+  await item(id).getByText("Pendiente de firma").waitFor();
+});
+
 await step("Un correo suplantado y un remitente desconocido se rechazan", async () => {
   await simulator.getByLabel("Suplantado").check();
   await mail("01_property_auto_aprobable.pdf");

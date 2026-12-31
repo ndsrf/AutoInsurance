@@ -131,6 +131,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   que necesite un sí del bróker hereda de `OfferWorkflow` ([ADR 023](docs/adr/023-oferta-antes-de-emitir.md)).
 - **Vencimiento, pago, impuestos y personas son datos del contrato,** iguales en todos los ramos: se leen con `contract_specs`, los revisa `backend/aip/rules/contract.py` y los recibos salen de
   `backend/aip/rules/billing.py`. `premium` es siempre la prima neta de un año ([ADR 027](docs/adr/027-datos-del-contrato.md)).
+- **Lo que el bróker puede cambiar en una Oferta sin una persona** es la lista `cambios_del_broker` de cada Ramo. Se compara y se aplica en `backend/aip/rules/changes.py`, y las reglas vuelven a decidir
+  con el cambio hecho ([ADR 028](docs/adr/028-cambios-sencillos-en-la-oferta.md)). Un tipo de cambio nuevo se añade ahí, en `OFFER_SCHEMA` y en el prompt.
 - **Preguntas solo sabe lo que escribe `backend/aip/dossier.py`** y lo que hay en los documentos. Un dato nuevo del Expediente que interese a quien decide se añade ahí, como una frase que se pueda citar
   ([ADR 025](docs/adr/025-preguntar-al-expediente.md)).
 - **Aprendizaje propone y no aplica.** Lo que enseña una corrección y cuándo hay bastantes está en `backend/aip/rules/learning.py`. Las correcciones que examinan un cambio no se enseñan nunca al agente que lo propone

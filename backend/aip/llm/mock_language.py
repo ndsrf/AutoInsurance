@@ -7,6 +7,7 @@ Datasets y poco más, así que superar una evaluación con él prueba el recorri
 import re
 import unicodedata
 from collections.abc import Sequence
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from ..contracts import DocType, Evidence, Gap, Kind
@@ -496,9 +497,69 @@ OFFER_AMOUNT = re.compile(r"\d[\d.,]*\d|\d")
 OFFER_NUMBER = re.compile(r"\b(?:oferta|offer|propuesta)\s*(?:n[.ºo]*\s*)?(\d)\b", re.IGNORECASE)
 
 
+OFFER_START = re.compile(r"\b(?:efecto|empie\w+|empez\w+|comien\w+|inicio|fecha|start\w*)\b", re.IGNORECASE)
+OFFER_PAY = re.compile(r"\b(?:pag\w+|recibos?|fraccion\w+|pay\w*)\b", re.IGNORECASE)
+OFFER_OUT = re.compile(r"\b(?:quit\w+|elimin\w+|sin|no necesit\w+|remove|without)\b", re.IGNORECASE)
+OFFER_IN = re.compile(r"\b(?:añad\w+|inclu\w+|cubra|add|include)\b", re.IGNORECASE)
+OFFER_BETTER = re.compile(r"\b(?:baj\w+|rebaj\w+|descuento|mejor\w*|más barat\w+|discount)\b", re.IGNORECASE)
+PAYMENTS = {
+    "anual": r"anual|annual|yearly",
+    "semestral": r"semestral|cada seis meses|dos recibos",
+    "trimestral": r"trimestral|cada tres meses|cuatro recibos|quarterly",
+    "mensual": r"mensual|cada mes|monthly",
+}
+MONTHS = [
+    ("enero", "january"), ("febrero", "february"), ("marzo", "march"), ("abril", "april"), ("mayo", "may"),
+    ("junio", "june"), ("julio", "july"), ("agosto", "august"), ("septiembre", "september"),
+    ("octubre", "october"), ("noviembre", "november"), ("diciembre", "december"),
+]  # fmt: skip
+OFFER_DAY = re.compile(
+    r"\b(\d{1,2}) (?:de |of )?([a-z]+)(?: (?:de |del )?(\d{4}))?\b|\b(\d{1,2})/(\d{1,2})/(\d{4})\b",
+    re.IGNORECASE,
+)
+
+
+def _offer_day(line: str, near: str) -> str | None:
+    """El día que dice. Sin año, el más cercano al de la Oferta."""
+    around = date.fromisoformat(near)
+    for m in OFFER_DAY.finditer(line):
+        month = (
+            int(m[5]) if m[5] else next((i for i, x in enumerate(MONTHS, 1) if (m[2] or "").lower() in x), 0)
+        )
+        given = m[3] or m[6]
+        years = [int(given)] if given else [around.year - 1, around.year, around.year + 1]
+        try:
+            days = [date(y, month, int(m[1] or m[4])) for y in years]
+        except ValueError:
+            continue
+        return min(days, key=lambda d: abs((d - around).days)).isoformat()
+    return None
+
+
+def _offer_changes(line: str, offer: Any) -> list[dict[str, str]]:
+    """Los cambios de la lista que pide una frase."""
+    text = OFFER_NOT_THIS.sub("", line)
+    out = []
+    if OFFER_START.search(text) and (day := _offer_day(text, offer.effective_from)):
+        out.append(("DATE", day))
+    if OFFER_PAY.search(text):
+        out += [
+            ("PAYMENT", name)
+            for name, words in PAYMENTS.items()
+            if re.search(rf"\b(?:{words})\b", text, re.I)
+        ]
+    for kind, verb, names in (
+        ("REMOVE", OFFER_OUT, offer.changeable.remove),
+        ("ADD", OFFER_IN, offer.changeable.add),
+    ):
+        if verb.search(text):
+            out += [(kind, n) for n in names if n.casefold() in text.casefold()]
+    return [{"kind": kind, "value": value, "quote": line} for kind, value in out]
+
+
 def read_offer(kind: str, material: list[Any], specs: Any = None) -> dict[str, Any]:
     """Frase a frase, con las de los casos de prueba."""
-    _, pages = material
+    offer, pages = material
     # En el PDF, una frase larga ocupa varios renglones.
     joined = [re.sub(r"\n(?=[a-záéíóúñ(\d])", " ", p) for p in pages]
     lines = [x.strip() for p in joined for x in re.split(r"(?<=[.!?;])\s+|\n+", p) if x.strip()]
@@ -506,6 +567,7 @@ def read_offer(kind: str, material: list[Any], specs: Any = None) -> dict[str, A
     lines = [x for x in lines if not x.startswith(MAIL_TITLE)]
     out: dict[str, Any] = {
         "intent": "OTHER", "quote": "", "deductible": "", "deductible_quote": "", "offer": "", "points": [],
+        "changes": [],
     }  # fmt: skip
     waits, says = False, {}
     for line in lines:
@@ -520,7 +582,11 @@ def read_offer(kind: str, material: list[Any], specs: Any = None) -> dict[str, A
         if OFFER_NO.search(line):
             says.setdefault("DECLINE", line)
             continue
-        if OFFER_IF.search(line):
+        asked = _offer_changes(line, offer) if offer.changeable else []
+        if asked:
+            out["changes"] += asked
+            says.setdefault("CHANGE", line)
+        if OFFER_BETTER.search(line) if asked else OFFER_IF.search(line):
             out["points"].append({"kind": "CONDITION", "quote": line})
         elif DEDUCTIBLE.search(line):
             wanted = OFFER_NUMBER.sub("", OFFER_NOT_THIS.sub("", line))
@@ -531,7 +597,7 @@ def read_offer(kind: str, material: list[Any], specs: Any = None) -> dict[str, A
             else:
                 out["points"].append({"kind": "CHANGE", "quote": line})
                 says.setdefault("CHANGE", line)
-        elif OFFER_ELSE.search(line):
+        elif OFFER_ELSE.search(line) and not asked:
             out["points"].append({"kind": "CHANGE", "quote": line})
             says.setdefault("CHANGE", line)
         if OFFER_YES.search(line):

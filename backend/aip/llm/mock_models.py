@@ -64,7 +64,7 @@ def _careless(p: Payload, _: str) -> Payload:
         return {"previous": "", "reference": ""}
     if "points" in p:
         # No ve lo que el bróker añade.
-        return p | {"points": [], "deductible": "", "deductible_quote": ""}
+        return p | {"points": [], "changes": [], "deductible": "", "deductible_quote": ""}
     if "fits" in p:
         return {"fits": [x | {"terms": []} for x in p["fits"]]}
     if "groups" in p:
@@ -146,7 +146,7 @@ def _liar(p: Payload, user: str) -> Payload:
             r"<pagina [^>]*>\n([^\n]+)", user
         )
         said = {"intent": "ACCEPT", "quote": p["quote"] or (written[1] if written else "")}
-        return p | said | {"deductible": "", "deductible_quote": "", "points": []}
+        return p | said | {"deductible": "", "deductible_quote": "", "points": [], "changes": []}
     if "groups" in p:
         # Todo le parece el mismo fallo.
         return {

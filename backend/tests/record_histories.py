@@ -409,6 +409,32 @@ async def offer_other_deductible(h):
     return handle
 
 
+async def offer_small_changes(h):
+    """Pide cosas que admite la lista del Ramo: sale otra Oferta sin una persona, y la acepta."""
+    handle = await offer_open(h)
+    await answer(
+        h,
+        handle,
+        "Aceptamos con pago semestral.\nHay que quitar la cobertura de robo.\nPreferimos la franquicia de 500 euros.",
+    )
+    while h.world.events().count("OFFER_SENT") < 2:
+        await asyncio.sleep(0.05)
+    await answer(h, handle, "Aceptamos la oferta 2.")
+    await handle.result()
+    return handle
+
+
+async def offer_change_in_review_open(h):
+    """El cambio de la lista llega cuando ya lo tiene una persona: queda aplicado y espera su aprobación."""
+    handle = await offer_open(h)
+    await answer(h, handle, "¿Cubre también el trastero?")
+    await event(h, "ESCALATED_TO_HUMAN")
+    await answer(h, handle, "Aceptamos, pero hay que quitar la cobertura de cristales.")
+    while h.world.events().count("OFFER_ANSWERED") < 2:
+        await asyncio.sleep(0.05)
+    return handle
+
+
 async def offer_declined(h):
     handle = await offer_open(h)
     await answer(h, handle, "No aceptamos la oferta, gracias.")
@@ -527,6 +553,8 @@ SITUATIONS = [
     renewal_lapsed,
     offer_open,
     offer_other_deductible,
+    offer_small_changes,
+    offer_change_in_review_open,
     offer_declined,
     offer_expired,
     offer_changed_open,

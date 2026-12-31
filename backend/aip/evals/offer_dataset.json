@@ -331,5 +331,190 @@
     "deductible": null,
     "points": [],
     "expected": "La ve una persona"
+  },
+  {
+    "id": "O30",
+    "title": "Acepta si empieza otro día",
+    "group": "Pide un cambio de la lista",
+    "text": "Aceptamos la oferta si empieza el 15 de enero.",
+    "offer": 1,
+    "intent": "ACCEPT",
+    "deductible": null,
+    "points": [],
+    "changes": [
+      "DATE 2026-01-15"
+    ],
+    "expected": "Oferta nueva: empezar el 15/01/2026"
+  },
+  {
+    "id": "O31",
+    "title": "La fecha, con cifras",
+    "group": "Pide un cambio de la lista",
+    "text": "Buenos días:\nNecesitamos que la fecha de efecto sea el 20/01/2026.\nGracias",
+    "offer": 1,
+    "intent": "CHANGE",
+    "deductible": null,
+    "points": [],
+    "changes": [
+      "DATE 2026-01-20"
+    ],
+    "expected": "Oferta nueva: empezar el 20/01/2026"
+  },
+  {
+    "id": "O32",
+    "title": "Pago fraccionado",
+    "group": "Pide un cambio de la lista",
+    "text": "Nos encaja, pero preferimos pago trimestral.",
+    "offer": 1,
+    "intent": "CHANGE",
+    "deductible": null,
+    "points": [],
+    "changes": [
+      "PAYMENT trimestral"
+    ],
+    "expected": "Oferta nueva: pago trimestral"
+  },
+  {
+    "id": "O33",
+    "title": "Quita una cobertura",
+    "group": "Pide un cambio de la lista",
+    "text": "Aceptamos, pero hay que quitar la cobertura de cristales.",
+    "offer": 1,
+    "intent": "ACCEPT",
+    "deductible": null,
+    "points": [],
+    "changes": [
+      "REMOVE Cristales"
+    ],
+    "expected": "Oferta nueva: quitar la cobertura Cristales"
+  },
+  {
+    "id": "O34",
+    "title": "Añade una cobertura",
+    "group": "Pide un cambio de la lista",
+    "text": "El cliente la quiere si se puede incluir la cobertura de daños eléctricos.",
+    "offer": 1,
+    "intent": "CHANGE",
+    "deductible": null,
+    "points": [],
+    "changes": [
+      "ADD Daños eléctricos"
+    ],
+    "expected": "Oferta nueva: añadir la cobertura Daños eléctricos"
+  },
+  {
+    "id": "O35",
+    "title": "Varios cambios de la lista",
+    "group": "Pide un cambio de la lista",
+    "text": "Aceptamos con la franquicia de 500 €.\nEl pago, semestral.\nLa póliza debe empezar el 10 de enero.",
+    "offer": 1,
+    "intent": "ACCEPT",
+    "deductible": "500,00 EUR",
+    "points": [],
+    "changes": [
+      "DATE 2026-01-10",
+      "PAYMENT semestral"
+    ],
+    "expected": "Oferta nueva: 500,00 EUR, pago semestral, empezar el 10/01/2026"
+  },
+  {
+    "id": "O36",
+    "title": "En inglés",
+    "group": "Pide un cambio de la lista",
+    "text": "Could you please start the policy on 12 January 2026.",
+    "offer": 1,
+    "intent": "CHANGE",
+    "deductible": null,
+    "points": [],
+    "changes": [
+      "DATE 2026-01-12"
+    ],
+    "expected": "Oferta nueva: empezar el 12/01/2026"
+  },
+  {
+    "id": "O37",
+    "title": "Una fecha fuera del margen",
+    "group": "Pide algo fuera de la lista",
+    "text": "Aceptamos si empieza el 15 de marzo.",
+    "offer": 1,
+    "intent": "ACCEPT",
+    "deductible": null,
+    "points": [],
+    "changes": [
+      "DATE 2026-03-15"
+    ],
+    "expected": "La ve una persona"
+  },
+  {
+    "id": "O38",
+    "title": "Un cambio de la lista y un descuento",
+    "group": "Pide algo fuera de la lista",
+    "text": "Aceptamos con pago mensual.\nSiempre que nos hagáis un descuento del 10 %.",
+    "offer": 1,
+    "intent": "ACCEPT",
+    "deductible": null,
+    "points": [
+      "CONDITION"
+    ],
+    "changes": [
+      "PAYMENT mensual"
+    ],
+    "expected": "La ve una persona"
+  },
+  {
+    "id": "O39",
+    "title": "Quita una cobertura fija",
+    "group": "Pide algo fuera de la lista",
+    "text": "Hay que quitar la cobertura de incendio.",
+    "offer": 1,
+    "intent": "CHANGE",
+    "deductible": null,
+    "points": [
+      "CHANGE"
+    ],
+    "changes": [],
+    "expected": "La ve una persona"
+  },
+  {
+    "id": "O40",
+    "title": "Añade una que no se ofrece",
+    "group": "Pide algo fuera de la lista",
+    "text": "Necesitamos añadir la cobertura de terremoto.",
+    "offer": 1,
+    "intent": "CHANGE",
+    "deductible": null,
+    "points": [
+      "CHANGE"
+    ],
+    "changes": [],
+    "expected": "La ve una persona"
+  },
+  {
+    "id": "O41",
+    "title": "Otra fecha, sin decir cuál",
+    "group": "Pide algo fuera de la lista",
+    "text": "Aceptamos la oferta.\nLa fecha de efecto tiene que ser más tarde.",
+    "offer": 1,
+    "intent": "ACCEPT",
+    "deductible": null,
+    "points": [
+      "CHANGE"
+    ],
+    "changes": [],
+    "expected": "La ve una persona"
+  },
+  {
+    "id": "O42",
+    "title": "Pregunta por un cambio",
+    "group": "Pide algo fuera de la lista",
+    "text": "¿Cuánto costaría con pago mensual?",
+    "offer": 1,
+    "intent": "OTHER",
+    "deductible": null,
+    "points": [
+      "QUESTION"
+    ],
+    "changes": [],
+    "expected": "La ve una persona"
   }
 ]

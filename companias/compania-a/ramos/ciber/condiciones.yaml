@@ -12,3 +12,8 @@ formas_de_pago: {semestral: 0.02, trimestral: 0.03}
 # Cifras de España para la demo: compruébalas con tu asesoría fiscal antes de usarlas.
 impuestos:
   - {nombre: Impuesto sobre las Primas de Seguros, sobre: prima, vale: 0.08}
+# Lo que el bróker puede pedir al contestar a una oferta sin que lo vea nadie. Lo demás lo decide una persona.
+cambios_del_broker:
+  efecto_dias: 30                # antes o después de la fecha aprobada
+  forma_de_pago: sí
+  quitar_coberturas: {Rescate: 0.9}

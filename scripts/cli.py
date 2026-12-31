@@ -135,12 +135,18 @@ def evidence(c: dict[str, Any]) -> dict[str, Any]:
                 "estado": o["status"],
                 "prima": o["premium"],
                 "franquicia": o["deductible"],
+                "empieza": o["effective_from"],
                 "vence": o.get("effective_to"),
+                "coberturas": o["coverages"],
+                "pago": (o.get("billing") or {}).get("frequency"),
                 "total_a_pagar": (o.get("billing") or {}).get("total"),
                 "recibos": {r["due"]: r["total"] for r in (o.get("billing") or {}).get("receipts", [])},
                 "otras_franquicias": {f"{q['deductible']:g}": q["premium"] for q in o["options"]},
                 "hasta": o["valid_until"],
-                "contesta": {k: o["answer"][k] for k in ("intent", "quote", "deductible", "points")}
+                "puede_cambiar": o.get("changeable"),
+                "contesta": {
+                    k: o["answer"].get(k) for k in ("intent", "quote", "deductible", "changes", "points")
+                }
                 if o["answer"]
                 else None,
             }

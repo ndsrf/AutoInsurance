@@ -539,6 +539,15 @@ class Quote(BaseModel):
     total: float | None = None  # con recargos e impuestos, durante todo el contrato. Desde la versión 17
 
 
+class Changeable(BaseModel):
+    """Lo que el bróker puede cambiar en una Oferta sin que lo vea nadie. Sale de las reglas del Ramo."""
+
+    dates: tuple[str, str] | None = None  # entre qué días puede empezar
+    payments: list[str] = []
+    remove: list[str] = []
+    add: list[str] = []
+
+
 class Proposal(BaseModel):
     """Lo que se quiere ofrecer. No supone que sea una solicitud nueva."""
 
@@ -556,6 +565,7 @@ class Proposal(BaseModel):
     valid_to: str | None = None  # nunca más allá de este momento, en ISO y con zona horaria
     automatic: bool = False  # la aprueban las reglas, sin una persona
     until_then: str = "No emitimos la póliza hasta que acepte."
+    changeable: Changeable | None = None  # desde la versión 18, en una solicitud
 
     def priced(self) -> dict[float, float]:
         return {self.deductible: self.premium} | {q.deductible: q.premium for q in self.options}
@@ -577,6 +587,14 @@ class OfferPoint(BaseModel):
     quote: str
 
 
+class OfferChange(BaseModel):
+    """Un cambio de los que las reglas pueden admitir, con el valor que pide. Si se admite lo dice `rules/changes.py`."""
+
+    kind: Literal["DATE", "PAYMENT", "ADD", "REMOVE"]
+    value: str  # el día en ISO, la forma de pago o el nombre de la cobertura
+    quote: str
+
+
 class OfferReading(BaseModel):
     """Lo que el agente de Ofertas entiende de una respuesta. No decide: lo hace `rules/offers.py`."""
 
@@ -585,6 +603,7 @@ class OfferReading(BaseModel):
     deductible: float | None = None  # la Franquicia que pide, con su cifra en el texto
     number: int | None = None  # la Oferta a la que dice que contesta
     points: list[OfferPoint] = []
+    changes: list[OfferChange] = []
     unread: bool = False  # hay páginas que no se han podido leer
     step: StepUse | None = None
 
@@ -601,6 +620,7 @@ class Offer(BaseModel):
     effective_from: str
     effective_to: str | None = None
     billing: Billing | None = None
+    changeable: Changeable | None = None
     automatic: bool
     text: str
     sent_at: str

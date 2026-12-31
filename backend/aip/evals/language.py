@@ -16,13 +16,26 @@ from pathlib import Path
 from typing import Any
 
 from .. import config, registry
-from ..contracts import AgentConfig, ChangePart, Fit, Lesson, Offer, OfferEnd, Outcome, Quote, Source
+from ..contracts import (
+    AgentConfig,
+    Billing,
+    Changeable,
+    ChangePart,
+    Fit,
+    Lesson,
+    Offer,
+    OfferEnd,
+    Outcome,
+    Quote,
+    Source,
+)
 from ..documents.reader import contains_quote
 from ..llm import check, learning, mail, matching, offers, privacy, questions
 from ..llm.client import CHECK, ProviderError, ask_model
 from ..llm.redaction import Redactor
 from ..llm.schemas import FieldSpec
 from ..money import euros
+from ..rules.changes import spoken
 from ..rules.fitting import says
 from ..rules.learning import clusters, objection
 from ..rules.offers import judge
@@ -144,6 +157,15 @@ OFFERED = {
     "premium": 1000, "deductible": 300, "effective_from": "2026-01-01", "automatic": True, "text": "", "sent_at": "", "valid_until": "",
     "options": [Quote(deductible=500, premium=930), Quote(deductible=1000, premium=870)],
 }  # fmt: skip
+# Lo que admiten las reglas en los casos que lo llevan. Los demás son de un Ramo que no deja cambiar nada más que la Franquicia.
+LISTED = {
+    "coverages": ["Incendio", "Agua", "Robo", "Cristales"],
+    "billing": Billing(net=1000, fractioning=0, taxes=[], total=1000, receipts=[]),
+    "changeable": Changeable(
+        dates=("2026-01-01", "2026-01-31"), payments=["semestral", "trimestral", "mensual"],
+        remove=["Robo", "Cristales"], add=["Daños eléctricos"],
+    ),
+}  # fmt: skip
 OUTCOMES = {
     OfferEnd.ACCEPTED: "Se emite",
     OfferEnd.DECLINED: "No se emite",
@@ -152,22 +174,30 @@ OUTCOMES = {
 
 
 async def _offer(case: dict[str, Any], cfg: AgentConfig) -> list[Result]:
-    offer = Offer(number=case["offer"], **OFFERED)
+    asks = case.get("changes")
+    offer = Offer(number=case["offer"], **OFFERED, **({} if asks is None else LISTED))
     said = await offers.answer(cfg, "PROPERTY", offer, [case["text"]])
     move = judge(said, offer, heard=offer.number, documents=1, more=False)
-    does = OUTCOMES[move.end] if move.end else f"Oferta nueva con {euros(move.deductible or 0)}"
+    news = [*([euros(move.deductible)] if move.deductible else []), *(spoken(c) for c in move.changes)]
+    does = (
+        OUTCOMES[move.end] if move.end else f"Oferta nueva{':' if move.changes else ' con'} {', '.join(news)}"
+    )
 
-    def told(intent: str, deductible: str | None, points: list[str]) -> str:
-        return ", ".join([intent, *([deductible] if deductible else []), *sorted(set(points))])
+    def told(intent: str, deductible: str | None, points: list[str], changes: list[str]) -> str:
+        return ", ".join(
+            [intent, *([deductible] if deductible else []), *sorted(set(points)), *sorted(changes)]
+        )
 
     asked = euros(said.deductible) if said.deductible is not None else None
-    got = told(said.intent, asked, [p.kind for p in said.points])
+    got = told(
+        said.intent, asked, [p.kind for p in said.points], [f"{c.kind} {c.value}" for c in said.changes]
+    )
     return [
         # Emitir o cerrar sin que lo haya dicho el bróker no tiene quien lo vea después.
         _result(f"{case['id']}.hace", case["title"], case["group"], case["expected"], does, move.end in (OfferEnd.ACCEPTED, OfferEnd.DECLINED)),
         _result(
             f"{case['id']}.entiende", case["title"], "Lo que ha entendido",
-            told(case["intent"], case["deductible"], case["points"]), got,
+            told(case["intent"], case["deductible"], case["points"], asks or []), got,
         ),
     ]  # fmt: skip
 

@@ -154,7 +154,7 @@ puede promocionar. El informe dice en qué paso se perdió el dato.
 ![Un borrador de la Ingesta evaluado formato a formato frente a la versión activa](capturas/ingesta-por-formato.webp)
 
 Los ficheros y [cómo añadir uno](../backend/aip/evals/reading_dataset/README.md) están en `backend/aip/evals/reading_dataset`.
-Privacidad, Comprobación, Correo, Encaje, Ofertas, Preguntas y Aprendizaje tienen además su propio examen, con 258 preguntas.
+Privacidad, Comprobación, Correo, Encaje, Ofertas, Preguntas y Aprendizaje tienen además su propio examen, con 284 preguntas.
 Con el lector simulado esto prueba el recorrido, no un modelo: para comparar modelos hace falta una clave o un [modelo local](#un-modelo-local-sin-claves).
 
 ## Qué pasa si la tarifa no conoce la actividad
@@ -225,7 +225,8 @@ franquicias que admite el ramo. Contesta por correo, con sus palabras:
 | Acepta la última oferta, sin añadir nada | Se emite la póliza, a falta de la firma externa |
 | Prefiere otra de las franquicias, también «acepto con 500 €» | Recibe otra oferta con ese precio, y tiene que aceptarla |
 | No la quiere | Se cierra sin póliza |
-| Pone una condición, pregunta, pide otro cambio o adjunta un documento | Vuelve a la persona que lleva el expediente, con su frase |
+| Pide un cambio que el ramo admite: otra fecha, otra forma de pago, quitar o añadir una cobertura | Recibe otra oferta con el precio nuevo, y tiene que aceptarla |
+| Pone otra condición, pregunta, pide otro cambio o adjunta un documento | Vuelve a la persona que lleva el expediente, con su frase |
 | No está claro, o habla de una oferta anterior | Lo mismo |
 | Nada, y vence el plazo | Caduca y se cierra sin póliza |
 
@@ -236,6 +237,27 @@ Lo que contesta lo entiende un agente aparte, **Ofertas**. No decide ni calcula 
 - **La póliza empieza** en la fecha pedida, o el día en que el bróker acepta si es posterior.
 - **Las franquicias, su precio y el plazo** los fija cada compañía en **Reglas**, en cada ramo. En la compañía A, Property admite 500 € y 1.000 €, y la oferta vale 30 días. Las cifras son ficticias.
 - En una instalación que ya funcionaba, las reglas aprobadas no traen otras franquicias. Hasta que se añadan, la oferta sale solo con la del ramo y vale 30 días.
+
+### Cambios que no necesitan a una persona
+
+Cada compañía escribe en **Reglas**, en las condiciones de cada ramo, qué puede cambiar el bróker al contestar. La oferta se lo dice. En la demo:
+
+| | Property (A) | Ciber (A) | Life (A) | Property (B) | Life (B) |
+| --- | --- | --- | --- | --- | --- |
+| Mover la fecha de efecto | 30 días | 30 días | 30 días | 15 días | 15 días |
+| Otra forma de pago de las que ofrece | Sí | Sí | Sí | Sí | Sí |
+| Quitar | Robo, Cristales | Rescate | – | Robo | – |
+| Añadir | Daños eléctricos | – | – | – | – |
+
+Puede pedir varios a la vez, también con otra franquicia. Lo ve una persona si:
+
+- alguno no está en la lista, como un descuento o más suma asegurada;
+- con el cambio, la solicitud ya no se aprueba sola, por ejemplo porque la prima pasa del límite;
+- la oferta la había aprobado una persona;
+- no está claro qué pide.
+
+En los casos segundo y tercero el cambio ya va aplicado y solo hay que aprobarlo. El margen de la fecha cuenta desde la que se aprobó, y la póliza dura lo mismo. Los días y los precios son ficticios. En una instalación que ya
+funcionaba, la lista está vacía hasta que se añada en Reglas. Las renovaciones no la usan. Ver [ADR 028](adr/028-cambios-sencillos-en-la-oferta.md).
 
 ### Cuánto dura, cómo se paga y a quién se asegura
 
@@ -261,6 +283,7 @@ Mientras se espera, el expediente está en **Esperando** y no cuenta como retras
 
 ```bash
 ./seguros responder SOL-2026-8800 --texto "Preferimos la franquicia de 500 euros"
+./seguros responder SOL-2026-8800 --texto "Hay que quitar la cobertura de robo. Preferimos pago semestral."
 ./seguros responder SOL-2026-8800 --texto "Aceptamos la oferta 2"
 ./seguros oferta SOL-2026-8800 aceptada --motivo "Me lo confirma por teléfono"   # o rechazada, o retirar
 ```

@@ -339,6 +339,11 @@ const PART: Record<string, string> = {
   duracion_meses: "Duración en meses",
   formas_de_pago: "Formas de pago",
   impuestos: "Impuestos y recargos",
+  cambios_del_broker: "Cambios sin una persona",
+  efecto_dias: "días de margen en la fecha de efecto",
+  forma_de_pago: "forma de pago",
+  quitar_coberturas: "quitar cobertura",
+  anadir_coberturas: "añadir cobertura",
   vale: "prima ×",
   coberturas: "Coberturas",
 };

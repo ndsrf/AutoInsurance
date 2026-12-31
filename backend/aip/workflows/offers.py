@@ -94,8 +94,10 @@ class OfferWorkflow(CaseWorkflow):
             move = await self._answer()
             if move.end is not None:
                 break
-            assert move.deductible is not None
-            deductible = move.deductible
+            if move.amended:
+                proposal = self.reproposed(proposal)
+            if move.deductible is not None:
+                deductible = move.deductible
         self._offering = False
         if move.end == OfferEnd.ACCEPTED:
             current_identity.set(signer)
@@ -134,6 +136,21 @@ class OfferWorkflow(CaseWorkflow):
         await self.project("OFFER_ACCEPTED", data=self._offers(), details={"offer": self.current.number})
         return self.current
 
+    # --- Cambios que admiten las reglas (desde la versión 18) ------------------------
+    def weigh(self, move: rules.Move) -> rules.Move:
+        """Lo que pide está en la lista: qué sale con ello. No cambia nada todavía."""
+        return rules.Move(OfferEnd.REVIEW, move.reason, data=True)
+
+    def adopt(self, amended: rules.Amended) -> dict[str, Any]:
+        """El Expediente pasa a llevar esos cambios. Devuelve lo que se proyecta."""
+        self.ex, self.decision = amended.ex, amended.decision
+        self._revision += 1
+        return {"extraction": self.ex.model_dump(mode="json")}
+
+    def reproposed(self, before: Proposal) -> Proposal:
+        """La propuesta después de un cambio."""
+        return before
+
     # --- Enviar --------------------------------------------------------------------
     async def _send(self, proposal: Proposal, deductible: float) -> None:
         self._claimed, self._recorded = False, None
@@ -155,6 +172,7 @@ class OfferWorkflow(CaseWorkflow):
             effective_from=proposal.effective_from,
             effective_to=proposal.effective_to,
             billing=rules.billing(proposal, premium),
+            changeable=proposal.changeable,
             automatic=proposal.automatic,
             text=rules.text(self.case_id, number, proposal, deductible, until),
             sent_at=now.isoformat(),
@@ -233,7 +251,8 @@ class OfferWorkflow(CaseWorkflow):
             why = f"{problem}: falta entender qué contesta el bróker a la oferta {self.current.number}"
             return rules.Move(OfferEnd.REVIEW, why, data=True)
         papers = sum(d.type != DocType.NO_DATA for d in reply.documents)
-        return rules.judge(said, self.current, heard=reply.offer, documents=papers, more=bool(self._inbox))
+        move = rules.judge(said, self.current, heard=reply.offer, documents=papers, more=bool(self._inbox))
+        return self.weigh(move) if move.changes else move
 
     def _keep(self, reply: BrokerReply, said: OfferReading, *, listed: bool = False) -> None:
         """La respuesta queda con los documentos del Expediente y, lo entendido, en la Oferta."""
@@ -249,6 +268,8 @@ class OfferWorkflow(CaseWorkflow):
         data: dict[str, Any] = {}
         look = move.end == OfferEnd.REVIEW and move.data and is_read(self.kind)
         self._notices = []
+        if move.amended:
+            data |= self.adopt(move.amended)
         if look:
             self._revision += 1
             given = await self._read_documents(reply)
@@ -294,16 +315,22 @@ class OfferWorkflow(CaseWorkflow):
         assert self.current
         self._recomputing = True
         said, problem = await self._hear(reply)
-        move = self._judge(reply, said, problem)
-        if move.end not in (OfferEnd.ACCEPTED, OfferEnd.DECLINED):
+        move, data = self._judge(reply, said, problem), {}
+        if move.end not in (OfferEnd.ACCEPTED, OfferEnd.DECLINED) and not move.amended:
             self.offers[-1] = self.current.model_copy(update={"answer": said})
             return await super()._read_reply(reply)
         self._keep(reply, said)
-        self._notices = [f"{move.reason}: regístralo en la oferta"]
+        if move.amended:
+            # Está en la lista del Ramo: ya va aplicado y quien lo revisa solo tiene que aprobar.
+            data = self.adopt(move.amended)
+            self._discard_signatures()
+            self._notices = [move.reason]
+        else:
+            self._notices = [f"{move.reason}: regístralo en la oferta"]
         self._explain()
         await self._enqueue(
             "OFFER_ANSWERED",
-            data={**self._offers(), "replies": self.replies},
+            data={**self._offers(), "replies": self.replies, **data},
             details={"offer": self.current.number, "outcome": move.reason},
         )
         self._recomputing = False

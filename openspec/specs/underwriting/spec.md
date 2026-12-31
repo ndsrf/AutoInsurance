@@ -571,7 +571,7 @@ Prueba: `backend/tests/test_offers.py::test_another_offered_deductible_is_a_new_
 
 ### Requirement: Todo lo demás lo ve una persona
 
-Una condición, una pregunta, otro cambio, un documento adjunto, varios mensajes seguidos, una Oferta anterior o cualquier duda DEBEN (SHALL) llevar el Expediente a la Cola humana, con el motivo.
+Una pregunta, una condición o un cambio que no estén en la lista del Ramo, un documento adjunto, varios mensajes seguidos, una Oferta anterior o cualquier duda DEBEN (SHALL) llevar el Expediente a la Cola humana, con el motivo.
 
 #### Scenario: Solo un sí limpio emite
 
@@ -740,3 +740,55 @@ Prueba: `backend/tests/test_contract.py::test_the_same_nif_is_the_same_person_ho
 - **THEN** no se le piden
 
 Prueba: `backend/tests/test_contract.py::test_a_case_from_before_is_never_asked_for_the_contract`
+
+### Requirement: El bróker pide cambios que las reglas admiten
+
+Si todo lo que pide el bróker está en la lista de cambios de su Ramo y el resultado se aprueba sin una persona, DEBE (SHALL) salir otra Oferta con el precio recalculado. NO DEBE (SHALL NOT) emitirse la póliza con esa respuesta.
+
+#### Scenario: Varios cambios a la vez
+
+- **GIVEN** una Oferta que las reglas aprobaron
+- **WHEN** el bróker acepta si empieza otro día, con otro pago, otra Franquicia y sin una cobertura, todo de la lista
+- **THEN** recibe otra Oferta con todo ello y, si la acepta, la póliza se emite con lo que dice
+
+Prueba: `backend/tests/test_offer_changes.py::test_several_small_changes_end_in_a_policy_without_a_person`
+
+#### Scenario: Una sola cosa fuera de la lista
+
+- **GIVEN** una respuesta con un cambio admitido y otro que no lo está
+- **WHEN** se decide qué hacer
+- **THEN** la ve una persona entera
+
+Prueba: `backend/tests/test_offer_changes.py::test_one_thing_off_the_list_takes_everything_to_a_person`
+
+#### Scenario: El resultado ya no se aprueba solo
+
+- **GIVEN** una cobertura de la lista que sube la prima por encima del límite de la Compañía
+- **WHEN** el bróker la pide
+- **THEN** decide una persona, con el cambio ya aplicado
+
+Prueba: `backend/tests/test_offer_changes.py::test_a_result_the_rules_would_not_approve_goes_to_a_person`
+
+#### Scenario: La Oferta la aprobó una persona
+
+- **GIVEN** una Oferta que aprobó una persona
+- **WHEN** el bróker pide un cambio de la lista
+- **THEN** también lo aprueba una persona, sin volver a escribirlo
+
+Prueba: `backend/tests/test_offer_changes.py::test_a_person_sees_the_changes_to_what_a_person_approved`
+
+#### Scenario: El margen de la fecha
+
+- **GIVEN** una Oferta cuya fecha ya se ha movido
+- **WHEN** el bróker la vuelve a mover
+- **THEN** el margen cuenta desde la fecha que se aprobó, y nunca antes de hoy
+
+Prueba: `backend/tests/test_offer_changes.py::test_the_margin_counts_from_the_date_that_was_approved`
+
+#### Scenario: La duración no cambia
+
+- **GIVEN** una póliza de seis meses
+- **WHEN** cambia su fecha de efecto
+- **THEN** el vencimiento se mueve con ella
+
+Prueba: `backend/tests/test_offer_changes.py::test_moving_the_start_keeps_the_length`

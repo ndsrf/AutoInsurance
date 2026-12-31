@@ -2,7 +2,7 @@
 
 import { Button, Panel } from "../ui";
 import { INPUT, Labelled, ListInput, NumberInput, Order } from "./inputs";
-import { FREQUENCIES, termLabel, type ClaimPaper, type DeductibleOption, type Mapping, type Months, type Payments, type RuleLine, type SectionKey, type Sublimit, type Tax, type Terms } from "./model";
+import { FREQUENCIES, termLabel, type BrokerChanges, type ClaimPaper, type CoverPrice, type DeductibleOption, type Mapping, type Months, type Payments, type RuleLine, type SectionKey, type Sublimit, type Tax, type Terms } from "./model";
 
 const PAPERS: ClaimPaper[] = ["factura", "informe"];
 
@@ -37,6 +37,8 @@ export function TermsEditor({
             return <MonthsEditor key={key} label={label} months={value as Months} onChange={(v) => update((t) => void (t[key] = v))} />;
           if (key === "formas_de_pago")
             return <PaymentsEditor key={key} label={label} offered={value as Payments} onChange={(v) => update((t) => void (t[key] = v))} />;
+          if (key === "cambios_del_broker")
+            return <BrokerChangesEditor key={key} label={label} changes={value as BrokerChanges} covers={covers} onChange={(v) => update((t) => void (t[key] = v))} />;
           if (key === "impuestos")
             return <TaxEditor key={key} label={label} rows={value as Tax[]} onChange={(v) => update((t) => void (t[key] = v))} />;
           if (key === "sublimites")
@@ -121,6 +123,53 @@ function PaymentsEditor({ label, offered, onChange }: { label: string; offered: 
         </div>
       ))}
     </fieldset>
+  );
+}
+
+function BrokerChangesEditor({ label, changes, covers, onChange }: { label: string; changes: BrokerChanges; covers: string[]; onChange: (v: BrokerChanges) => void }) {
+  const set = (change: Partial<BrokerChanges>) => onChange({ ...changes, ...change });
+  return (
+    <fieldset className="space-y-3 sm:col-span-2">
+      <legend className="mb-1 text-sm text-muted">
+        {label}. Recibe otra oferta con su precio y tiene que aceptarla. Si pide algo que no está aquí, o el resultado no se aprueba solo, lo ve una persona.
+      </legend>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        Mover la fecha de efecto hasta
+        <NumberInput required aria-label="Días que puede mover la fecha de efecto" value={changes.efecto_dias} onChange={(efecto_dias) => set({ efecto_dias })} className="w-20!" />
+        días, antes o después. Con 0, no se mueve.
+      </div>
+      <label className="flex items-center gap-1.5 text-sm">
+        <input type="checkbox" checked={changes.forma_de_pago} onChange={(e) => set({ forma_de_pago: e.target.checked })} className="accent-brand" />
+        Cambiar a otra de las formas de pago que se ofrecen
+      </label>
+      <CoverPrices what="quitar" rows={changes.quitar_coberturas} covers={covers} onChange={(quitar_coberturas) => set({ quitar_coberturas })} />
+      <CoverPrices what="añadir" rows={changes.anadir_coberturas} onChange={(anadir_coberturas) => set({ anadir_coberturas })} />
+    </fieldset>
+  );
+}
+
+/** Con `covers`, se elige entre las del ramo. Sin ellas, se escribe una que solo tiene quien la pide. */
+function CoverPrices({ what, rows, covers, onChange }: { what: string; rows: CoverPrice[]; covers?: string[]; onChange: (v: CoverPrice[]) => void }) {
+  const set = (i: number, change: Partial<CoverPrice>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...change } : r)));
+  return (
+    <div className="space-y-2">
+      <p className="text-sm">
+        Coberturas que puede {what}. {covers ? "0,97 deja la prima en el 97 %." : "1,05 la sube un 5 %. Cada una necesita su tipo de siniestro."}
+      </p>
+      {rows.map((r, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
+          {covers ? (
+            <CoverSelect label={`Cobertura que puede ${what} ${i + 1}`} value={r.cobertura} covers={covers} onChange={(cobertura) => set(i, { cobertura })} />
+          ) : (
+            <input aria-label={`Cobertura que puede ${what} ${i + 1}`} required minLength={3} maxLength={60} value={r.cobertura} onChange={(e) => set(i, { cobertura: e.target.value })} className={`${INPUT} flex-1 basis-28`} />
+          )}
+          prima ×
+          <NumberInput required aria-label={`Prima al ${what} la cobertura ${i + 1}`} value={r.vale} onChange={(vale) => set(i, { vale })} className="w-24!" />
+          <Order what={`cobertura que puede ${what}`} index={i} total={rows.length} onRemove={() => onChange(rows.filter((_, j) => j !== i))} />
+        </div>
+      ))}
+      <Button onClick={() => onChange([...rows, { cobertura: "", vale: null }])}>Añadir una que puede {what}</Button>
+    </div>
   );
 }
 

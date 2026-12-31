@@ -546,6 +546,7 @@ export function DecisionForm({ c, reload }: { c: CaseDetail; reload: () => void 
                     {review.proposal.billing.receipts.length === 1 ? "un recibo" : `${review.proposal.billing.receipts.length} recibos`}.
                   </p>
                 )}
+                {!!review.proposal.coverages?.length && <p className="mt-1">Coberturas: {review.proposal.coverages.join(", ")}.</p>}
                 {review.proposal.options.length > 0 && (
                   <p className="mt-1">
                     Podrá cambiar la franquicia de {eur(review.proposal.deductible)} por{" "}

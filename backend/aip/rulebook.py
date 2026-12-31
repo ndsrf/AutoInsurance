@@ -558,6 +558,32 @@ class Tax(Strict):
 Frequency = Literal["anual", "semestral", "trimestral", "mensual"]
 
 
+class Covers(BaseModel):
+    """En qué se aparta una póliza de las coberturas de su Ramo, porque lo ha pedido el bróker."""
+
+    removed: list[str] = []
+    added: list[str] = []
+
+
+class CoverPrice(Strict):
+    cobertura: str = Field(min_length=3, max_length=60, pattern=r"^[^\W\d_][^:{},\n]*$")
+    vale: float  # por cuánto se multiplica la prima
+
+
+def _priced(raw: Any) -> Any:
+    """En el fichero, `{Cristales: 0.97}`."""
+    return [{"cobertura": str(k), "vale": v} for k, v in raw.items()] if isinstance(raw, dict) else raw
+
+
+class BrokerChanges(Strict):
+    """Lo que el bróker puede pedir al contestar a una Oferta sin que lo vea nadie (ADR 028)."""
+
+    efecto_dias: int = Field(default=0, ge=0, le=180)  # antes o después de la fecha aprobada
+    forma_de_pago: bool = False  # cualquiera de las que ofrece el Ramo
+    quitar_coberturas: Annotated[list[CoverPrice], BeforeValidator(_priced)] = []
+    anadir_coberturas: Annotated[list[CoverPrice], BeforeValidator(_priced)] = []
+
+
 class LineTerms(CoverTerms):
     # Las que el bróker puede elegir en vez de la del Ramo sin que lo vea nadie.
     otras_franquicias: Annotated[list[DeductibleOption], BeforeValidator(_amounts)] = []
@@ -568,14 +594,39 @@ class LineTerms(CoverTerms):
     # Las que se ofrecen, con su recargo en proporción a la prima. El pago anual siempre se admite.
     formas_de_pago: dict[Frequency, float] = {}
     impuestos: list[Tax] = Field(default=[], max_length=10)
+    cambios_del_broker: BrokerChanges = BrokerChanges()
 
     @property
     def payments(self) -> dict[str, float]:
         return {"anual": 0.0, **self.formas_de_pago}
 
+    @property
+    def every_cover(self) -> list[str]:
+        """También las que solo tiene quien las pide."""
+        return [*self.coberturas, *(c.cobertura for c in self.cambios_del_broker.anadir_coberturas)]
+
+    def covered(self, covers: Covers) -> list[str]:
+        """Las coberturas con lo que ha pedido el bróker, si estas reglas todavía lo admiten."""
+        optional = {c.cobertura for c in self.cambios_del_broker.quitar_coberturas}
+        gone = optional & set(covers.removed)
+        extra = [c for c in self.every_cover if c not in self.coberturas and c in covers.added]
+        return [*(c for c in self.coberturas if c not in gone), *extra]
+
+    def cover_steps(self, covers: Covers) -> list[dict[str, Any]]:
+        """Lo que eso cambia en la prima, como un paso más de la tarifa."""
+        changes = self.cambios_del_broker
+        without = [("Sin", c) for c in changes.quitar_coberturas if c.cobertura in covers.removed]
+        extra = [("Con", c) for c in changes.anadir_coberturas if c.cobertura in covers.added]
+        return [{"label": f"{w} la cobertura {c.cobertura}", "factor": c.vale} for w, c in without + extra]
+
 
 # Condiciones que un paquete guardado puede no tener, y lo que valen entonces.
-SINCE_CONTRACT = {"duracion_meses": Months().model_dump(), "formas_de_pago": {}, "impuestos": []}
+ADDED_LATER = {
+    "duracion_meses": Months().model_dump(),
+    "formas_de_pago": {},
+    "impuestos": [],
+    "cambios_del_broker": BrokerChanges().model_dump(),
+}
 
 
 class DamageType(Mapped):
@@ -759,8 +810,8 @@ class Package(Strict):
             if content[name] is None:
                 del content[name]
         for line in content["ramos"]:
-            for k in SINCE_CONTRACT:  # igual: sin ellas, la de antes
-                if line["condiciones"][k] == SINCE_CONTRACT[k]:
+            for k in ADDED_LATER:  # igual: sin ellas, la de antes
+                if line["condiciones"][k] == ADDED_LATER[k]:
                     del line["condiciones"][k]
             for f in (line["suma"], *line["campos"]):
                 for k in HINTS:
@@ -1101,8 +1152,9 @@ def _line(line: Line, out: list[str]) -> None:
         check.fail("hay impuestos o recargos repetidos")
     for x in terms.impuestos:
         check.share(x.nombre, x.vale)
+    _broker_changes(terms, check)
     if line.siniestros:
-        _types(line.siniestros.condiciones.tipos, covers, check)
+        _types(line.siniestros.condiciones.tipos, terms.every_cover, check)
     asked = {"tomador": "texto", "nif": "texto"} | {f.id: f.tipo for f in line.campos if f.asked}
     used = [u.consulta for u in line.consultas]
     if set(used) - set(LOOKUP_FACTS) or len(set(used)) < len(used):
@@ -1123,6 +1175,27 @@ def _line(line: Line, out: list[str]) -> None:
     if not line.titulos and len(line.palabras) < 2:
         check.fail("indica algún título o dos palabras con las que reconocer una solicitud")
     out += check.found
+
+
+def _broker_changes(terms: LineTerms, check: _Check) -> None:
+    changes, covers = terms.cambios_del_broker, terms.coberturas
+    if changes.forma_de_pago and not terms.formas_de_pago:
+        check.fail("para cambiar la forma de pago hace falta ofrecer alguna además de la anual")
+    out, extra = changes.quitar_coberturas, changes.anadir_coberturas
+    names = [c.cobertura for c in out]
+    if set(names) - set(covers) or len(set(names)) < len(names):
+        check.fail("las coberturas que se pueden quitar son del ramo, sin repetir")
+    elif covers and set(names) == set(covers):
+        check.fail("no se pueden quitar todas las coberturas: tiene que quedar alguna fija")
+    known = [c.casefold() for c in (*covers, *(c.cobertura for c in extra))]
+    if len(set(known)) < len(known):
+        check.fail("las coberturas que se pueden añadir son otras que las del ramo, sin repetir")
+    for c in (*out, *extra):
+        check.number(f"prima al cambiar {c.cobertura}", c.vale)
+    if any(c.vale > 1 for c in out):
+        check.fail("al quitar una cobertura la prima no puede subir")
+    if any(c.vale < 1 for c in extra):
+        check.fail("al añadir una cobertura la prima no puede bajar")
 
 
 def _types(types: list[DamageType], covers: list[str], check: _Check) -> None:
@@ -1167,7 +1240,7 @@ def problems(p: Package) -> list[str]:
     if not all(types) or len(set(types)) < len(types):
         out.append("Siniestros, condiciones: hay tipos de siniestro vacíos o repetidos")
     for line in p.ramos:
-        if not line.siniestros and (other := [c for c in line.condiciones.coberturas if c not in mapped]):
+        if not line.siniestros and (other := [c for c in line.condiciones.every_cover if c not in mapped]):
             out.append(f"{line.nombre}: ningún tipo de siniestro corresponde a {', '.join(other)}")
     if p.renovaciones and not MIN_NOTICE < p.renovaciones.condiciones.buscar_con_dias <= MAX_NOTICE:
         out.append(

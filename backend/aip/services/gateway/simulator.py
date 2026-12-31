@@ -2,6 +2,7 @@
 
 import random
 import secrets
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -105,7 +106,7 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
             others = [q["deductible"] for q in offer["options"]]
             requests.append(
                 row | {"text": offer["text"], "labels": [], "can_complete": False}
-                | {"offer": offer["number"], "deductibles": others}
+                | {"offer": offer["number"], "deductibles": others, "changes": _asks(offer)}
             )  # fmt: skip
             continue
         asked = c.data["request"]
@@ -116,6 +117,21 @@ async def mailbox(s: Db, ident: Identity = Depends(simulating)) -> dict[str, Any
     names = {s["name"] for s in samples}
     more = [extra for extra, (main, _) in EXTRA_FILES.items() if main in names]
     return {"senders": senders, "samples": samples, "extras": more, "emails": emails, "requests": requests}
+
+
+def _asks(offer: dict[str, Any]) -> list[tuple[str, str]]:
+    """Cambios que admiten las reglas del Ramo, escritos como los pediría un bróker."""
+    can, number, out = offer.get("changeable") or {}, offer["number"], []
+    if dates := can.get("dates"):
+        first, last, start = (date.fromisoformat(d) for d in (*dates, offer["effective_from"]))
+        other = min(start + timedelta(days=7), last)
+        other = other if other != start else first
+        if other != start:
+            said = f"Aceptamos la oferta {number} si empieza el {other:%d/%m/%Y}."
+            out.append(("Prefiere otra fecha", said))
+    out += [(f"Prefiere pago {p}", f"Preferimos pago {p}.") for p in (can.get("payments") or [])[:1]]
+    out += [(f"Quita {c}", f"Hay que quitar la cobertura {c}.") for c in (can.get("remove") or [])[-1:]]
+    return out + [(f"Añade {c}", f"Hay que añadir la cobertura {c}.") for c in (can.get("add") or [])[:1]]
 
 
 def completed(kind: str, seed: str, known: dict[str, Any], own: list[FieldSpec]) -> dict[str, Any]:

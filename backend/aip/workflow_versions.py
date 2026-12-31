@@ -68,6 +68,11 @@ VERSIONS = (
         "workflow-v17",
         "El contrato lleva duración, forma de pago con impuestos y recargos, persona asegurada y beneficiarios",
     ),
+    Version(
+        18,
+        "workflow-v18",
+        "El bróker cambia sin una persona lo que las reglas del Ramo dejan cambiar en su Oferta",
+    ),
 )
 CURRENT = VERSIONS[-1].number
 

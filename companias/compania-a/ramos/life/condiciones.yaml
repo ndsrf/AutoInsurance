@@ -6,3 +6,5 @@ validez_oferta_dias: 30
 duracion_meses: {minimo: 12, maximo: 60}
 formas_de_pago: {semestral: 0.02, trimestral: 0.03, mensual: 0.04}
 # Un seguro de vida está exento del Impuesto sobre las Primas de Seguros.
+# Lo que el bróker puede pedir al contestar a una oferta sin que lo vea nadie. Lo demás lo decide una persona.
+cambios_del_broker: {efecto_dias: 30, forma_de_pago: sí}

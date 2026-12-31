@@ -55,6 +55,8 @@ export interface Review {
     effective_from?: string;
     effective_to?: string | null;
     billing?: Billing;
+    /** Desde la versión 18: el bróker puede haber cambiado alguna. */
+    coverages?: string[];
   };
 }
 
@@ -93,6 +95,8 @@ export interface Offer extends Quote {
   effective_from: string;
   effective_to?: string | null;
   billing?: Billing | null;
+  /** Lo que el bróker puede cambiar sin que lo vea nadie. */
+  changeable?: { dates: [string, string] | null; payments: string[]; remove: string[]; add: string[] } | null;
   text: string;
   sent_at: string;
   valid_until: string;
@@ -101,6 +105,7 @@ export interface Offer extends Quote {
     intent: string;
     quote: string;
     points: { kind: "CHANGE" | "CONDITION" | "QUESTION"; quote: string }[];
+    changes?: { kind: "DATE" | "PAYMENT" | "ADD" | "REMOVE"; value: string; quote: string }[];
   } | null;
 }
 

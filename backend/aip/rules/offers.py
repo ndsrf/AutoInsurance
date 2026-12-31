@@ -9,10 +9,11 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from .. import config
-from ..contracts import Billing, Offer, OfferEnd, OfferReading, Proposal, Quote
+from ..contracts import Billing, Changeable, Offer, OfferChange, OfferEnd, OfferReading, Proposal, Quote
 from ..money import euros
 from ..rulebook import DeductibleOption
 from .billing import bill
+from .changes import Amended, objection, spoken
 
 # A partir de aquí, el siguiente cambio lo atiende una persona. También corta un bucle entre dos respuestas automáticas.
 MAX_OFFERS = 5
@@ -25,11 +26,13 @@ POINTS = {
 
 @dataclass(frozen=True)
 class Move:
-    """Qué se hace con una respuesta. Sin `end`, sale otra Oferta con la Franquicia `deductible`."""
+    """Qué se hace con una respuesta. Sin `end`, sale otra Oferta con la Franquicia `deductible` y los `changes`."""
 
     end: OfferEnd | None
     reason: str = ""
-    deductible: float | None = None
+    deductible: float | None = None  # None: la misma
+    changes: tuple[OfferChange, ...] = ()
+    amended: Amended | None = None  # el Expediente con esos cambios, también si después lo ve una persona
     # Puede traer datos del Expediente: hay que leerla como cualquier otra respuesta del bróker.
     data: bool = False
 
@@ -91,6 +94,17 @@ def day(iso: str) -> str:
     return datetime.fromisoformat(iso).astimezone(ZoneInfo(config.TIMEZONE)).strftime("%d/%m/%Y a las %H:%M")
 
 
+def _changes(c: Changeable) -> list[str]:
+    """Lo que puede pedir sin esperar a nadie, escrito para el bróker."""
+    out = []
+    if c.dates:
+        out.append(f"Empezar entre el {day(c.dates[0])} y el {day(c.dates[1])}")
+    if c.payments:
+        out.append(f"Pago {' o '.join(c.payments)}")
+    out += [f"Quitar la cobertura {name}" for name in c.remove]
+    return out + [f"Añadir la cobertura {name}" for name in c.add]
+
+
 def text(case_id: str, number: int, p: Proposal, deductible: float, valid_until: str) -> str:
     premium = p.priced()[deductible]
     bills = billing(p, premium)
@@ -117,6 +131,9 @@ def text(case_id: str, number: int, p: Proposal, deductible: float, valid_until:
             for q in others
         )
         out.append(f"También puede elegir otra franquicia:\n{listed}")
+    if p.changeable:
+        listed = "\n".join(f"- {x}" for x in _changes(p.changeable))
+        out.append(f"Si nos pide alguno de estos cambios, le enviamos otra oferta con su precio:\n{listed}")
     out.append(
         f"{p.until_then} Responda a este correo conservando la referencia "
         f"{case_id} en el asunto y díganos si acepta la oferta {number}, si prefiere otra franquicia o si "
@@ -145,19 +162,38 @@ def judge(said: OfferReading, offer: Offer, *, heard: int | None, documents: int
     if more:
         return Move(OfferEnd.REVIEW, f"El bróker ha enviado varios mensajes seguidos sobre {which}")
     other = said.deductible is not None and said.deductible != offer.deductible
-    if said.intent == "DECLINE" and said.deductible is None:
+    if said.changes and said.intent in ("ACCEPT", "CHANGE"):
+        return _change(said, offer, other)
+    if said.intent == "DECLINE" and said.deductible is None and not said.changes:
         return Move(OfferEnd.DECLINED, f"El bróker rechaza {which}")
-    if said.intent == "ACCEPT" and not other:
+    if said.intent == "ACCEPT" and not other and not said.changes:
         return Move(OfferEnd.ACCEPTED, f"El bróker acepta {which}")
     if said.intent in ("ACCEPT", "CHANGE") and other:
-        # También si dice que la acepta «con» esa Franquicia: lo que se emite es siempre una Oferta que ya ha visto.
-        assert said.deductible is not None
-        if said.deductible not in {q.deductible for q in offer.options}:
-            asked = euros(said.deductible)
-            return Move(OfferEnd.REVIEW, f"El bróker pide una franquicia de {asked}, que este ramo no ofrece")
-        if offer.number >= MAX_OFFERS:
-            return Move(OfferEnd.REVIEW, f"El bróker ha pedido ya {MAX_OFFERS} cambios")
-        return Move(None, f"El bróker pide una franquicia de {euros(said.deductible)}", said.deductible)
+        return _change(said, offer, other)
     if said.intent == "CHANGE":
         return Move(OfferEnd.REVIEW, f"El bróker pide un cambio sobre {which}", data=True)
     return Move(OfferEnd.REVIEW, f"No está claro si el bróker acepta {which}", data=True)
+
+
+def _change(said: OfferReading, offer: Offer, other: bool) -> Move:
+    """Todo lo que pide tiene que estar en la lista: si algo no lo está, una persona ve la respuesta entera.
+
+    También si dice que la acepta «con» ese cambio: lo que se emite es siempre una Oferta que ya ha visto."""
+    asked = euros(said.deductible) if other and said.deductible is not None else None
+    if asked and said.deductible not in {q.deductible for q in offer.options}:
+        return Move(
+            OfferEnd.REVIEW,
+            f"El bróker pide una franquicia de {asked}, que este ramo no ofrece",
+            data=bool(said.changes),
+        )
+    if why := objection(said.changes, offer):
+        return Move(OfferEnd.REVIEW, why, data=True)
+    if offer.number >= MAX_OFFERS:
+        return Move(OfferEnd.REVIEW, f"El bróker ha pedido ya {MAX_OFFERS} cambios")
+    parts = [*([f"una franquicia de {asked}"] if asked else []), *(spoken(c) for c in said.changes)]
+    return Move(
+        None,
+        f"El bróker pide {', '.join(parts)}",
+        said.deductible if other else None,
+        tuple(said.changes),
+    )

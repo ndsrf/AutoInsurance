@@ -110,12 +110,14 @@ def test_the_facts_tell_the_offer_and_what_the_broker_answered():
     offer = {
         "number": 1, "premium": 654.53, "deductible": 500.0, "status": "SENT", "sent_at": NOW.isoformat(),
         "valid_until": "2027-01-13T09:30:00+00:00", "answer": {"quote": "Aceptamos, siempre que cubra el robo."},
+        "effective_from": "2027-02-01", "coverages": ["Fallecimiento", "Invalidez"],
     }  # fmt: skip
     rating = {"premium": 703.8, "breakdown": []}
     found = told(
         dossier.facts(case(data=LIFE | {"offers": [offer], "rating": rating}, premium=654.53), SPECS)
     )
     assert "654,53" in found["Oferta 1"] and "13/01/2027" in found["Oferta 1"]
+    assert "Empieza el 01/02/2027" in found["Oferta 1"] and "Fallecimiento, Invalidez" in found["Oferta 1"]
     assert (
         "sin aceptar" in found["Oferta 1"] and "siempre que cubra" in found["Oferta 1: respuesta del bróker"]
     )

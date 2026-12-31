@@ -8,7 +8,6 @@ de dos meses por delante ya no se puede dejar de renovar.
 import calendar
 from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta
-from math import prod
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -27,10 +26,10 @@ from ..contracts import (
 )
 from ..llm.schemas import CONTRACT, FieldSpec
 from ..money import euros
-from ..rulebook import LineTerms, Package, section_of
+from ..rulebook import Covers, LineTerms, Package, section_of
 from . import company
 from .billing import add_months, length
-from .engine import Data, judge
+from .engine import Data, judge, with_steps
 
 SECTION = "renovaciones"
 # Cuentan lo aceptado y lo que sigue abierto, por lo que se ha reclamado. Lo rechazado no ha costado nada, y lo que
@@ -159,11 +158,25 @@ def _prices(terms: LineTerms) -> dict[float, float]:
     return {terms.franquicia: 1.0} | {o.importe: o.vale for o in terms.otras_franquicias}
 
 
-def tariff(rating: Rating, added: int, package: Package, lob: str, deductible: float) -> Rating:
+def chosen_covers(terms: dict[str, Any]) -> Covers:
+    """Las que el bróker quitó o añadió en su Oferta, si un Suplemento no lo ha deshecho."""
+    now = terms.get("coberturas", [])
+    return Covers(
+        removed=[c for c in terms.get("coberturas_quitadas", []) if c not in now],
+        added=[c for c in terms.get("coberturas_anadidas", []) if c in now],
+    )
+
+
+def tariff(
+    rating: Rating, added: int, package: Package, lob: str, deductible: float, covers: Covers | None = None
+) -> Rating:
     """La tarifa es la de una póliza nueva, con sus coberturas y la Franquicia del Ramo. Una cobertura que añadió un
-    Suplemento paga el mismo recargo que entonces, y otra Franquicia que eligió el bróker baja la prima igual que entonces."""
+    Suplemento paga el mismo recargo que entonces, y otra Franquicia que eligió el bróker baja la prima igual que entonces.
+    `covers`: las que cambió en su Oferta. Una añadida que el Ramo ya no ofrece paga el recargo de un Suplemento."""
     line = package.section(section_of(lob))
-    steps = []
+    covers = covers or Covers()
+    steps = line.condiciones.cover_steps(covers)
+    added += len(set(covers.added) - set(line.condiciones.every_cover))
     if added:
         factor = round(1 + line.prima.recargo_por_cobertura * added, 4)
         steps.append({"label": f"Coberturas añadidas en Suplementos ({added})", "factor": factor})
@@ -171,8 +184,7 @@ def tariff(rating: Rating, added: int, package: Package, lob: str, deductible: f
         steps.append({"label": f"Franquicia de {euros(deductible)}", "factor": factor})
     if not steps:
         return rating
-    premium = max(rating.premium * prod(s["factor"] for s in steps), line.prima.prima_minima)
-    return rating.model_copy(update={"premium": round(premium, 2), "breakdown": [*rating.breakdown, *steps]})
+    return with_steps(rating, steps, line.prima.prima_minima)
 
 
 def options(
@@ -205,7 +217,9 @@ def propose(
     retirado el Ramo. `added`: coberturas que añadieron los Suplementos firmados."""
     rating, cover = company.underwrite(lob, ex, enrichment, package, minimum)
     if rating:
-        rating = tariff(rating, added, package, lob, float(policy["deductible"]))
+        rating = tariff(
+            rating, added, package, lob, float(policy["deductible"]), chosen_covers(policy["terms"])
+        )
     was = float(policy["premium"])
     moved = round(rating.premium / was - 1, 4) if rating else None
     verdict = judge(

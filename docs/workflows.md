@@ -49,8 +49,8 @@ En suscripción, si lo único que falta es un dato del bróker, se le pide sin p
 Desde qué suma firman dos personas lo dice `condiciones.yaml`. Solo los ramos que lo piden en `ramo.yaml` investigan la actividad, como Property. De lo que se resuelve solo, una parte pasa a QA Sampling; la proporción
 está en el agente del ramo.
 
-**La Oferta.** Una solicitud aprobada no emite la póliza: sale una Oferta con la prima, la franquicia, las coberturas y hasta cuándo vale. Solo un sí sin condiciones a la última emite sin una persona. Otra franquicia de la lista es otra
-Oferta. Lo demás vuelve a la persona que lleva el Expediente. Si caduca o la rechazan, se cierra sin póliza. El mecanismo está en `backend/aip/workflows/offers.py` y no depende de la suscripción. Ver [ADR 023](adr/023-oferta-antes-de-emitir.md).
+**La Oferta.** Una solicitud aprobada no emite la póliza: sale una Oferta con la prima, la franquicia, las coberturas y hasta cuándo vale. Solo un sí sin condiciones a la última emite sin una persona. Otra franquicia, otra
+fecha, otra forma de pago u otra cobertura de la lista del ramo son otra Oferta. Lo demás vuelve a la persona que lleva el Expediente. Si caduca o la rechazan, se cierra sin póliza. El mecanismo está en `backend/aip/workflows/offers.py` y no depende de la suscripción. Ver [ADR 023](adr/023-oferta-antes-de-emitir.md) y [ADR 028](adr/028-cambios-sencillos-en-la-oferta.md).
 
 ## Suplementos
 

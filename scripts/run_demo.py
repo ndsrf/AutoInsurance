@@ -1140,6 +1140,26 @@ def offers() -> None:
         row,
     )
 
+    c = wait(launch("property_auto"), "OFFER_SENT")
+    first = c["data"]["offers"][-1]
+    ok(reply(c["id"], "Aceptamos con pago semestral. Hay que quitar la cobertura de robo."))
+    c = poll(
+        lambda: (x := case(c["id"]))["status"] == "OFFER_SENT" and len(x["data"]["offers"]) == 2 and x,
+        "oferta con cambios",
+    )
+    second = c["data"]["offers"][-1]
+    check(
+        "Pide dos cambios de la lista: otra oferta sin una persona",
+        "Robo" not in second["coverages"]
+        and second["billing"]["frequency"] == "semestral"
+        and second["premium"] < first["premium"],
+        second["text"],
+    )
+    ok(reply(c["id"], "Aceptamos la oferta 2, siempre que nos hagáis un descuento."))
+    c = wait(c["id"], "PENDING_REVIEW")
+    check("Un descuento lo decide una persona", "condición" in reasons(c), reasons(c))
+    ok(decide(assignee(c["id"]), c["id"], "REJECT", justification="Prueba de los cambios del bróker"))
+
     c = wait(launch("ciber_auto"), "OFFER_SENT")
     ok(reply(c["id"], "No aceptamos la oferta, gracias."))
     c = wait(c["id"], "OFFER_DECLINED")

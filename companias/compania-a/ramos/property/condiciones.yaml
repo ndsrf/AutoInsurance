@@ -13,3 +13,10 @@ formas_de_pago: {semestral: 0.02, trimestral: 0.03, mensual: 0.05}
 impuestos:
   - {nombre: Impuesto sobre las Primas de Seguros, sobre: prima, vale: 0.08}
   - {nombre: Recargo del Consorcio, sobre: suma, vale: 0.00018}
+# Lo que el bróker puede pedir al contestar a una oferta sin que lo vea nadie. Lo demás lo decide una persona.
+cambios_del_broker:
+  efecto_dias: 30                # antes o después de la fecha aprobada
+  forma_de_pago: sí              # cualquiera de las que se ofrecen
+  # Por cuánto se multiplica la prima.
+  quitar_coberturas: {Robo: 0.94, Cristales: 0.97}
+  anadir_coberturas: {Daños eléctricos: 1.05}

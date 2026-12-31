@@ -341,3 +341,15 @@ Prueba: `backend/tests/test_contract.py::test_a_temporary_policy_simply_ends`
 - **THEN** los siniestros se comparan con tres primas y la edad sube tres años
 
 Prueba: `backend/tests/test_contract.py::test_several_years_count_in_the_claims_ratio_and_in_the_age`
+
+### Requirement: Las coberturas que cambió el bróker conservan su precio
+
+La Renovación DEBE (SHALL) calcular la prima con las coberturas que el bróker quitó o añadió en su Oferta, con los precios de las reglas de hoy.
+
+#### Scenario: Una cobertura quitada
+
+- **GIVEN** una póliza sin una cobertura que el bróker quitó
+- **WHEN** se calcula su Renovación
+- **THEN** la prima lleva el mismo descuento, y una póliza que nunca la tuvo paga lo de siempre
+
+Prueba: `backend/tests/test_offer_changes.py::test_a_renewal_keeps_the_price_of_the_covers_it_has`

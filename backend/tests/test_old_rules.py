@@ -39,6 +39,10 @@ def without_cases(raw: dict) -> dict:
             line["condiciones"].pop(later)
         for later in ("duracion_meses", "formas_de_pago", "impuestos"):  # son del contrato (ADR 027)
             line["condiciones"].pop(later, None)
+        line["condiciones"].pop("cambios_del_broker", None)  # es de la Oferta (ADR 028)
+    # El siniestro de una cobertura que solo tiene quien la pide en su Oferta.
+    types = raw["siniestros"]["condiciones"]["cobertura_por_tipo"]
+    types[:] = [t for t in types if t["cobertura"] != "Daños eléctricos"]
     raw.pop("renovaciones")  # es una sección nueva (ADR 024)
     return raw | {"ramos": sorted(raw["ramos"], key=lambda x: x["id"])}
 

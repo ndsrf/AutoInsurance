@@ -30,6 +30,8 @@
 | Impuestos de cada caso | Los escribe la Compañía como una proporción de la prima o de la suma asegurada, por Ramo. No distinguen comunidad autónoma ni clase de riesgo. |
 | Repartir la prestación entre beneficiarios | Son un texto, tal como se designaron. |
 | Ofrecer una franquicia que no está en las reglas | Lo que pida fuera de la lista del Ramo lo atiende una persona. |
+| Negociar solo un descuento, la suma asegurada o una exclusión | No pueden estar en la lista de cambios de un Ramo ([ADR 028](adr/028-cambios-sencillos-en-la-oferta.md)). |
+| Cambios sencillos al renovar | En una Renovación solo se elige otra franquicia sin una persona. |
 | Decidir solo con lo que entiende la IA | Si el Encaje no coincide con lo que está escrito y eso cambia algo, decide una persona. Los casos de prueba de las reglas comparan solo las palabras ([ADR 021](adr/021-encaje-en-las-reglas.md)). |
 | Que la IA recomiende una decisión | Preguntas contesta con lo que consta y su cita. Si se le pide consejo, dice que decide la persona ([ADR 025](adr/025-preguntar-al-expediente.md)). |
 | Que la IA aprenda sola | Las correcciones acaban en un borrador que se examina y aprueba otra persona. No se entrena ningún modelo ([ADR 026](adr/026-aprender-de-las-correcciones.md)). |

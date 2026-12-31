@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Collection
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -22,6 +23,7 @@ with workflow.unsafe.imports_passed_through():
         AgentConfig,
         CaseInput,
         CaseResult,
+        Changeable,
         Decision,
         OfferEnd,
         OfferStatus,
@@ -39,8 +41,8 @@ with workflow.unsafe.imports_passed_through():
     from ..money import euros
     from ..products import INITIAL, INITIAL_VERSION, LABELS
     from ..registry import RESEARCH
-    from ..rulebook import Line, LineTerms, Package, section_of
-    from ..rules import billing, company, contract, fitting
+    from ..rulebook import Covers, Line, LineTerms, Package, section_of
+    from ..rules import billing, changes, company, contract, fitting
     from ..rules import offers as offer_rules
     from ..rules import research as research_rules
     from ..rules import underwriting as rules
@@ -90,6 +92,9 @@ class UnderwritingWorkflow(OfferWorkflow):
         # Desde la versión 8: qué agente investiga, y lo que encontró para unos datos concretos.
         self.researcher: AgentConfig | None = None
         self.researched: tuple[dict[str, Any], Research] | None = None
+        # Desde la versión 18: las coberturas que ha cambiado el bróker, y la fecha de efecto que se aprobó.
+        self.covers = Covers()
+        self._approved: str | None = None
 
     async def enrich(self, risk: dict[str, Any]) -> dict[str, Any]:
         """Las Consultas que pide la definición del Ramo y, si hace falta, la Investigación de su actividad."""
@@ -143,7 +148,7 @@ class UnderwritingWorkflow(OfferWorkflow):
     def _decide(self, risk: dict[str, Any], t: dict[str, float]) -> tuple[Rating | None, Decision]:
         if self.rules:
             return company.underwrite(
-                self.kind, self.ex, self.enrichment, self.rules.package, t["min_confidence"]
+                self.kind, self.ex, self.enrichment, self.rules.package, t["min_confidence"], self.covers
             )
         complete = self.version < 3 or not rules.missing_facts(self.kind, risk)
         rating = rules.rate(self.kind, risk, self.enrichment, self.product.terms) if complete else None
@@ -234,7 +239,11 @@ class UnderwritingWorkflow(OfferWorkflow):
                     end = OfferEnd.DECLINED
                 elif outcome.action != Action.APPROVE:
                     return await self._reject([outcome.justification], automatic=False)
-            end = end or await self.offer(self._proposal(automatic))
+            if end is None:
+                self._approved = None
+                proposal = self._proposal(automatic)
+                self._approved = proposal.effective_from
+                end = await self.offer(proposal)
             if end == OfferEnd.ACCEPTED:
                 await self.accepted()
                 return await self._issue(automatic)
@@ -249,22 +258,66 @@ class UnderwritingWorkflow(OfferWorkflow):
         assert self.rating and self.rules
         premium, t = self.adjusted_premium or self.rating.premium, self.terms
         start = self._effective(self.ex.val("efecto"))
+        covered = t.covered(self.covers)
         return Proposal(
             title="Oferta para su solicitud",
             premium=premium,
             deductible=t.franquicia,
             options=offer_rules.options(premium, t.otras_franquicias, self.line.prima.prima_minima),
-            coverages=t.coberturas,
+            coverages=covered,
             lines=[
                 (self.line.suma.etiqueta, euros(self.sum_insured())),
-                *((f"Límite de {x.cobertura}", euros(x.hasta)) for x in t.sublimites),
+                *(
+                    (f"Límite de {x.cobertura}", euros(x.hasta))
+                    for x in t.sublimites
+                    if x.cobertura in covered
+                ),
                 *self._parties(),
             ],
             effective_from=start,
             valid_days=t.validez_oferta_dias,
             automatic=automatic,
+            changeable=self._changeable(start),
             **self._contract(date.fromisoformat(start)),
         )
+
+    def _changeable(self, start: str) -> Changeable | None:
+        if self.version < 18:
+            return None
+        payment = contract.payment(self.ex, self.line).frequency
+        approved, today = date.fromisoformat(self._approved or start), workflow.now().date()
+        return changes.changeable(self.terms, self.covers, approved, today, payment)
+
+    def weigh(self, move: offer_rules.Move) -> offer_rules.Move:
+        """Lo que pide el bróker, con las reglas de siempre. Aunque lo tenga que ver una persona, ya va aplicado."""
+        assert self.rules and self.current
+        offer, asked = self.current, move.changes
+        if any(c.kind == "DATE" and c.value < workflow.now().date().isoformat() for c in asked):
+            return offer_rules.Move(OfferEnd.REVIEW, f"{move.reason}, y ese día ya ha pasado", data=True)
+        ex = changes.with_data(self.ex, asked, offer, len(self.replies) + 1)
+        covers = changes.with_covers(self.covers, asked)
+        rating, decision = company.underwrite(
+            self.kind, ex, self.enrichment, self.rules.package, self.t["min_confidence"], covers
+        )
+        amended = changes.Amended(ex, covers, rating, decision)
+        if not offer.automatic:
+            why = f"{move.reason}. La oferta {offer.number} la aprobó una persona: el cambio también"
+        elif decision.route != Route.AUTO_APPROVE:
+            why = f"{move.reason}, y con ese cambio ya no se aprueba sin una persona"
+        else:
+            return replace(move, amended=amended)
+        return offer_rules.Move(OfferEnd.REVIEW, why, amended=amended)
+
+    def adopt(self, amended: changes.Amended) -> dict[str, Any]:
+        self.covers, self.rating = amended.covers, amended.rating
+        return {
+            **super().adopt(amended),
+            "rating": self.rating.model_dump(mode="json") if self.rating else None,
+            "decision": self.decision.model_dump(mode="json"),
+        }
+
+    def reproposed(self, before: Proposal) -> Proposal:
+        return self._proposal(before.automatic)
 
     def _parties(self, account: str | None = None) -> list[tuple[str, str]]:
         return contract.described(self.ex, self.line, account) if self.version >= 17 else []
@@ -285,6 +338,8 @@ class UnderwritingWorkflow(OfferWorkflow):
         if self.version >= 15 and self.rating and not self.contract_blocker():
             p = self._proposal(automatic=False)
             shown = {"deductible", "options", "valid_days", "effective_from", "effective_to"}
+            if self.version >= 18:
+                shown.add("coverages")
             view["proposal"] = p.model_dump(mode="json", include=shown)
             if bills := offer_rules.billing(p, p.premium):
                 view["proposal"]["billing"] = bills.model_dump(mode="json")
@@ -357,7 +412,22 @@ class UnderwritingWorkflow(OfferWorkflow):
         terms["coberturas"] = coverages
         if self.rules and self.terms.sublimites:
             # Van en el contrato: el siniestro paga con ellos aunque el ramo cambie después.
-            terms["sublimites"] = {x.cobertura: x.hasta for x in self.terms.sublimites}
+            limits = {x.cobertura: x.hasta for x in self.terms.sublimites}
+            if self.version >= 18:
+                limits = {c: top for c, top in limits.items() if c in coverages}
+            if limits:
+                terms["sublimites"] = limits
+        if self.version >= 18:
+            # La renovación necesita saber cuáles cambió el bróker, y no la Compañía.
+            usual = self.terms.coberturas
+            terms |= {
+                k: v
+                for k, v in (
+                    ("coberturas_quitadas", [c for c in usual if c not in coverages]),
+                    ("coberturas_anadidas", [c for c in coverages if c not in usual]),
+                )
+                if v
+            }
         policy = await run(
             pas.pas_create_policy,
             {

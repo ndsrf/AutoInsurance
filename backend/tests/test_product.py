@@ -103,7 +103,9 @@ def last(h, key: str):
 
 @live
 async def test_policy_is_issued_with_the_active_rules(harness):
-    harness.world.use_rules("property", franquicia=300, coberturas=["Incendio", "Agua"])
+    harness.world.use_rules(
+        "property", franquicia=300, coberturas=["Incendio", "Agua"], cambios_del_broker={}
+    )
     inp = case_input("PROPERTY", "SOL", scenario("property_auto"))
     await result(await harness.start("LineUnderwritingWorkflow", inp, inp.case_id))
     sent = harness.world.pas["policy"]

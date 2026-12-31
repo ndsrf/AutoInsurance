@@ -28,6 +28,7 @@ function Terms({ o }: { o: Offer }) {
         ["Franquicia", eur(o.deductible)],
         ...o.lines.map(([label, value]) => [label, value.replace(/ EUR$/, " €")]),
         ["Fecha de efecto", day(o.effective_from)],
+        ...(o.coverages.length ? [["Coberturas", o.coverages.join(", ")]] : []),
         ...(o.effective_to ? [["Vencimiento", day(o.effective_to)]] : []),
         ...(o.billing ? billingRows(o.billing) : []),
         ["Válida hasta", when(o.valid_until)],
@@ -41,10 +42,29 @@ function Terms({ o }: { o: Offer }) {
   );
 }
 
+function Allowed({ can }: { can: NonNullable<Offer["changeable"]> }) {
+  const list = [
+    ...(can.dates ? [`Empezar entre el ${day(can.dates[0])} y el ${day(can.dates[1])}`] : []),
+    ...(can.payments.length ? [`Pago ${new Intl.ListFormat("es", { type: "disjunction" }).format(can.payments)}`] : []),
+    ...can.remove.map((c) => `Quitar la cobertura ${c}`),
+    ...can.add.map((c) => `Añadir la cobertura ${c}`),
+  ];
+  return (
+    <div>
+      <p className="text-muted">Si pide uno de estos cambios, recibe otra oferta</p>
+      <ul>
+        {list.map((x) => (
+          <li key={x}>{x}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Reply({ o }: { o: Offer }) {
   if (!o.answer) return null;
-  const { quote, points } = o.answer;
-  const said = [...(quote ? [{ kind: null, quote }] : []), ...points];
+  const { quote, points, changes = [] } = o.answer;
+  const said = [...(quote ? [{ kind: null, quote }] : []), ...points, ...changes.filter((c) => c.quote !== quote).map((c) => ({ kind: "CHANGE" as const, quote: c.quote }))];
   return (
     <div className="rounded-md bg-canvas px-3 py-2">
       <p className="text-muted">Lo que ha contestado el bróker</p>
@@ -110,6 +130,7 @@ export function OfferPanel({ c, reload }: { c: CaseDetail; reload: () => void })
             </ul>
           </div>
         )}
+        {last.status === "SENT" && last.changeable && <Allowed can={last.changeable} />}
         <Reply o={last} />
         <details>
           <summary className="cursor-pointer font-medium text-brand">Ver el mensaje enviado</summary>

@@ -8,7 +8,7 @@ flowchart TB
   c5 ~~~ c6(["prima, criterios y<br/>condiciones .yaml<br/>+ confianza mínima<br/>del agente"]) -.-> h{"Prima y<br/>decisión<br/>underwrite"}
   c6 ~~~ v1(["Kill Switch"]) -.-> k["Todo claro:<br/>se resuelve solo"]
   v1 ~~~ v2(["Límite de cada<br/>persona en ese ramo"]) -.-> p["Decide una persona,<br/>o dos<br/>await_human"]
-  v2 ~~~ c7(["condiciones.yaml<br/>franquicias, validez,<br/>duración, formas de<br/>pago e impuestos"]) -.-> o["Enviar la oferta<br/>al bróker<br/>offer"]
+  v2 ~~~ c7(["condiciones.yaml<br/>franquicias, validez,<br/>formas de pago y<br/>cambios admitidos"]) -.-> o["Enviar la oferta<br/>al bróker<br/>offer"]
   c7 ~~~ c8(["Agente de Ofertas<br/>+ Kill Switch"]) -.-> r{"¿Qué contesta?<br/>_answer"}
   a --> b --> c --> e --> g --> h
   h --> k
@@ -17,8 +17,8 @@ flowchart TB
   p -- Aprueba --> o
   k --> o
   o --> r
-  r -- "Otra franquicia" --> o
-  r -- "Condición<br/>o duda" --> p
+  r -- "Cambio de<br/>la lista" --> o
+  r -- "Otra condición<br/>o duda" --> p
   r -- "Acepta" --> z["Póliza por firmar<br/>_issue"]
   r -- "No la quiere<br/>o caduca" --> x["Se cierra sin póliza<br/>close_offer"]
   p -- Rechaza --> y["Rechazo<br/>_reject"]

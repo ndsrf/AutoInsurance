@@ -320,7 +320,7 @@ MAIL_SCHEMA: dict[str, Any] = {
 OFFER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["intent", "quote", "deductible", "deductible_quote", "offer", "points"],
+    "required": ["intent", "quote", "deductible", "deductible_quote", "offer", "points", "changes"],
     "properties": {
         "intent": {"type": "string", "enum": ["ACCEPT", "DECLINE", "CHANGE", "OTHER"]},
         "quote": {"type": "string"},
@@ -335,6 +335,19 @@ OFFER_SCHEMA: dict[str, Any] = {
                 "required": ["kind", "quote"],
                 "properties": {
                     "kind": {"type": "string", "enum": ["CHANGE", "CONDITION", "QUESTION"]},
+                    "quote": {"type": "string"},
+                },
+            },
+        },
+        "changes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["kind", "value", "quote"],
+                "properties": {
+                    "kind": {"type": "string", "enum": ["DATE", "PAYMENT", "ADD", "REMOVE"]},
+                    "value": {"type": "string"},
                     "quote": {"type": "string"},
                 },
             },

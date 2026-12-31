@@ -188,6 +188,10 @@ def _offers(out: _Facts, data: dict[str, Any]) -> None:
             f"Franquicia: {euros(o['deductible'])}. Vale hasta el {moment(o['valid_until'])}. "
             f"Situación: {OFFERS.get(o['status'], o['status'])}."
         )
+        if start := o.get("effective_from"):
+            text += f" Empieza el {day(start)}."
+        if covers := o.get("coverages"):
+            text += f" Coberturas: {', '.join(covers)}."
         if bills := o.get("billing"):
             taxes = "; ".join(f"{name}, {euros(amount)}" for name, amount in bills["taxes"])
             many = len(bills["receipts"])

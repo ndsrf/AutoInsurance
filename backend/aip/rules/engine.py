@@ -14,6 +14,7 @@ from ..money import euros
 from ..rulebook import (
     PLACEHOLDER,
     Condition,
+    Covers,
     Example,
     Fact,
     Package,
@@ -201,6 +202,12 @@ def price(rules: Price, facts: dict[str, Fact], data: Data) -> tuple[Rating, lis
     return rating, assumed
 
 
+def with_steps(rating: Rating, steps: list[dict[str, Any]], minimum: float) -> Rating:
+    """La prima con más pasos, sin bajar de la mínima."""
+    premium = max(rating.premium * math.prod(s["factor"] for s in steps), minimum)
+    return rating.model_copy(update={"premium": round(premium, 2), "breakdown": [*rating.breakdown, *steps]})
+
+
 # --- Todo junto ---------------------------------------------------------------------------------
 LIMITED = {
     "suplementos": ("suma_nueva", "Nueva suma asegurada por encima del límite automático ({})"),
@@ -237,12 +244,18 @@ def _over(section: str, package: Package, data: Data) -> list[str]:
     return []
 
 
-def judge(section: str, package: Package, data: Data, complete: bool = True) -> Verdict:
-    """Aplica una sección del paquete. Sin todos los datos (`complete`) no hay precio."""
+def judge(
+    section: str, package: Package, data: Data, complete: bool = True, covers: Covers | None = None
+) -> Verdict:
+    """Aplica una sección del paquete. Sin todos los datos (`complete`) no hay precio.
+
+    `covers`: las que el bróker ha pedido quitar o añadir. Los criterios ven la prima con ese cambio."""
     out, rules, facts = Verdict(), package.section(section), package.facts(section)
     if is_cover(section):
         if complete:
             out.rating, out.unknown = price(rules.prima, facts, data)
+            if covers and (steps := rules.condiciones.cover_steps(covers)):
+                out.rating = with_steps(out.rating, steps, rules.prima.prima_minima)
             data = replace(data, values={**data.values, "prima": out.rating.premium})
         else:
             # Lo que falta fuera del documento se dice igual: la prima lo va a necesitar.

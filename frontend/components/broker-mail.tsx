@@ -10,7 +10,7 @@ interface Mailbox {
   samples: { name: string; label: string; expected: string; with: string[] }[];
   extras: string[];
   emails: { kind: string; subject: string; body: string }[];
-  requests: { case_id: string; sender: string; text: string; labels: string[]; can_complete: boolean; offer: number | null; deductibles?: number[] }[];
+  requests: { case_id: string; sender: string; text: string; labels: string[]; can_complete: boolean; offer: number | null; deductibles?: number[]; changes?: [string, string][] }[];
 }
 
 const UPLOAD = "upload";
@@ -140,6 +140,7 @@ export function BrokerMail({ onSent }: { onSent: (caseId: string) => void }) {
           {[
             ["Acepta", `Aceptamos la oferta ${request.offer}.`],
             ...(request.deductibles ?? []).map((d) => [`Prefiere ${eur0(d)} de franquicia`, `Preferimos la franquicia de ${d} euros.`]),
+            ...(request.changes ?? []),
             ["Pone una condición", "Aceptamos, siempre que cubra el robo."],
             ["No la quiere", "No aceptamos la oferta, gracias."],
           ].map(([label, body]) => (

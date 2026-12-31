@@ -15,8 +15,8 @@ import {
   renameFact,
   slug,
   unique,
-  type Catalogue,
   type FieldType,
+  type Lookup,
   type RuleLine,
   type SumName,
 } from "./model";
@@ -31,7 +31,7 @@ export function LineEditor({
   onRemove,
 }: {
   line: RuleLine;
-  lookups: Catalogue["new_line"]["lookups"];
+  lookups: Lookup[];
   update: (change: (l: RuleLine) => void) => void;
   onRemove: () => void;
 }) {

@@ -558,8 +558,30 @@ decide, emite la póliza y tramita sus siniestros y suplementos. Sus cifras son 
 3. Lo aprueban el sénior de suscripción y el de siniestros, y ninguno puede ser quien lo ha escrito.
 4. Gobierno IA fija en **Equipo** quién puede aprobar en ese ramo y hasta cuánto. Nace con 0 para todos.
 
-Sigue haciendo falta programar una fuente externa nueva, un proceso con otros pasos y la conexión con un PAS real. Ver
+Sigue haciendo falta programar un proceso con otros pasos y la conexión con un PAS real. Ver
 [ADR 015](adr/015-ramos-configurables.md) y [ADR 016](adr/016-property-y-life-son-ramos.md).
+
+### Conectar un sistema propio
+
+Un ramo puede consultar cualquier sistema de la compañía con una Herramienta: un servicio web y un fichero que dice qué se le envía y qué contesta. [herramientas/README.md](../herramientas/README.md) explica cómo se
+hace y trae el texto para pedírselo a una IA. Catastro, en la compañía A, está hecho así: es un contenedor aparte que no comparte nada con la plataforma.
+
+```bash
+./seguros herramientas ver                                 # las que hay y qué ramos las usan
+./seguros herramientas comprobar herramientas/catastro     # el fichero y el servicio, con sus ejemplos
+./seguros herramientas anadir herramientas/solvencia --ramo property --con nif   # un borrador que la usa
+```
+
+En el portal, con Carlos Ruiz, en **Reglas**:
+
+1. En la sección **Herramientas** verás la de Catastro: a qué dirección se llama, qué se le envía y qué contesta.
+2. Pulsa **Cambiar las reglas** y **Añadir una herramienta**, y elige su `herramienta.yaml`. En la ficha del ramo, en «Qué se consulta fuera», di con qué campo se consulta.
+3. Usa lo que contesta en un criterio o en la prima, con su caso de prueba, y guarda.
+4. Al evaluar se llama al servicio de verdad. Si no contesta lo que dicen sus ejemplos, no se puede aprobar.
+5. La aprueban Gobierno IA y el sénior de los ramos que la usan.
+
+Para ver qué pasa cuando falla, `docker compose stop catastro` y lanza «Property auto-aprobable»: llega a una persona con el motivo «La herramienta Catastro no ha contestado bien». `docker compose start catastro` la
+recupera. Ver [ADR 029](adr/029-herramientas-de-la-compania.md).
 
 ## Probar desde la terminal, o con una IA
 

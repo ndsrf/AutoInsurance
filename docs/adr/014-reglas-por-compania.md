@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada. Sustituye el [ADR 006](006-registro-de-producto.md) para los Expedientes nuevos.
+Aceptada. Sustituye el [ADR 006](006-registro-de-producto.md) para los Expedientes nuevos. Desde el [ADR 029](029-herramientas-de-la-compania.md), Gobierno IA aprueba las Herramientas.
 
 ## Contexto
 

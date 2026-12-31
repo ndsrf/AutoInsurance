@@ -382,6 +382,8 @@ def untried(package: Package, active: Package | None = None) -> list[str]:
     out = []
     for name, label in package.sections().items():
         section = package.section(name)
+        if name == "herramientas":  # se prueban preguntándoles
+            continue
         if not section.pruebas.casos:
             out.append(label)
         elif line_of(name):

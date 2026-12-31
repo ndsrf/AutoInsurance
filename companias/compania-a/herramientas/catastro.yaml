@@ -1,0 +1,19 @@
+# El servicio está en `herramientas/catastro`, y cómo se hace otro, en `herramientas/AGENTS.md`.
+id: catastro
+nombre: Catastro
+descripcion: Año de construcción que consta de un edificio
+url: http://catastro:8010/consulta
+# Pide contraseña. La de verdad va en el servidor, en TOOL_KEY_CATASTRO, nunca aquí.
+clave: sí
+segundos: 5
+recibe: {direccion: texto}
+devuelve:
+  # `campo`: cómo lo llama el servicio, si las reglas lo llaman de otra manera.
+  - {id: anio_catastro, campo: year, etiqueta: Año según Catastro, tipo: numero}
+# Una dirección que no está en Catastro no es una duda.
+si_no_consta: seguir
+# Direcciones ficticias.
+ejemplos:
+  - envia: {direccion: "Paseo de la Castellana 210, Madrid"}
+    responde: {year: 2012}
+  - envia: {direccion: "Calle Inventada 1, Ningún Sitio"}

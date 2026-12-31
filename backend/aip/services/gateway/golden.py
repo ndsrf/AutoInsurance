@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ... import config, rulebook_store
+from ... import config, rulebook_store, tools
 from ...activities.core import active_agent_config
 from ...contracts import Identity, Role, Sorting
 from ...corrections import note_type
@@ -26,7 +26,7 @@ from ...llm.client import ProviderError
 from ...llm.schemas import FieldSpec, read_value
 from ...lookups import LINE_LOOKUPS
 from ...registry import AGENT_BY_KIND, CLASSIFICATION, INGESTION
-from ...rulebook import LOOKUP_FACTS, section_of
+from ...rulebook import section_of
 from ...security.access import SCREENS
 from ...security.identity import require
 from ..common import Db
@@ -120,7 +120,15 @@ async def _enrichment(s: AsyncSession, kind: str, risk: dict[str, Any]) -> dict[
     for use in package.section(section_of(kind)).consultas:
         if (value := use.argument(risk)) is None:
             continue
-        lookup, keep = LINE_LOOKUPS[use.consulta], {"found", *LOOKUP_FACTS[use.consulta]}
+        keep = {"found", *package.lookup_facts(use.consulta)}
+        if tool := package.tool(use.consulta):
+            try:
+                told = await tools.ask(tool, use.given(risk) or [])
+            except tools.ToolError as e:
+                raise HTTPException(503, f"La herramienta {tool.nombre} {e}") from e
+            out[use.consulta] = {k: v for k, v in told.items() if k in keep}
+            continue
+        lookup = LINE_LOOKUPS[use.consulta]
         found = await http("GET", f"{config.EVALUATION_URL}/{lookup.path}", params=lookup.params(value))
         # Lista cerrada: la geolocalización, por ejemplo, devuelve también la dirección.
         out[use.consulta] = {k: v for k, v in found.items() if k in keep}

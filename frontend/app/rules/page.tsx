@@ -6,8 +6,9 @@ import type { Source } from "@/components/rules/editor";
 import { Editor } from "@/components/rules/editor";
 import { INPUT, Labelled } from "@/components/rules/inputs";
 import { ManualTab } from "@/components/rules/manual";
-import { STATUS_LABEL, canEditRules, isLineClaims, lineOf, sectionOf, sectionsOf, type Catalogue, type FullVersion, type SectionKey } from "@/components/rules/model";
+import { STATUS_LABEL, canEditRules, isLineClaims, lineOf, lookupsOf, sectionOf, sectionsOf, type Catalogue, type FullVersion, type SectionKey } from "@/components/rules/model";
 import { VersionsTab } from "@/components/rules/versions";
+import { ToolCards } from "@/components/rules/tools";
 import { SectionView } from "@/components/rules/view";
 import { Badge, Button, Empty, ErrorNote, PageTitle, Panel, Tabs } from "@/components/ui";
 import { mayLeave } from "@/lib/guard";
@@ -146,12 +147,13 @@ function RulesTab({
           <Empty>Cargando…</Empty>
         </Panel>
       )}
-      {v && (
+      {v && info.key === "herramientas" && <ToolCards content={v.content} />}
+      {v && info.key !== "herramientas" && (
         <SectionView
           section={sectionOf(v.content, info.key)}
           info={info}
           line={isLineClaims(info.key) ? undefined : lineOf(v.content, info.key)}
-          lookups={catalogue.new_line.lookups}
+          lookups={lookupsOf(v.content, catalogue.new_line.lookups)}
         />
       )}
     </div>

@@ -299,21 +299,23 @@ function Detail({ id }: { id: string }) {
                   {show(losses.count)} en {show(losses.years)} años
                 </Row>
               )}
-              {Object.entries(lookups ?? {}).map(([name, found]) =>
-                (found as Record<string, unknown>).found === false ? (
-                  <Row key={name} label={LINE_LOOKUP[name] ?? name}>
-                    Sin respuesta
+              {Object.entries((lookups ?? {}) as Record<string, Record<string, unknown>>).map(([name, found]) => {
+                // Una Herramienta trae escrito cómo se llaman sus datos.
+                const labels = (found.labels ?? ANSWER) as Record<string, string>;
+                return found.found === false ? (
+                  <Row key={name} label={String(found.label ?? LINE_LOOKUP[name] ?? name)}>
+                    {found.failed ? "No ha contestado bien" : "Sin respuesta"}
                   </Row>
                 ) : (
-                  Object.entries(found as Record<string, unknown>)
-                    .filter(([key]) => key in ANSWER)
+                  Object.entries(found)
+                    .filter(([key]) => key in labels)
                     .map(([key, value]) => (
-                      <Row key={`${name}-${key}`} label={ANSWER[key]}>
+                      <Row key={`${name}-${key}`} label={labels[key]}>
                         {show(value)}
                       </Row>
                     ))
-                ),
-              )}
+                );
+              })}
               {actuarial && (
                 <Row label="Mortalidad anual">
                   {actuarial.found ? `${show(actuarial.qx_per_mille)} por mil` : "Fuera de tablas"}

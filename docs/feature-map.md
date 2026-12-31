@@ -64,7 +64,8 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/configurable-lines/spec.md](../openspec/specs/configurable-lines/spec.md)  
 **Pantalla:** `/rules` para definirlos, y `/underwriting` y `/operations` para sus Expedientes  
 **Workflow:** `LineUnderwritingWorkflow`, `ClaimsProcessingWorkflow`, `EndorsementWorkflow`  
-**Código:** `companias/compania-a/ramos/property/ramo.yaml`, `companias/compania-a/ramos/life/ramo.yaml`, `companias/compania-a/ramos/ciber/ramo.yaml`, `backend/aip/lines.py`, `backend/aip/rulebook.py`, `backend/aip/rulebook_files.py`, `backend/aip/rules/engine.py`, `backend/aip/rules/company.py`, `backend/aip/lookups.py`, `backend/aip/workflows/underwriting.py`, `backend/aip/documents/generator.py`, `backend/aip/documents/formats.py`, `backend/aip/rulebook_v1.py`, `backend/tests/test_lines.py`, `backend/tests/test_old_rules.py`, `frontend/components/rules/editor.tsx`, `frontend/components/rules/line.tsx`
+**Código:** `companias/compania-a/ramos/property/ramo.yaml`, `companias/compania-a/ramos/life/ramo.yaml`, `companias/compania-a/ramos/ciber/ramo.yaml`, `backend/aip/lines.py`, `backend/aip/rulebook.py`, `backend/aip/rulebook_files.py`, `backend/aip/rules/engine.py`, `backend/aip/rules/company.py`, `backend/aip/lookups.py`, `backend/aip/workflows/underwriting.py`, `backend/aip/documents/generator.py`, `backend/aip/documents/formats.py`, `backend/aip/rulebook_v1.py`, `backend/aip/tools.py`, `backend/tests/test_tools.py`, `backend/tests/test_lines.py`, `backend/tests/test_old_rules.py`, `frontend/components/rules/editor.tsx`, `frontend/components/rules/line.tsx`, `frontend/components/rules/tools.tsx`  
+**Cómo se hace una Herramienta:** [herramientas/README.md](../herramientas/README.md)
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |

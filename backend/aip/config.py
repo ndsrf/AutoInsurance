@@ -60,6 +60,9 @@ PII_PROVIDERS = frozenset(env("PII_PROVIDERS").split(","))
 PII_MODEL = env("PII_MODEL", "es_core_news_md").replace("off", "")
 # Cuánto se guardan las trazas de llamadas que no acaban en un Expediente.
 UNFILED_TRACE_DAYS = int(env("UNFILED_TRACE_DAYS", "30"))
+# Servidores, con su puerto si no es el de siempre, a los que puede llamar una Herramienta de la Compañía (ADR 029).
+# Vacío: a ninguno. Sus claves van en `TOOL_KEY_<ID>`.
+TOOL_HOSTS = frozenset(filter(None, (h.strip().lower() for h in env("TOOL_HOSTS").split(","))))
 # Webhook al que avisar de cada alerta. Vacío: solo se anota en el registro.
 ALERT_WEBHOOK_URL = env("ALERT_WEBHOOK_URL")
 # Colector OTLP/HTTP. Vacío: sin trazas.

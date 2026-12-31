@@ -232,7 +232,7 @@ Prueba: `backend/tests/test_rules_lifecycle.py::test_rules_without_cases_are_not
 
 Una versión DEBE (SHALL) aprobarla alguien que no la haya escrito ni editado. Property, Life y Suplementos los aprueba suscripción sénior
 con Autorización en ese ramo; siniestros, siniestros sénior; pagos y primas, Finanzas sénior, también con Autorización en esa área. Gobierno IA
-puede escribirlas, pero no aprobarlas. Si cambia varias partes, hacen falta todas las aprobaciones. Quien
+puede escribirlas, pero de ellas solo aprueba las Herramientas. Si cambia varias partes, hacen falta todas las aprobaciones. Quien
 aprueba consta como Responsable de esas reglas.
 
 #### Scenario: Quien las escribe
@@ -630,3 +630,32 @@ Prueba: `backend/tests/test_offer_changes.py::test_changes_that_make_no_sense_ar
 - **THEN** conserva su huella y no admite cambios
 
 Prueba: `backend/tests/test_offer_changes.py::test_a_package_without_the_list_keeps_its_digest`
+
+### Requirement: Quién aprueba una Herramienta
+
+Una Herramienta nueva o cambiada DEBE (SHALL) aprobarla Gobierno IA. Si un Ramo la usa, también DEBE (SHALL) aprobarla el sénior de ese Ramo. Antes, la evaluación DEBE (SHALL) comprobar que el servicio contesta lo que
+dice su fichero.
+
+#### Scenario: Cambia el servidor de Catastro
+
+- **GIVEN** un borrador que lleva Catastro a otra dirección
+- **WHEN** lo aprueba solo el sénior de Property
+- **THEN** sigue sin regir hasta que lo aprueba Gobierno IA
+
+Prueba: `backend/tests/test_tools.py::test_a_tool_is_approved_by_governance_and_by_its_line`
+
+#### Scenario: El servicio no contesta
+
+- **GIVEN** un borrador con una Herramienta cuyo servicio no responde
+- **WHEN** se evalúa
+- **THEN** no la supera y no se puede aprobar
+
+Prueba: `backend/tests/test_tools.py::test_a_tool_that_does_not_answer_cannot_be_approved`
+
+#### Scenario: Añadirla desde el portal
+
+- **GIVEN** el fichero que ha preparado un developer
+- **WHEN** se sube en Reglas
+- **THEN** se añade al borrador, o se dice qué corregir
+
+Prueba: `backend/tests/test_tools.py::test_the_portal_reads_a_loose_file`

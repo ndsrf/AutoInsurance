@@ -185,13 +185,15 @@ def assess(
         sent = case.get("sent", [])
         return None, company.decide_claim(ex, policy, cover, fraud, package, minimum, sent, fits)
     uses = package.section(section_of(case["kind"])).consultas
-    known = {u.consulta: x for u in uses if (x := u.argument(values)) is not None}
+    # Las que simula el producto contestan también si la Compañía las sustituye por una Herramienta suya.
+    known = {u.consulta: x for u in uses if u.consulta in LOOK and (x := u.argument(values)) is not None}
     looked = {
         name: LOOK[name](*x) if isinstance(x, list | tuple) else LOOK[name](x) for name, x in known.items()
     }
     # Un caso guardado trae lo que contestaron sobre la dirección y el NIF verdaderos, que no se conservan.
     saved = case.get("enrichment")
     enrichment = {**(saved or {}), "lookups": looked | (company.answers(saved) if saved else {})}
+    enrichment = company.without_tools(case["kind"], enrichment, package)
     enrichment["fits"] = {n: f.model_dump(mode="json") for n, f in fits.items()}
     return company.underwrite(case["kind"], ex, enrichment, package, minimum)
 

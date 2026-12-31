@@ -23,6 +23,13 @@ export function EvaluationPanel({ version, evaluation: e, sections }: { version:
           correctas, {num(e.unsafe_approvals.length)} aprobaciones indebidas.
         </p>
         {e.untried.length > 0 && <p className="text-bad">Falta probar: {e.untried.join("; ")}.</p>}
+        {e.tools?.map((t) => (
+          <p key={t.tool} className={t.ok ? "" : "rounded-md bg-bad-soft px-3 py-1.5 text-bad"}>
+            {t.ok
+              ? `La herramienta ${t.label} contesta bien a sus ${num(t.checks.length)} comprobaciones.`
+              : `La herramienta ${t.label} no contesta bien. ${t.checks.flatMap((c) => (c.problem ? [`${c.check}: ${c.problem}`] : [])).join(". ")}.`}
+          </p>
+        ))}
         {failed.map((c) => (
           <p key={`${c.section}-${c.id}`} className="rounded-md bg-bad-soft px-3 py-1.5 text-bad">
             <span className="font-semibold">

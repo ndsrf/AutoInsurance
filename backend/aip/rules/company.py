@@ -22,7 +22,7 @@ from ..contracts import (
     Route,
 )
 from ..lookups import LINE_LOOKUPS
-from ..rulebook import LOOKUP_FACTS, Covers, Line, Package, line_of, section_of
+from ..rulebook import Covers, Line, Package, line_of, section_of
 from . import claims, contract, engine, fitting
 from .engine import Data, Fired, judge
 from .fitting import says
@@ -38,6 +38,7 @@ from .underwriting import (
 )
 
 REJECTION = "Propuesta de rechazo. "
+NO_ANSWER = "La herramienta {} no ha contestado bien"
 APPROVED = "Riesgo dentro de apetito y datos verificados"
 LIGHTS = {"GREEN": "verde", "AMBER": "ambar"}
 # Si la póliza no guarda uno de estos, el mismo valor supuesto va en el antes y en el después: no cambia la variación.
@@ -62,20 +63,43 @@ def answers(enrichment: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {"siniestralidad": {"count": 0}} | given
 
 
-def _looked_up(line: Line, risk: dict[str, Any], enrichment: dict[str, Any]) -> Data:
+def _looked_up(package: Package, line: Line, risk: dict[str, Any], enrichment: dict[str, Any]) -> Data:
     """Lo que han contestado las Consultas del Ramo y, si algo no consta, por qué."""
     values, unknown, found = {}, {}, answers(enrichment)
     for use in line.consultas:
-        source, asked = LINE_LOOKUPS[use.consulta], use.argument(risk) is not None
+        asked = use.argument(risk) is not None
         answer = found.get(use.consulta) or {"found": False}
-        why = source.unknown if asked or use.consulta in found else source.unasked
-        for key, fact in LOOKUP_FACTS[use.consulta].items():
+        if tool := package.tool(use.consulta):
+            why = NO_ANSWER.format(tool.nombre) if answer.get("failed") else tool.unknown
+            if answer.get("skipped"):
+                why = ""
+        else:
+            source = LINE_LOOKUPS[use.consulta]
+            why = source.unknown if asked or use.consulta in found else source.unasked
+        for key, fact in package.lookup_facts(use.consulta).items():
             value = answer.get(key) if answer.get("found", True) else None
             if value is not None:
                 values[fact.name] = value
             elif why:
                 unknown[fact.name] = why
     return Data(values, unknown)
+
+
+def silent_tools(enrichment: dict[str, Any]) -> list[str]:
+    """Las Herramientas que no han contestado, o no como dicen. Lo ve una persona aunque ninguna regla use sus datos."""
+    found = [*answers(enrichment).items(), *answers(enrichment.get("before") or {}).items()]
+    return list(dict.fromkeys(NO_ANSWER.format(x.get("label", n)) for n, x in found if x.get("failed")))
+
+
+def without_tools(kind: str, enrichment: dict[str, Any], package: Package) -> dict[str, Any]:
+    """Al volver a decidir un Expediente o un documento de prueba no se llama a nadie: una Herramienta a la que
+    entonces no se preguntó no aporta nada, ni una duda. Sus criterios se prueban con los casos del Ramo."""
+    found = answers(enrichment)
+    uses = package.section(section_of(kind)).consultas
+    missing = [u.consulta for u in uses if package.tool(u.consulta) and u.consulta not in found]
+    if not missing:
+        return enrichment
+    return {**enrichment, "lookups": found | {name: {"found": False, "skipped": True} for name in missing}}
 
 
 def risk_data(
@@ -88,7 +112,7 @@ def risk_data(
     """`unclear`: campos vacíos que quizá estén en el documento sin haberse entendido."""
     section, fits = section_of(kind), fitting.of(enrichment.get("fits"))
     line: Line = package.section(section)
-    data = _looked_up(line, risk, enrichment)
+    data = _looked_up(package, line, risk, enrichment)
     own = engine.own_data(section, package, risk, unclear, fits)
     values = {line.suma.campo: risk.get(line.suma.campo)} | data.values | own.values
     # Si la tarifa no reconoce lo declarado, vale la clase que confirmó la Investigación.
@@ -199,6 +223,7 @@ def _underwrite(
 
     reasons = [f"{REJECTION}{r}" for r in rejects]
     reasons += [f"Posible prompt injection: «{f}»" for f in ex.injection_flags]
+    reasons += silent_tools(enrichment)
     reasons += doubts(kind, ex, package, minimum, fits=fits)
     reasons += contract.reviews(ex, package.section(section), minimum)
     researched = (enrichment.get("research") or {}).get("reasons", [])
@@ -312,7 +337,11 @@ def policy_facts(lob: str, package: Package) -> list[str]:
 def unmoved(package: Package, lob: str) -> list[str]:
     """Consultas que un Suplemento no repite: lo que dicen es igual antes y después, y la variación no lo cuenta."""
     uses = package.section(section_of(lob)).consultas
-    return [u.consulta for u in uses if {f.name for f in LOOKUP_FACTS[u.consulta].values()} <= set(NEUTRAL)]
+    return [
+        u.consulta
+        for u in uses
+        if {f.name for f in package.lookup_facts(u.consulta).values()} <= set(NEUTRAL)
+    ]
 
 
 def line_changes(
@@ -393,6 +422,7 @@ def decide_endorsement(
             "variacion_prima": delta,
         }
     )
+    reasons += silent_tools(enrichment)
     reasons += judge("suplementos", package, data).reviews()
     if reasons:
         return Decision(route=Route.HUMAN_REVIEW, reasons=reasons)

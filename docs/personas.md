@@ -103,9 +103,9 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 
 - **Usuarios de la demo:** `admin.arch`, `nuria.gov`
 - **Pantallas:** `/governance`, `/team`, `/qa`, `/rules`, `/learning`, `/alerts`
-- **Cómo trabaja:** evalúa y promociona versiones de agentes, activa y libera el Kill Switch, fija límites y borra los datos de un cliente.
+- **Cómo trabaja:** evalúa y promociona versiones de agentes, aprueba a qué servicios de la compañía se llama, activa y libera el Kill Switch, fija límites y borra los datos de un cliente.
 - **Qué necesita:** la traza de cada llamada al modelo, su coste y el resultado de cada evaluación.
-- **Qué no puede hacer:** ver Expedientes, pólizas o pagos, aprobar reglas ni reactivar un agente que ha pausado.
+- **Qué no puede hacer:** ver Expedientes, pólizas o pagos, aprobar otras reglas que las Herramientas ni reactivar un agente que ha pausado.
 - **Especificaciones:** [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Versiones de workflow](../openspec/specs/workflow-versions/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Observabilidad](../openspec/specs/observability/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md), [Aprender de las correcciones](../openspec/specs/correction-learning/spec.md)
 
 ## `superuser`

@@ -776,7 +776,7 @@ def company_rules() -> None:
         report,
     )
     check("Quien las escribe no las aprueba", approve("carlos.qa", new).status_code == 409)
-    check("Gobierno IA no aprueba reglas", approve("nuria.gov", new).status_code == 403)
+    check("Gobierno IA no aprueba las reglas de un ramo", approve("nuria.gov", new).status_code == 403)
     check("El sénior de siniestros no aprueba las de pagos", approve("rosa.claims", new).status_code == 403)
     tomorrow = (datetime.now(UTC) + timedelta(days=1)).isoformat()
     ok(approve("marta.senior", new, effective_at=tomorrow))
@@ -816,6 +816,29 @@ def company_rules() -> None:
     quoted = [p for p in found["proposals"] if "180 euros" in p["quote"]]
     check("La IA propone reglas de un manual, con su cita", bool(quoted), found)
     check("...y no cambia nada por su cuenta", version(back)["status"] == "active")
+    company_tool(content)
+
+
+def company_tool(content: dict[str, Any]) -> None:
+    """Catastro es una Herramienta: un servicio aparte que se prueba de verdad antes de aprobarlo."""
+
+    def with_tool(**over: Any) -> dict[str, Any]:
+        body = copy.deepcopy(content)
+        body["herramientas"]["lista"][0] |= over
+        body = {"content": body, "notes": "Herramienta cambiada, creado por make demo"}
+        row = ok(api("carlos.qa", "POST", "/rules/drafts", json=body))
+        return ok(api("carlos.qa", "POST", f"/rules/versions/{row['version']}/evaluate"))
+
+    tool = content["herramientas"]["lista"][0]
+    broken = with_tool(url="http://nadie:8010/consulta")
+    check("Una herramienta que no contesta no se puede aprobar", not broken["evaluation"]["passed"], broken)
+    good = with_tool(segundos=tool["segundos"] + 1)
+    check("Al evaluar se llama a la herramienta", good["evaluation"]["tools"][0]["ok"], good["evaluation"])
+    path = f"/rules/versions/{good['version']}/approve"
+    needs = ok(api("marta.senior", "POST", path, json={}))["needs"]
+    check("La aprueba el sénior del ramo que la usa, y falta Gobierno IA", needs == ["herramientas"], needs)
+    done = ok(api("nuria.gov", "POST", path, json={}))
+    check("...y con Gobierno IA entra en vigor", done["status"] == "active", done["status"])
 
 
 def learning() -> None:

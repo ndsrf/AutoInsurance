@@ -15,6 +15,8 @@ import {
   factsOf,
   isLineClaims,
   lineOf,
+  linesUsing,
+  lookupsOf,
   sectionOf,
   sectionsOf,
   type Catalogue,
@@ -23,6 +25,7 @@ import {
   type RuleLine,
   type Section,
   type SectionKey,
+  type Tool,
   type Trial,
   coversOf,
 } from "./model";
@@ -30,6 +33,7 @@ import { FieldsEditor } from "./own-fields";
 import { PriceEditor } from "./price";
 import { ReadingTrial } from "./reading";
 import { TermsEditor } from "./terms";
+import { AddTool, ToolCards } from "./tools";
 
 /** Desde dónde se edita. Con `draft`, se guarda sobre ese borrador; sin él, se crea otro. */
 export interface Source {
@@ -95,6 +99,25 @@ export function Editor({
   const removeLine = () => {
     setKey(sections.find((s) => lineOf(content, s.key)?.id !== line?.id)!.key);
     edit((c) => void (c.ramos = c.ramos.filter((x) => x.id !== line?.id)));
+  };
+
+  /** Con el mismo id sustituye a la que había. */
+  const addTool = (tool: Tool) => {
+    edit((c) => {
+      const lista = [...(c.herramientas?.lista ?? []).filter((t) => t.id !== tool.id), tool];
+      c.herramientas = { ...(c.herramientas ?? { criterios: [], pruebas: { casos: [], documentos: {} }, condiciones: {} }), lista };
+    });
+    setKey("herramientas");
+  };
+  const removeTool = (id: string) => {
+    const last = content.herramientas?.lista.length === 1;
+    if (last) setKey(sections[0].key);
+    edit((c) => {
+      c.herramientas = last ? null : { ...c.herramientas!, lista: c.herramientas!.lista.filter((t) => t.id !== id) };
+      // Si el producto tiene una Consulta con ese id, los ramos vuelven a usarla.
+      if (!catalogue.new_line.lookups.some((l) => l.id === id))
+        for (const x of linesUsing(c, id)) x.consultas = x.consultas.filter((u) => u.consulta !== id);
+    });
   };
 
   /** El navegador enfoca el primer campo mal relleno; lo demás lo dice la API. */
@@ -180,32 +203,39 @@ export function Editor({
         }}
         options={sections.map((s) => ({ id: s.key, label: s.label }))}
       />
-      <AddLine key={content.ramos.length} taken={content.ramos.map((x) => x.id)} onAdd={addLine} />
-      <div key={key} className="space-y-4">
-        {line && !isLineClaims(key) && (
-          <LineEditor line={line} lookups={catalogue.new_line.lookups} update={updateLine} onRemove={removeLine} />
-        )}
-        <CriteriaEditor rules={section.criterios} facts={facts} info={info} update={(change) => update((s) => change(s.criterios))} />
-        {section.prima && <PriceEditor price={section.prima} facts={facts} bases={line ? basesOf(line) : []} update={(change) => update((s) => change(s.prima!))} />}
-        {line && !isLineClaims(key) && (
-          <>
-            <FieldsEditor line={line} info={info} update={updateLine} />
-            <ReadingTrial content={content} section={key} />
-            <DerivedEditor line={line} facts={facts} update={updateLine} />
-          </>
-        )}
-        <TermsEditor section={key} line={line} terms={section.condiciones} covers={line && coversOf(line, key)} update={(change) => update((s) => change(s.condiciones))} />
-        <CasesEditor
-          section={section}
-          info={info}
-          facts={facts}
-          results={results}
-          stale={!!trial && trial.of !== now}
-          busy={busy}
-          onTry={tryOut}
-          update={update}
-        />
+      <div className="flex flex-wrap items-end gap-2">
+        <AddLine key={content.ramos.length} taken={content.ramos.map((x) => x.id)} onAdd={addLine} />
+        <AddTool onAdd={addTool} />
       </div>
+      {key === "herramientas" ? (
+        <ToolCards content={content} onRemove={removeTool} />
+      ) : (
+        <div key={key} className="space-y-4">
+          {line && !isLineClaims(key) && (
+            <LineEditor line={line} lookups={lookupsOf(content, catalogue.new_line.lookups)} update={updateLine} onRemove={removeLine} />
+          )}
+          <CriteriaEditor rules={section.criterios} facts={facts} info={info} update={(change) => update((s) => change(s.criterios))} />
+          {section.prima && <PriceEditor price={section.prima} facts={facts} bases={line ? basesOf(line) : []} update={(change) => update((s) => change(s.prima!))} />}
+          {line && !isLineClaims(key) && (
+            <>
+              <FieldsEditor line={line} info={info} update={updateLine} />
+              <ReadingTrial content={content} section={key} />
+              <DerivedEditor line={line} facts={facts} update={updateLine} />
+            </>
+          )}
+          <TermsEditor section={key} line={line} terms={section.condiciones} covers={line && coversOf(line, key)} update={(change) => update((s) => change(s.condiciones))} />
+          <CasesEditor
+            section={section}
+            info={info}
+            facts={facts}
+            results={results}
+            stale={!!trial && trial.of !== now}
+            busy={busy}
+            onTry={tryOut}
+            update={update}
+          />
+        </div>
+      )}
       <div className="space-y-3 rounded-lg border border-line bg-surface p-4">
         <Problems list={problems} />
         {trial && (

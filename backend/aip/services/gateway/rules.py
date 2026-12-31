@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.exceptions import ApplicationError
 
-from ... import learning, rulebook, rulebook_store, staffing
+from ... import learning, rulebook, rulebook_store, staffing, tools
 from ...activities.budget import reservation
 from ...activities.core import active_agent_config, load_agent_config
 from ...contracts import Identity, ReadFormat, Role
@@ -29,6 +29,7 @@ from ...rulebook import Package, hint_changes, is_claims, is_cover, kind_of, lin
 from ...rulebook_files import MAX_BYTES, MAX_FILES, InvalidPackage, as_zip, parse
 from ...rulebook_files import check as validate
 from ...rulebook_files import dump as to_files
+from ...rulebook_files import read_tool as parse_tool
 from ...rules import authority
 from ...rules.engine import try_example
 from ...rules.form import fields
@@ -44,7 +45,8 @@ from .golden import new_cases_blocker, saved_cases
 
 router = APIRouter(prefix="/rules", tags=["Reglas"])
 viewer = require(*SCREENS["/rules"])
-# Redactar no cambia nada, así que lo hacen los sénior y Gobierno IA. Aprobar, solo el sénior del área que cambia.
+# Redactar no cambia nada, así que lo hacen los sénior y Gobierno IA. Aprobar, solo el sénior del área que cambia y, las
+# Herramientas, Gobierno IA.
 editor = require(*SCREENS["/rules"])
 APPROVER = {
     "suplementos": Role.SENIOR_UNDERWRITER,
@@ -52,6 +54,8 @@ APPROVER = {
     "siniestros": Role.SENIOR_CLAIMS,
     "pagos": Role.SENIOR_FINANCE,
     "primas": Role.SENIOR_FINANCE,
+    # A qué servicios se llama y qué datos se les envían. Quien la usa en su Ramo aprueba el Ramo.
+    "herramientas": Role.GOVERNANCE,
 }
 
 
@@ -347,6 +351,18 @@ async def check_files(file: Files, _: Identity = Depends(editor)) -> dict[str, A
     }
 
 
+@router.post("/tool")
+async def read_tool(file: Annotated[UploadFile, File()], _: Identity = Depends(editor)) -> dict[str, Any]:
+    """El fichero de una Herramienta, comprobado. No guarda nada ni llama al servicio."""
+    try:
+        text = (await file.read(tools.MAX_BYTES)).decode()
+        return parse_tool(file.filename or "herramienta.yaml", text).model_dump(mode="json")
+    except UnicodeDecodeError as e:
+        raise HTTPException(422, ["No se puede leer: envía un YAML en UTF-8"]) from e
+    except InvalidPackage as e:
+        raise HTTPException(422, e.problems) from e
+
+
 class Trial(BaseModel):
     content: dict[str, Any]
 
@@ -547,10 +563,10 @@ async def run_evaluation(version: str, s: Db, ident: Identity = Depends(editor))
         .order_by(Case.created_at.desc())
         .limit(RECENT)
     )
+    mine, draft = rulebook_store.package_of(active), rulebook_store.package_of(row)
+    asked = await asyncio.gather(*(tools.probe(t) for t in tools.changed(draft, mine)))
     try:
-        row.evaluation = await evaluate(
-            active, rulebook_store.package_of(active), rulebook_store.package_of(row), agents, saved, recent
-        )
+        row.evaluation = await evaluate(active, mine, draft, agents, saved, recent, asked)
     except ProviderError as e:
         raise HTTPException(503, f"No se ha podido evaluar: {e}") from e
     if group:
@@ -586,6 +602,9 @@ async def _mine(s: AsyncSession, ident: Identity, sections: list[str], active: P
         new = section not in active.sections() and not is_claims(section)
         area = None if section in ("suplementos", "renovaciones") or new else kind_of(section)
         if approver(section) not in ident.roles:
+            continue
+        if section == "herramientas":  # no es un área: no lleva límite
+            out.append(section)
             continue
         if authority.denial(await staffing.authority_of(s, ident.sub, area), area):
             continue

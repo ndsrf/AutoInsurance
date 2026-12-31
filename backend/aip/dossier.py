@@ -336,14 +336,14 @@ def _checks(out: _Facts, data: dict[str, Any]) -> None:
         )
     enrichment = data.get("enrichment") or {}
     for name, found in (enrichment.get("lookups") or {}).items():
-        source = LINE_LOOKUPS[name].label if name in LINE_LOOKUPS else name
+        # Una Herramienta trae escrito cómo se llaman sus datos.
+        source = found.get("label") or (LINE_LOOKUPS[name].label if name in LINE_LOOKUPS else name)
+        labels = found.get("labels") or {k: f.label for k, f in LOOKUP_FACTS.get(name, {}).items()}
         if found.get("found") is False:
             out.add(source, f"{source}: sin respuesta útil.")
             continue
         told = [
-            f"{fact.label}: {shown(found[key])}"
-            for key, fact in LOOKUP_FACTS.get(name, {}).items()
-            if found.get(key) is not None
+            f"{label}: {shown(found[key])}" for key, label in labels.items() if found.get(key) is not None
         ]
         if told:
             out.add(source, f"{source}. {'. '.join(told)}.")

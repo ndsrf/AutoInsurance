@@ -469,6 +469,8 @@ await step("reglas", async () => {
   await tab("Reglas");
   await tab("Life");
   await shot("reglas-life", { w: 1400, h: 1300 });
+  await tab("Herramientas");
+  await shot("reglas-herramientas", { of: main.locator("section", { has: page.getByRole("heading", { name: "Catastro", exact: true }) }).last(), w: 1400 });
   await button("Cambiar las reglas").click();
   const editor = main.getByRole("form", { name: "Editor de reglas" });
   await editor.getByRole("tab", { name: "Property", exact: true }).click();

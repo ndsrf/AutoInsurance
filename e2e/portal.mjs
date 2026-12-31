@@ -636,6 +636,47 @@ await step("Reglas: se cambian con formularios, se prueban y las aprueba otra pe
   await shot("29-reglas");
 });
 
+await step("Reglas: una herramienta se quita y se vuelve a añadir con su fichero", async () => {
+  await as("carlos.qa");
+  await module("Reglas");
+  await main.getByRole("tab", { name: "Herramientas", exact: true }).click();
+  await main.getByText("http://catastro:8010/consulta").waitFor();
+  await shot("42-reglas-herramientas");
+  await button("Cambiar las reglas").click();
+  const editor = main.getByRole("form", { name: "Editor de reglas" });
+  await editor.getByRole("button", { name: "Quitar la herramienta" }).click();
+  await editor.getByRole("tab", { name: "Herramientas", exact: true }).waitFor({ state: "detached" });
+  await editor.getByRole("button", { name: "Añadir una herramienta" }).click();
+  const file = (text) => ({ name: "herramienta.yaml", mimeType: "text/yaml", buffer: Buffer.from(text) });
+  const tool = `id: solvencia
+nombre: Solvencia
+descripcion: Puntuación de riesgo de una empresa
+url: https://solvencia.example.com/consulta
+clave: sí
+recibe: {nif: texto}
+devuelve:
+  - {id: puntuacion_solvencia, etiqueta: Puntuación de solvencia, tipo: numero}
+ejemplos:
+  - envia: {nif: B12345674}
+    responde: {puntuacion_solvencia: 72}
+  - envia: {nif: B00000000}
+`;
+  const input = editor.getByLabel("Fichero de la herramienta");
+  await input.setInputFiles(file(tool.replace("https", "http")));
+  await editor.getByText(/la url empieza por https/).waitFor();
+  await input.setInputFiles(file(tool));
+  await editor.getByText("Ninguno todavía").waitFor();
+  await editor.getByRole("tab", { name: "Property", exact: true }).click();
+  await editor.getByLabel("Solvencia").selectOption({ label: "Con NIF del tomador" });
+  await editor.getByRole("tab", { name: "Herramientas", exact: true }).click();
+  await editor.getByText("Property", { exact: true }).last().waitFor();
+  await shot("43-herramienta-nueva");
+  // Nada se guarda: el servicio no existe.
+  page.once("dialog", (d) => d.accept());
+  await editor.getByRole("button", { name: "Cerrar el editor" }).click();
+  await editor.waitFor({ state: "detached" });
+});
+
 await step("Reglas: se explica cómo se lee un campo, se prueba con un PDF y se evalúa", async () => {
   await as("carlos.qa");
   await module("Reglas");

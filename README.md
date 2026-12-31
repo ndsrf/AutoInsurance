@@ -162,6 +162,11 @@ Property, Life y Ciber están hechos así.
 | **Se evalúan antes de aplicarse**. Decisiones y primas, antes y después, y qué expedientes cambiarían. | **La IA puede leer un manual y proponer**. Cada propuesta lleva su cita, y elige una persona. |
 | ![Evaluación de unas reglas nuevas frente a las que rigen](docs/capturas/reglas-evaluacion.webp) | ![Dos reglas propuestas a partir de un manual, cada una con su cita](docs/capturas/reglas-manual.webp) |
 
+**Se conecta con los sistemas de la compañía.** Una herramienta es un servicio suyo que contesta a una consulta, y un fichero que lo describe. Se programa aparte, con las
+[instrucciones para su IA](herramientas/README.md), se comprueba con un comando y se usa en cualquier ramo. Aporta datos y no decide. Catastro está hecho así.
+
+![Sección Herramientas de las reglas: a qué servicio se llama en Catastro, qué se le envía y qué contesta](docs/capturas/reglas-herramientas.webp)
+
 **Cada campo dice cómo se lee.** Con qué otros nombres aparece, qué cuenta y qué no. Se prueba con un PDF antes de guardar, y no se aprueba si
 el Golden Dataset se lee peor o si no ha podido probarlo.
 

@@ -6,6 +6,7 @@ operación o el resultado no es el esperado, 2 uso incorrecto.
 """
 
 import argparse
+import asyncio
 import json
 import re
 import sys
@@ -961,6 +962,7 @@ RULES_APPROVER = {
     "siniestros": "rosa.claims",
     "pagos": "pablo.finance",
     "primas": "pablo.finance",
+    "herramientas": "nuria.gov",
 }
 
 
@@ -1001,6 +1003,10 @@ def rules_view(v: dict[str, Any]) -> dict[str, Any]:
             "superada": report["passed"],
             "comparada_con": report["compared_with"],
             "casos_propios_que_fallan": [c for c in report["own"] if not c["ok"]],
+            "herramientas": {
+                t["tool"]: {c["check"]: c["problem"] or "bien" for c in t["checks"]}
+                for t in report.get("tools", [])
+            },
             "aprobaciones_indebidas": report["unsafe_approvals"],
             "documentos": [
                 {
@@ -1069,6 +1075,83 @@ def rules_read(who: str, line: str, pdf: Path, version: str | None) -> dict[str,
             for f in r["fields"]
         },
     }
+
+
+TOOL_FILE = "herramienta.yaml"
+
+
+def tool_check(path: Path, url: str | None) -> dict[str, Any]:
+    """El fichero y, si está bien, el servicio de verdad. No necesita la plataforma arrancada."""
+    from aip.rulebook_files import InvalidPackage, read_tool
+    from aip.tools import probe
+
+    try:
+        tool = read_tool(path.name, path.read_text(encoding="utf-8"))
+    except InvalidPackage as e:
+        raise Mismatch({"fichero": str(path), "correcto": False, "corregir": e.problems}) from e
+    # Desde el contenedor, tu máquina no es localhost.
+    where = re.sub(r"//(localhost|127\.0\.0\.1)(?=[:/])", "//host.docker.internal", url or tool.url)
+    found = asyncio.run(probe(tool, where))
+    out = {
+        "herramienta": tool.id,
+        "url": url or tool.url,
+        "correcto": found["ok"],
+        "pruebas": {c["check"]: c["problem"] or "bien" for c in found["checks"]},
+    }
+    if not found["ok"]:
+        raise Mismatch(out)
+    return out
+
+
+def tool_add(who: str, path: Path, line: str | None, given: list[str], notes: str) -> dict[str, Any]:
+    """Un borrador con la herramienta y, con `line`, usada en ese ramo."""
+    active = ok(api(READER, "GET", "/rules"))["active"]
+    content = ok(api(READER, "GET", f"/rules/versions/{active}"))["content"]
+    tool = ok(api(who, "POST", "/rules/tool", files={"file": (path.name, path.read_bytes())}))
+    box = content.get("herramientas") or {"lista": []}
+    box["lista"] = [*(t for t in box["lista"] if t["id"] != tool["id"]), tool]
+    content["herramientas"] = box
+    if line:
+        ramo = next((x for x in content["ramos"] if x["id"] == line.lower()), None)
+        if ramo is None:
+            raise ApiError(422, f"No hay ningún ramo «{line}»")
+        use = {"consulta": tool["id"], "con": given if len(given) > 1 else given[0]}
+        ramo["consultas"] = [*(u for u in ramo["consultas"] if u["consulta"] != tool["id"]), use]
+    body = {"content": content, "notes": notes or f"Herramienta {tool['nombre']}"}
+    return rules_view(ok(api(who, "POST", "/rules/drafts", json=body)))
+
+
+def cmd_herramientas(args: argparse.Namespace) -> Any:
+    """Consultas que añade la Compañía, en un servicio suyo."""
+    if args.operacion == "ver":
+        version = args.version or ok(api(READER, "GET", "/rules"))["active"]
+        content = ok(api(READER, "GET", f"/rules/versions/{version}"))["content"]
+        return {
+            "version": version,
+            "herramientas": [
+                {
+                    "id": t["id"],
+                    "nombre": t["nombre"],
+                    "url": t["url"],
+                    "recibe": {x["nombre"]: x["tipo"] for x in t["recibe"]},
+                    "devuelve": {x["id"]: x["etiqueta"] for x in t["devuelve"]},
+                    "la_usan": {
+                        x["id"]: u["con"]
+                        for x in content["ramos"]
+                        for u in x["consultas"]
+                        if u["consulta"] == t["id"]
+                    },
+                }
+                for t in (content.get("herramientas") or {}).get("lista", [])
+            ],
+        }
+    path = Path(args.ruta)
+    path = path / TOOL_FILE if path.is_dir() else path
+    if args.operacion == "comprobar":
+        return tool_check(path, args.url)
+    if bool(args.ramo) != bool(args.con):
+        raise ApiError(422, "--ramo y --con van juntos: qué ramo la usa y con qué campos de la solicitud")
+    return tool_add(args.como or RULES_WRITER, path, args.ramo, args.con or [], args.motivo)
 
 
 def cmd_reglas(args: argparse.Namespace) -> Any:
@@ -1562,6 +1645,25 @@ def parser() -> argparse.ArgumentParser:
                 t.add_argument(option[:-1], nargs=option[-1])
             else:
                 t.add_argument(option)
+    s = add(
+        "herramientas", cmd_herramientas, "Consultas que añade la Compañía: verlas, comprobarlas y añadirlas"
+    )
+    more = s.add_subparsers(dest="operacion", required=True, metavar="OPERACIÓN")
+    t = more.add_parser("ver", help="las que hay y qué ramos las usan")
+    t.add_argument("version", nargs="?")
+    t = more.add_parser("comprobar", help="prueba el fichero y el servicio, y dice qué corregir")
+    t.add_argument("ruta", help="la carpeta de la herramienta o su herramienta.yaml")
+    t.add_argument(
+        "--url", help="dónde está el servicio mientras lo haces, por ejemplo http://localhost:8010/consulta"
+    )
+    t = more.add_parser("anadir", help="crea un borrador de las reglas con ella")
+    t.add_argument("ruta", help="la carpeta de la herramienta o su herramienta.yaml")
+    t.add_argument("--ramo", help="el ramo que la usa; sin él, se elige después en Reglas")
+    t.add_argument(
+        "--con", nargs="+", metavar="CAMPO", help="qué campos de la solicitud se le envían, en orden"
+    )
+    t.add_argument("--motivo", default="")
+    t.add_argument("--como", metavar="USUARIO")
     s = add("verificar", cmd_verificar, "Lanza escenarios y comprueba en qué estado acaban")
     s.add_argument("escenario", nargs="*")
     s.add_argument("--espera", type=float, default=30, metavar="SEGUNDOS")

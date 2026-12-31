@@ -71,13 +71,23 @@ y no existe con `MOCK_LLM=false`. Solo admite modelos simulados y locales, no ca
 
 - Quien define un ramo elige datos, no pasos. Los 4 ojos, el Kill Switch, el tope diario, la Cita verificada y el paso a SIU son del producto y ninguna
   definición los quita (`backend/aip/rules/company.py`).
-- Las Consultas de un ramo salen de una lista cerrada y son de lectura. Al analizar un dominio solo se envía ese dominio, tal como lo escribe el bróker: es un
+- Las Consultas de un ramo salen de una lista cerrada o son [Herramientas de la Compañía](#herramientas-de-la-compañía). Todas son de lectura. Al analizar un dominio solo se envía ese dominio, tal como lo escribe el bróker: es un
   tercero y puede poner el de otra empresa. En la demo la fuente es ficticia; con una real habría que limitarla a análisis que no toquen los sistemas ajenos.
 - La descripción de un ramo llega al prompt de la Clasificación. La escribe un sénior o Gobierno IA y la aprueba otra persona; ocupa un renglón y 200 caracteres como mucho.
 - Las Indicaciones de lectura llegan al prompt de la Ingesta y de la Interpretación tal como se escriben, sin ocultar datos personales: los ejemplos tienen que ser inventados.
   Ocupan un renglón, tienen un máximo de letras y las aprueba otra persona. No quitan la Cita verificada ni ninguna otra comprobación del código.
 - «Probar lectura» no guarda el PDF. Con un modelo real, su texto se le envía con la misma redacción que el de un envío, y el consumo queda anotado.
 - Los Expedientes de cualquier Ramo los ve suscripción. No hay permisos distintos por ramo: lo que se limita es quién puede aprobar.
+
+## Herramientas de la Compañía
+
+- El servicio es del cliente y corre aparte. No recibe credenciales de la plataforma ni acceso a su base de datos: solo los datos que declara su fichero, como el NIF o una dirección.
+- A dónde se llama lo dicen las reglas, que aprueba Gobierno IA. Además, el servidor tiene que estar en `TOOL_HOSTS`, que solo cambia quien administra la instalación. Se compara el nombre: no se comprueba a qué dirección IP
+  apunta. No se siguen redirecciones, y con `http` solo se admite un servicio de la misma red.
+- La contraseña está en una variable de entorno del servidor, no en las reglas ni en los errores. La reciben `worker-internal`, que pregunta, y el gateway, que prueba los borradores.
+- De la respuesta se usa solo lo declarado y con su tipo comprobado, hasta 64 KB. Un servicio que mienta puede cambiar una decisión, como cualquier fuente: por eso lo aprueban dos áreas. No puede quitar los controles
+  del producto.
+- Los datos enviados quedan fuera del Crypto-shredding. Qué hace con ellos el servicio es responsabilidad de la Compañía.
 
 ## Casos guardados en el Golden Dataset
 
@@ -112,7 +122,7 @@ y no existe con `MOCK_LLM=false`. Solo admite modelos simulados y locales, no ca
 - Cada persona tiene un límite en cada ramo, en siniestros, en pagos o en primas, según su rol ([ADR 007](adr/007-reparto-y-autorizaciones.md)). La API y el workflow lo leen de la base de datos en cada acción, no de la sesión: quitarlo vale al momento. Lo fija Gobierno IA, con un motivo, y nadie cambia el suyo.
 - Lo que se decide sin intervención consta como Sistema, con las versiones aplicadas y la persona que responde de cada una. En un seguro de personas, como Life, el sistema no rechaza: lo hace una persona.
 - Se exigen 4 ojos en toda revisión de pago y en suscripción por encima de 10.000.000 EUR (Property) o 1.000.000 EUR (Life). Suplementos, siniestros y primas tienen una sola firma.
-- Las reglas las escriben los sénior y Gobierno IA. Las aprueba el sénior del área con Autorización en ella: suscripción (Property, Life y Suplementos), siniestros o Finanzas (pagos y primas). Gobierno IA no aprueba ninguna. Nunca las aprueba quien las escribió o editó ([ADR 014](adr/014-reglas-por-compania.md)). Quien pausa un agente no puede reactivarlo.
+- Las reglas las escriben los sénior y Gobierno IA. Las aprueba el sénior del área con Autorización en ella: suscripción (Property, Life y Suplementos), siniestros o Finanzas (pagos y primas). Gobierno IA solo aprueba las Herramientas. Nunca las aprueba quien las escribió o editó ([ADR 014](adr/014-reglas-por-compania.md)). Quien pausa un agente no puede reactivarlo.
 - Un Paquete de reglas son datos que se validan enteros: no ejecuta código, y no puede quitar los controles de `backend/aip/rules/company.py`. Un disparador de PostgreSQL impide cambiar una versión aprobada.
 - Un manual que se da a leer a la IA es contenido externo: se le ocultan los datos personales, lo que propone necesita una cita literal y nada se guarda sin una persona.
 - No se impide que quien aprobó el siniestro firme su pago; en la demo lo separan los roles de los usuarios.

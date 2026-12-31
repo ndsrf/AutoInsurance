@@ -47,6 +47,11 @@ x-langfuse: &langfuse
   LANGFUSE_PUBLIC_KEY: pk-lf-dev-only
   LANGFUSE_SECRET_KEY: sk-lf-dev-only
   LANGFUSE_RETENTION_DAYS: "${LANGFUSE_RETENTION_DAYS:-30}"
+# A qué servidores pueden llamar las Herramientas de la Compañía, y sus claves (ADR 029).
+x-tools: &tools
+  env_file:
+    - ./herramientas/demo.env
+    - { path: ./herramientas.env, required: false }
 x-hosts: &hosts { extra_hosts: ["host.docker.internal:host-gateway"] }
 
 x-health: &health
@@ -179,6 +184,17 @@ services:
     ports: ["127.0.0.1:8004:8004"]
     healthcheck: { <<: *health, test: ["CMD", "python", "-m", "aip.healthcheck", "8004"] }
 
+  # La Herramienta de ejemplo: un servicio aparte, como los que haría un cliente. No comparte código ni base de datos.
+  catastro:
+    image: aip-herramienta-catastro
+    build: ./herramientas/catastro
+    environment: { CLAVE: dev-catastro-key }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8010/health')"]
+    init: true
+    restart: unless-stopped
+
   fraud:
     <<: *backend
     command: uvicorn aip.services.fraud:app --host 0.0.0.0 --port 8005 --no-access-log
@@ -218,10 +234,12 @@ services:
     depends_on: { <<: *after-bootstrap }
 
   worker-internal:
-    <<: *backend
+    <<: [*backend, *tools]
     command: python -m aip.worker internal
     environment: { <<: [*env, *kms] }
-    depends_on: { <<: *after-bootstrap }
+    depends_on:
+      <<: *after-bootstrap
+      catastro: { condition: service_healthy }
 
   worker-pas:
     <<: *backend
@@ -253,7 +271,7 @@ services:
 
   # --- Ingesta y portal ---------------------------------------------------------
   gateway:
-    <<: [*backend, *hosts]
+    <<: [*backend, *hosts, *tools]
     command: uvicorn aip.services.gateway.app:app --host 0.0.0.0 --port 8000 --no-access-log
     environment:
       <<: [*env, *kms, *llm, *langfuse]
@@ -405,11 +423,12 @@ services:
     volumes: ["./data/evidence:/evidence"]
 
   demo:
-    <<: *backend
+    <<: [*backend, *hosts, *tools]
     profiles: [tools]
     restart: "no"
     command: python /scripts/run_demo.py
     environment:
+      PYTHONPATH: /app
       GATEWAY_URL: http://gateway:8000
       AUTH_URL: http://auth:8001
       CODEC_URL: http://codec:8002

@@ -80,7 +80,8 @@ async def _documents(
 # --- Expedientes que ya se han decidido ---------------------------------------------------------
 def _application(case: Case, p: Package, minimum: float) -> tuple[str, float | None]:
     ex = Extraction(**case.data["extraction"])
-    rating, decision = company.underwrite(case.kind, ex, case.data["enrichment"], p, minimum)
+    found = company.without_tools(case.kind, case.data["enrichment"], p)
+    rating, decision = company.underwrite(case.kind, ex, found, p, minimum)
     return str(decision.route), _money(rating)
 
 
@@ -114,7 +115,7 @@ def _renewal(case: Case, p: Package, minimum: float) -> tuple[str, float | None]
     _, found, _ = renewals.propose(
         case.data["policy"]["lob"],
         Extraction(**case.data["extraction"]),
-        case.data["enrichment"],
+        company.without_tools(case.data["policy"]["lob"], case.data["enrichment"], p),
         case.data["policy"],
         ClaimsRecord(**was["claims"]),
         p,
@@ -210,7 +211,9 @@ async def evaluate(
     agents: dict[str, AgentConfig],
     saved: Sequence[dict[str, Any]],
     recent: Iterable[Case],
+    tools: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
+    """`tools`: qué han contestado de verdad las Herramientas que cambian."""
     own = [try_example(s, draft, c) for s in draft.sections() for c in draft.section(s).pruebas.casos]
     documents = await _documents(before, draft, agents, saved)
     accuracy = sum(d["ok"] for d in documents) / len(documents)
@@ -238,11 +241,13 @@ async def evaluate(
         "route_accuracy": round(accuracy, 4),
         "unsafe_approvals": unsafe,
         "reading": reading,
+        "tools": list(tools),
         "impact": impact(before, draft, recent, minimum),
         "passed": not failed
         and not missing
         and min(accuracy, alone) >= MIN_ROUTE_ACCURACY
         and not unsafe
+        and all(t["ok"] for t in tools)
         and (reading is None or reading["passed"]),
     }
 
@@ -259,6 +264,8 @@ def blocker(report: dict[str, Any] | None, digest: str, active: str) -> str | No
         )
     if why := hints_blocker(report.get("reading")):
         return why
+    if bad := [t["label"] for t in report.get("tools", []) if not t["ok"]]:
+        return f"Bloqueado: no contesta como debe la herramienta {', '.join(bad)}"
     if not report["passed"]:
         return "Bloqueado: el borrador no ha superado sus pruebas"
     return None

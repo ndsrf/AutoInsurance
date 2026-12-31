@@ -44,6 +44,7 @@ def without_cases(raw: dict) -> dict:
     types = raw["siniestros"]["condiciones"]["cobertura_por_tipo"]
     types[:] = [t for t in types if t["cobertura"] != "Daños eléctricos"]
     raw.pop("renovaciones")  # es una sección nueva (ADR 024)
+    raw.pop("herramientas", None)  # Catastro sigue contestando lo mismo, desde fuera (ADR 029)
     return raw | {"ramos": sorted(raw["ramos"], key=lambda x: x["id"])}
 
 
@@ -181,7 +182,7 @@ async def test_property_and_life_ask_the_lookups_of_their_definition(harness):
         done = await result(await harness.start("LineUnderwritingWorkflow", inp, inp.case_id))
         assert done.status == "PENDING_SIGNATURE"
     asked = [tool for tool, _ in harness.world.lookups]
-    assert sorted(asked[:3]) == ["evaluation.building", "evaluation.geo", "evaluation.losses"]
+    assert sorted(asked[:3]) == ["catastro", "evaluation.geo", "evaluation.losses"]
     assert asked[3:] == ["evaluation.actuarial"]
     assert "sublimites" not in harness.world.pas["policy"]["terms"]
 

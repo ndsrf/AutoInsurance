@@ -15,3 +15,5 @@ data/evidence/*
 !data/evidence/.gitkeep
 .hypothesis/
 data/backups/
+herramientas.env
+docker-compose.override.yml

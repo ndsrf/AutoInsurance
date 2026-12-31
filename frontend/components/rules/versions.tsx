@@ -314,6 +314,14 @@ function Detail({
 }
 
 const PART: Record<string, string> = {
+  lista: "",
+  consultas: "Consultas",
+  url: "dirección del servicio",
+  clave: "pide contraseña",
+  segundos: "segundos de espera",
+  recibe: "qué se envía",
+  devuelve: "qué contesta",
+  ejemplos: "ejemplos de prueba",
   criterios: "Criterios",
   condiciones: "Condiciones",
   prima: "Prima",

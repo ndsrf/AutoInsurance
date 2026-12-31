@@ -5,8 +5,9 @@ from typing import Any
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from .. import config
+from .. import config, tools
 from ..lookups import CATALOGUE, LineLookup
+from ..rulebook import Tool
 from .http import call
 
 
@@ -45,9 +46,18 @@ async def run_lookup(tool: str, value: Any) -> dict[str, Any]:
 
 
 @activity.defn
+async def run_tool(tool: Tool, values: list[Any]) -> dict[str, Any]:
+    """Una Herramienta de la Compañía, tal como la describen las reglas del Expediente."""
+    try:
+        return await tools.ask(tool, values)
+    except tools.ToolError as e:
+        raise ApplicationError(f"{tool.id}: {e}", type="ToolFailed", non_retryable=not e.retry) from e
+
+
+@activity.defn
 async def score_fraud(check: dict[str, Any]) -> dict[str, Any]:
     return await call("POST", f"{config.FRAUD_URL}/score", json=check)
 
 
-INTERNAL_ACTIVITIES = [fetch_geo, fetch_building, fetch_losses, fetch_mortality, run_lookup]
+INTERNAL_ACTIVITIES = [fetch_geo, fetch_building, fetch_losses, fetch_mortality, run_lookup, run_tool]
 FRAUD_ACTIVITIES = [score_fraud]

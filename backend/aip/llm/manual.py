@@ -43,9 +43,14 @@ class Reading(BaseModel):
     warnings: list[str] = []
 
 
+def _writable(package: Package) -> list[str]:
+    """La IA no propone a qué servidores se llama."""
+    return [name for name in package.sections() if name != "herramientas"]
+
+
 def _catalogue(package: Package) -> str:
     out = []
-    for name in package.sections():
+    for name in _writable(package):
         facts = "\n".join(
             f"- {f.name}: {f.label} ({' '.join(OPERATORS_FOR[f.type])}"
             f"{'; ' + ', '.join(f.options) if f.options else ''})"
@@ -57,7 +62,9 @@ def _catalogue(package: Package) -> str:
 
 def build_prompt(cfg: AgentConfig, pages: list[str], package: Package) -> tuple[str, str]:
     now = "\n".join(
-        f"# {name}\n{text}" for name, text in dump(package).items() if not name.endswith("casos.yaml")
+        f"# {name}\n{text}"
+        for name, text in dump(package).items()
+        if not name.endswith("casos.yaml") and not name.startswith("herramientas/")
     )
     system = f"{cfg.prompt_template}\n\nDatos por sección:\n{_catalogue(package)}\n\nReglas actuales:\n{now}"
     safe = [p.replace("<", "‹").replace(">", "›") for p in pages]
@@ -94,7 +101,7 @@ async def propose(
 
 
 def _verified(item: Any, pages: list[str], package: Package, redactor: Redactor) -> Proposal | None:
-    if not isinstance(item, dict) or item.get("section") not in package.sections():
+    if not isinstance(item, dict) or item.get("section") not in _writable(package):
         return None
     quote, page = redactor.restore(str(item.get("quote") or "")), item.get("page")
     if not isinstance(page, int) or not 1 <= page <= len(pages) or not contains_quote(pages[page - 1], quote):

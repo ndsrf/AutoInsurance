@@ -292,6 +292,11 @@ async def api(monkeypatch):
 
     monkeypatch.setattr(golden, "document_of", document)
     monkeypatch.setattr(golden, "http", internal)
+
+    async def ask(tool, values):
+        return evaluation.building(*values) | {"label": tool.nombre}
+
+    monkeypatch.setattr(golden.tools, "ask", ask)
     monkeypatch.setattr(golden, "active_agent_config", config)
 
     async def active(_):

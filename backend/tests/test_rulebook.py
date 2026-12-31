@@ -50,7 +50,8 @@ def edited(base=A, **changes):
 def test_a_package_survives_the_round_trip(package):
     files = dump(package)
     renewals = [f"renovaciones/{part}" for part in PARTS]
-    assert sorted(f for f in files if not f.startswith("ramos/")) == sorted([*FILES, *renewals])
+    apart = ("ramos/", "herramientas/")
+    assert sorted(f for f in files if not f.startswith(apart)) == sorted([*FILES, *renewals])
     assert parse(files) == package
     assert check(package.model_dump(mode="json")).digest() == package.digest()
     assert problems(package) == []

@@ -41,7 +41,7 @@ with workflow.unsafe.imports_passed_through():
     from ..money import euros
     from ..products import INITIAL, INITIAL_VERSION, LABELS
     from ..registry import RESEARCH
-    from ..rulebook import Covers, Line, LineTerms, Package, section_of
+    from ..rulebook import Covers, Line, LineTerms, Package, Tool, section_of
     from ..rules import billing, changes, company, contract, fitting
     from ..rules import offers as offer_rules
     from ..rules import research as research_rules
@@ -60,13 +60,27 @@ async def _ask(lookup: LineLookup, value: Any) -> dict[str, Any]:
         return {"found": False}
 
 
+async def _use(tool: Tool, values: list[Any]) -> dict[str, Any]:
+    """Una Herramienta es de otro: si falla, el Expediente sigue y lo ve una persona."""
+    try:
+        return await run(internal.run_tool, tool, values, queue=config.TQ_INTERNAL, retry=LOOKUP_RETRY)
+    except ActivityError:
+        return {"found": False, "failed": True, "label": tool.nombre}
+
+
 async def ask_lookups(
     package: Package, kind: str, values: dict[str, Any], skip: Collection[str] = ()
 ) -> dict[str, Any]:
     """Las Consultas del Ramo que ya se pueden hacer. Se hacen todas, siempre las mismas y a la vez."""
-    asked = {u.consulta: u.argument(values) for u in package.section(section_of(kind)).consultas}
-    asked = {name: value for name, value in asked.items() if value is not None and name not in skip}
-    found = await asyncio.gather(*(_ask(LINE_LOOKUPS[name], value) for name, value in asked.items()))
+    asked = {}
+    for u in package.section(section_of(kind)).consultas:
+        if u.consulta in skip or u.given(values) is None:
+            continue
+        if tool := package.tool(u.consulta):
+            asked[u.consulta] = _use(tool, u.given(values) or [])
+        else:
+            asked[u.consulta] = _ask(LINE_LOOKUPS[u.consulta], u.argument(values))
+    found = await asyncio.gather(*asked.values())
     return {"lookups": dict(zip(asked, found, strict=True))}
 
 

@@ -88,6 +88,7 @@ _FACTS: dict[str, tuple[Fact, ...]] = {
         Fact("prima_tarifa", "Prima con la tarifa de hoy", "dinero", may_miss=True),
         Fact("variacion_prima", "Variación de la prima con la tarifa de hoy", "proporcion", may_miss=True),
     ),
+    "herramientas": (),
 }  # fmt: skip
 FACTS = {section: {f.name: f for f in facts} for section, facts in _FACTS.items()}
 # Lo que aporta cada Consulta de un Ramo: clave de la respuesta -> dato.
@@ -121,9 +122,10 @@ SECTIONS = {
     "pagos": "Pagos",
     "primas": "Primas",
     "renovaciones": "Renovaciones",
+    "herramientas": "Herramientas",
 }
 # Las que un paquete puede no tener: los anteriores a que existieran se siguen leyendo.
-OPTIONAL = ("renovaciones",)
+OPTIONAL = ("renovaciones", "herramientas")
 SECTION_OF = {
     "ENDORSEMENT": "suplementos",
     "CLAIM": "siniestros",
@@ -141,6 +143,7 @@ ACTIONS: dict[str, tuple[Then, ...]] = {
     "pagos": ("revisar",),
     "primas": ("revisar",),
     "renovaciones": ("cambiar", "no_renovar", "revisar"),
+    "herramientas": (),
 }
 
 
@@ -170,7 +173,9 @@ def kind_of(section: str) -> str:
 
 
 def actions_of(section: str) -> tuple[Then, ...]:
-    return ACTIONS.get(section) or (ACTIONS["siniestros"] if is_claims(section) else COVER_ACTIONS)
+    if section in ACTIONS:
+        return ACTIONS[section]
+    return ACTIONS["siniestros"] if is_claims(section) else COVER_ACTIONS
 
 
 # --- Condiciones -------------------------------------------------------------------------
@@ -651,12 +656,129 @@ class LineLookup(Strict):
     def fields(self) -> tuple[str, ...]:
         return (self.con,) if isinstance(self.con, str) else tuple(self.con)
 
+    def given(self, values: dict[str, Any]) -> list[Any] | None:
+        """Lo que se envía a una Herramienta, en el orden de `recibe`, o None si falta algún dato."""
+        found = [values.get(n) for n in self.fields]
+        return None if any(v is None for v in found) else found
+
     def argument(self, values: dict[str, Any]) -> Any:
         """Lo que se envía a la fuente, o None si falta algún dato."""
         given = [values.get(n) for n in self.fields]
         if any(v is None for v in given):
             return None
         return str(given[0]) if isinstance(self.con, str) else given
+
+
+# --- Herramientas: Consultas que añade la Compañía, en un servicio suyo (ADR 029) ------------------------------
+Name = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{2,39}$")]
+Label = Annotated[str, Field(min_length=3, max_length=60, pattern=r"^[^\W\d_][^:{}\n]*$")]
+# Lo que añade la plataforma a cada respuesta.
+RESERVED = ("found", "failed", "skipped", "label", "labels")
+# Con http solo se llama a un servicio de la misma red, que no lleva punto en el nombre.
+TOOL_URL = re.compile(r"(?:https://[\w.-]+|http://[\w-]+)(?::\d{1,5})?(?:/[\w./~-]*)?")
+
+
+class ToolInput(Strict):
+    nombre: Name
+    tipo: Literal["texto", "numero", "entero", "dinero", "si_no", "opcion"]
+
+
+class ToolOutput(Strict):
+    id: Name  # cómo lo llaman las reglas
+    campo: str = Field(default="", pattern=r"^[A-Za-z_]\w{0,39}$|^$")  # cómo lo llama el servicio, si es otro
+    etiqueta: Label
+    # Sin textos: lo que escribe un tercero no se interpreta.
+    tipo: Literal["numero", "dinero", "proporcion", "si_no", "opcion"]
+    valores: list[Word] = Field(default=[], max_length=30)
+
+    @property
+    def key(self) -> str:
+        return self.campo or self.id
+
+    def fact(self, sources: tuple[str, ...] = ()) -> Fact:
+        return Fact(self.id, self.etiqueta, self.tipo, sources, tuple(self.valores), may_miss=True)
+
+    def accepts(self, value: Any) -> bool:
+        if self.tipo == "si_no":
+            return isinstance(value, bool)
+        if self.tipo == "opcion":
+            return isinstance(value, str) and value in self.valores
+        return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+class ToolExample(Strict):
+    """Datos ficticios con los que se prueba el servicio. Sin `responde`, no le tiene que constar nada."""
+
+    envia: dict[str, bool | float | str]
+    responde: dict[str, bool | float | str] = {}
+
+
+class Tool(Strict):
+    """Dónde se pregunta, qué se envía y qué contesta. El código es del cliente y corre aparte."""
+
+    id: Name
+    nombre: Label
+    descripcion: str = Field(min_length=10, max_length=200, pattern=r"^[^\n]*$")
+    url: str = Field(max_length=300)
+    # Si pide contraseña. La de verdad está en el servidor, en `TOOL_KEY_<ID>`.
+    clave: bool = False
+    segundos: float = Field(default=5, ge=0.5, le=10)
+    recibe: Annotated[list[ToolInput], BeforeValidator(_named("nombre", "tipo"))] = Field(
+        min_length=1, max_length=5
+    )
+    devuelve: list[ToolOutput] = Field(min_length=1, max_length=20)
+    # Cuando contesta que no le consta. Si no contesta, siempre lo mira una persona.
+    si_no_consta: Literal["revisar", "seguir"] = "revisar"
+    ejemplos: list[ToolExample] = Field(min_length=2, max_length=20)
+
+    @property
+    def types(self) -> tuple[str, ...]:
+        return tuple(x.tipo for x in self.recibe)
+
+    @property
+    def unknown(self) -> str:
+        """Por qué falta un dato suyo. Vacío: no es una duda."""
+        return f"Sin respuesta útil: {self.nombre}" if self.si_no_consta == "revisar" else ""
+
+    def problems(self) -> list[str]:
+        check = _Check(f"Herramienta «{self.id}»")
+        if not TOOL_URL.fullmatch(self.url):
+            check.fail(
+                "la url empieza por https://, o por http:// si el servicio está en la misma red, "
+                "y no lleva usuario, contraseña ni parámetros"
+            )
+        inputs, ids = [x.nombre for x in self.recibe], [x.id for x in self.devuelve]
+        keys = [x.key for x in self.devuelve]
+        if any(len(set(names)) < len(names) for names in (inputs, ids, keys)):
+            check.fail("hay datos repetidos en «recibe» o en «devuelve»")
+        if used := set(keys) & set(RESERVED):
+            check.fail(f"«{', '.join(sorted(used))}» no puede ser el nombre de un dato: ponle otro")
+        for x in self.devuelve:
+            if (x.tipo == "opcion") != bool(x.valores) or len(set(x.valores)) < len(x.valores):
+                check.fail(
+                    f"«{x.id}»: un dato de tipo «opcion» lleva sus valores, sin repetir, y los demás no"
+                )
+        outputs = {x.key: x for x in self.devuelve}
+        for n, e in enumerate(self.ejemplos, 1):
+            if set(e.envia) != set(inputs):
+                check.fail(f"el ejemplo {n} tiene que enviar {', '.join(inputs)}")
+            for k, v in e.responde.items():
+                if k not in outputs or not outputs[k].accepts(v):
+                    check.fail(f"el ejemplo {n} espera en «{k}» algo que «devuelve» no admite")
+        if len({bool(e.responde) for e in self.ejemplos}) < 2:
+            check.fail("hace falta un ejemplo con respuesta y otro sin «responde», que no le conste")
+        return check.found
+
+
+class NoTerms(Strict):
+    pass
+
+
+class ToolSection(Section):
+    condiciones: NoTerms = NoTerms()
+    lista: Annotated[list[Tool], AfterValidator(lambda found: sorted(found, key=lambda x: x.id))] = Field(
+        min_length=1, max_length=30
+    )
 
 
 class Investigation(Strict):
@@ -724,6 +846,7 @@ class Package(Strict):
     pagos: PayoutSection
     primas: PremiumSection
     renovaciones: RenewalSection | None = None  # sin ella, no se tramitan
+    herramientas: ToolSection | None = None
 
     # Por orden de id: dos paquetes con los mismos Ramos son iguales se escriban como se escriban.
     ramos: Annotated[list[Line], AfterValidator(lambda found: sorted(found, key=lambda x: x.id))] = Field(
@@ -738,6 +861,18 @@ class Package(Strict):
 
     def line(self, name: str | None) -> Line | None:
         return next((x for x in self.ramos if x.id == name), None)
+
+    def tool(self, name: str) -> Tool | None:
+        """La Herramienta con ese nombre. Si se llama como una Consulta del producto, la sustituye."""
+        return next((x for x in self.herramientas.lista if x.id == name), None) if self.herramientas else None
+
+    def lookup_facts(self, name: str) -> dict[str, Fact]:
+        """Lo que aporta una Consulta: clave de la respuesta -> dato."""
+        tool = self.tool(name)
+        return {x.key: x.fact() for x in tool.devuelve} if tool else LOOKUP_FACTS.get(name, {})
+
+    def lookup_names(self) -> list[str]:
+        return list(dict.fromkeys([*LOOKUP_FACTS, *(x.id for x in getattr(self.herramientas, "lista", []))]))
 
     def sections(self) -> dict[str, str]:
         """Secciones y cómo se llaman: las de cada Ramo y las fijas."""
@@ -778,7 +913,7 @@ class Package(Strict):
         line = self.section(name)
         facts = {f.name: f for f in line_facts(line.suma)}
         for use in line.consultas:
-            for f in LOOKUP_FACTS.get(use.consulta, {}).values():
+            for f in self.lookup_facts(use.consulta).values():
                 facts[f.name] = replace(f, sources=use.fields)
         return facts
 
@@ -797,8 +932,8 @@ class Package(Strict):
         out = {
             f.name
             for use in getattr(self.section(name), "consultas", [])
-            if not LINE_LOOKUPS[use.consulta].unknown
-            for f in LOOKUP_FACTS[use.consulta].values()
+            if not (self.tool(use.consulta) or LINE_LOOKUPS[use.consulta]).unknown
+            for f in self.lookup_facts(use.consulta).values()
             if f.may_miss
         }
         return out | {d.id for d in getattr(self.section(name), "calculados", []) if out & set(d.operands)}
@@ -1121,7 +1256,7 @@ def _line_names(p: Package) -> list[str]:
     return out
 
 
-def _line(line: Line, out: list[str]) -> None:
+def _line(line: Line, package: Package, out: list[str]) -> None:
     """Lo que solo tiene un Ramo: coberturas con su límite, Consultas y tipos de siniestro."""
     check, terms = _Check(line.nombre), line.condiciones
     covers = terms.coberturas
@@ -1157,10 +1292,15 @@ def _line(line: Line, out: list[str]) -> None:
         _types(line.siniestros.condiciones.tipos, terms.every_cover, check)
     asked = {"tomador": "texto", "nif": "texto"} | {f.id: f.tipo for f in line.campos if f.asked}
     used = [u.consulta for u in line.consultas]
-    if set(used) - set(LOOKUP_FACTS) or len(set(used)) < len(used):
-        check.fail(f"las Consultas que existen son {', '.join(LOOKUP_FACTS)}, una vez cada una")
+    known = package.lookup_names()
+    if set(used) - set(known) or len(set(used)) < len(used):
+        check.fail(f"las Consultas que existen son {', '.join(known)}, una vez cada una")
+    given = [f.name for u in line.consultas for f in package.lookup_facts(u.consulta).values()]
+    if twice := sorted({n for n in given if given.count(n) > 1 or n in (line.suma.campo, "prima")}):
+        check.fail(f"dos Consultas no pueden aportar el mismo dato: {', '.join(twice)}")
     for u in line.consultas:
-        wanted = LINE_LOOKUPS[u.consulta].types if u.consulta in LINE_LOOKUPS else ("texto",)
+        source = package.tool(u.consulta) or LINE_LOOKUPS.get(u.consulta)
+        wanted = source.types if source else ("texto",)
         if tuple(asked.get(n) for n in u.fields) != wanted:
             kinds = " y ".join(f"un campo de tipo {t}" for t in wanted)
             check.fail(
@@ -1213,6 +1353,13 @@ def problems(p: Package) -> list[str]:
     if clash := _line_names(p):
         return clash
     out: list[str] = []
+    if p.herramientas:
+        ids = [t.id for t in p.herramientas.lista]
+        if len(set(ids)) < len(ids):
+            out.append("Herramientas: hay dos con el mismo id")
+        out += [x for t in p.herramientas.lista for x in t.problems()]
+        if p.herramientas.criterios or p.herramientas.pruebas != Examples():
+            out.append("Herramientas: los criterios y los casos van en el ramo que las usa")
     for name, label in p.sections().items():
         section = p.section(name)
         check = _Check(f"{label}, condiciones")
@@ -1226,8 +1373,8 @@ def problems(p: Package) -> list[str]:
                 )
         out += check.found
         if is_cover(name):
-            _line(section, out)
-            if any(u.consulta not in LOOKUP_FACTS for u in section.consultas):
+            _line(section, p, out)
+            if set(u.consulta for u in section.consultas) - set(p.lookup_names()):
                 continue  # sin saber qué aporta, lo demás no se puede comprobar
             _own_fields(name, label, p, out)
         facts = p.facts(name)
@@ -1255,7 +1402,18 @@ def problems(p: Package) -> list[str]:
 # --- Diferencias -------------------------------------------------------------------------------------------
 def changed_sections(a: Package, b: Package) -> list[str]:
     """También las de un Ramo que solo está en uno de los dos."""
-    return [s for s in {**a.sections(), **b.sections()} if _content(a, s) != _content(b, s)]
+    return [
+        s
+        for s in {**a.sections(), **b.sections()}
+        if _content(a, s) != _content(b, s) or _tools_of(a, s) != _tools_of(b, s)
+    ]
+
+
+def _tools_of(p: Package, section: str) -> list[Tool]:
+    """Si cambia una Herramienta que un Ramo usa, también lo aprueba quien responde de ese Ramo."""
+    if section not in p.sections() or not is_cover(section):
+        return []
+    return [t for u in p.section(section).consultas if (t := p.tool(u.consulta))]
 
 
 def hint_changes(a: Package, b: Package) -> dict[str, dict[str, list[str]]]:

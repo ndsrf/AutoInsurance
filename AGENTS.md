@@ -64,6 +64,8 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros historial POL-2026-1001        # pasos automáticos, de personas y de terceros
 ./seguros reglas ver                     # versiones de las reglas; con una, sus ficheros. También comparar, evaluar, aprobar y volver
 ./seguros reglas comprobar companias/compania-b   # si unos ficheros están bien escritos, sin guardar nada
+./seguros herramientas ver                # servicios de la Compañía que consultan sus ramos
+./seguros herramientas comprobar herramientas/catastro   # si el fichero y el servicio cumplen; con --url, el que tienes en tu máquina
 ./seguros reglas leer ciber solicitud.pdf v2   # qué se lee de un PDF con esa versión, y qué se leía antes
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cubierta dudosa" --decision HUMAN_REVIEW  # vista previa anonimizada
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cuestionario en inglés" --tipo MEDICAL --documento 1   # qué era de verdad un documento
@@ -110,7 +112,9 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
 - **Las reglas de una Compañía son datos,** no código: criterios, fórmula, límites y Campos propios. Se cambian con una Versión de reglas nueva,
   desde `/rules` o con `./seguros reglas`. No pongas en `backend/` nada que sea de una sola Compañía ([ADR 014](docs/adr/014-reglas-por-compania.md)).
 - **Un ramo es una carpeta `ramos/<id>/`,** no un workflow, también Property y Life. Lo que valga para todos va en `backend/aip/rulebook.py` y `backend/aip/rules/`; nada pregunta
-  por un ramo concreto. Una fuente externa nueva va en `LINE_LOOKUPS` y `LOOKUP_FACTS` ([ADR 015](docs/adr/015-ramos-configurables.md) y [016](docs/adr/016-property-y-life-son-ramos.md)).
+  por un ramo concreto. Una fuente externa nueva del producto va en `LINE_LOOKUPS` y `LOOKUP_FACTS` ([ADR 015](docs/adr/015-ramos-configurables.md) y [016](docs/adr/016-property-y-life-son-ramos.md)).
+- **Un sistema de un cliente se conecta con una Herramienta,** no con código: un servicio suyo y un fichero. Cómo se hace está en
+  [herramientas/AGENTS.md](herramientas/AGENTS.md). Un fallo suyo lo ve siempre una persona ([ADR 029](docs/adr/029-herramientas-de-la-compania.md)).
 - **Los controles que ningún paquete quita** están en `backend/aip/rules/company.py`. Un dato o una operación nuevos para las reglas van en
   `backend/aip/rulebook.py` y `backend/aip/rules/engine.py`, con su caso en `companias/`. `backend/aip/products.py` y
   `backend/aip/rulebook_v1.py` no se editan: son de los Expedientes y las reglas antiguos.

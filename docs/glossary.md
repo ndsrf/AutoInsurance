@@ -23,6 +23,7 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Fuente | `Source` en `backend/aip/contracts.py`, `backend/aip/dossier.py` | Lo que puede citar una respuesta: una frase que la plataforma ha anotado en el Expediente o una página de sus documentos. |
 | Investigación | `research-agent`, `backend/aip/workflows/research.py` | Bucle en el que un agente elige Consultas cuando la tarifa de un Ramo que lo pide, como Property, no reconoce la actividad. No clasifica ni pone precio: lo hace el Motor de reglas. |
 | Consulta | `backend/aip/lookups.py` | Pregunta a una fuente de una lista cerrada. En la Investigación la elige el agente, si está en su versión (`tool_allowlist`). Las de un Ramo están en su definición y se hacen siempre. |
+| Herramienta | `herramientas/`, `backend/aip/tools.py` | Consulta que añade una Compañía: un servicio web suyo y un fichero que dice dónde está, qué se le envía y qué contesta. Aporta datos y no decide. |
 | Lectura | `backend/aip/llm/reading.py` | Paso de un PDF o un correo a datos con su página y su cita, antes de decidir nada con ellos. |
 | Formato conocido | `backend/aip/documents/formats.py` | Maquetación de PDF que el código sabe leer entera sin IA. Si un documento no encaja del todo, no lo es. |
 | Revisión de lectura | `core.reading_reviews` | Lo que una persona dice de una Lectura: correcta, o qué campos están mal. No aprueba el Expediente. |

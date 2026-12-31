@@ -2,6 +2,7 @@
 # CLI de pruebas. Corre en un contenedor: no hace falta Python en tu máquina.
 # La carpeta actual se monta en solo lectura para poder adjuntar tus PDF.
 set -eu
+export COMPOSE_IGNORE_ORPHANS=1 # las herramientas que añade docker-compose.override.yml
 root=$(cd "$(dirname "$0")" && pwd)
 mode=ro
 if [ "${1-} ${2-}" = "reglas exportar" ]; then mode=rw; fi # escribe los ficheros en tu carpeta

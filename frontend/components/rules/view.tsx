@@ -15,8 +15,8 @@ import {
   ruleText,
   termLabel,
   termText,
-  type Catalogue,
   type Fact,
+  type Lookup,
   type RuleLine,
   type Section,
   type SectionInfo,
@@ -48,7 +48,7 @@ export function SectionView({
   info: SectionInfo;
   /** Solo en la sección de contratación de un Ramo. */
   line?: RuleLine;
-  lookups: Catalogue["new_line"]["lookups"];
+  lookups: Lookup[];
 }) {
   const facts = factsOf(info, section);
   const price = section.prima;

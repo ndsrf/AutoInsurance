@@ -42,7 +42,7 @@ from aip.llm import matching, offers, research
 from aip.llm.client import from_structured
 from aip.lookups import CATALOGUE, LOOKUPS
 from aip.reference import BENEFICIARIES, SEED_POLICIES
-from aip.rulebook import Package
+from aip.rulebook import Package, Tool
 from aip.rulebook_files import check, read_folder
 from aip.rules import authority
 from aip.rules.finance import valid_iban
@@ -125,6 +125,7 @@ class World:
         self.chooses: Callable[[list[LookupStep]], LookupChoice] | None = None  # sin él, el lector simulado
         self.lookups: list[tuple[str, str]] = []
         self.broken_lookup: str | None = None
+        self.broken_tool: str | None = None
         self.choose_error: str | None = None
         self.llm_error: str | None = None
         # El agente de Encaje: falla, o contesta con otro modelo simulado. `matched` guarda los textos preguntados.
@@ -320,6 +321,14 @@ class World:
             names = {"domain": "exposure", "actuarial/mortality": "mortality"}
             ask = getattr(evaluation, names.get(path := CATALOGUE[tool].path, path))
             return ask(*value) if isinstance(value, list | tuple) else ask(value)
+
+        @activity.defn
+        async def run_tool(tool: Tool, values: list[Any]) -> dict[str, Any]:
+            if tool.id == w.broken_tool:
+                raise ApplicationError("la herramienta no contesta", type="ToolFailed", non_retryable=True)
+            w.lookups.append((tool.id, values[0]))
+            named = {"label": tool.nombre, "labels": {x.key: x.etiqueta for x in tool.devuelve}}
+            return evaluation.building(values[0]) | named
 
         @activity.defn
         async def score_fraud(check: dict[str, Any]) -> dict[str, Any]:

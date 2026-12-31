@@ -3,7 +3,7 @@ import { KIND, eur, num, pct } from "@/lib/format";
 import type { User } from "@/lib/types";
 
 /** La forma del paquete de reglas, con los nombres de `backend/aip/rulebook.py`. */
-export type FixedKey = "suplementos" | "renovaciones" | "siniestros" | "pagos" | "primas";
+export type FixedKey = "suplementos" | "renovaciones" | "siniestros" | "pagos" | "primas" | "herramientas";
 /** Las fijas, una por cada Ramo y otra si tiene reglas de siniestros propias: `ciber` y `siniestros_ciber`. */
 export type SectionKey = string;
 export type Then = "rechazar" | "revisar" | "siu" | "cambiar" | "no_renovar";
@@ -172,9 +172,26 @@ export interface RuleLine extends Section {
   rechazo: "automatico" | "propuesta";
   siniestros: Section | null;
 }
-export type Content = { formato: number; compania: string; nombre: string; ramos: RuleLine[] } & Record<Exclude<FixedKey, "renovaciones">, Section> & {
+/** Una Herramienta: una Consulta que contesta un servicio de la Compañía. */
+export interface Tool {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  url: string;
+  clave: boolean;
+  segundos: number;
+  recibe: { nombre: string; tipo: FieldType }[];
+  devuelve: { id: string; campo: string; etiqueta: string; tipo: Exclude<FactType, "texto">; valores: string[] }[];
+  si_no_consta: "revisar" | "seguir";
+  ejemplos: { envia: Record<string, Scalar>; responde: Record<string, Scalar> }[];
+}
+export type Content = { formato: number; compania: string; nombre: string; ramos: RuleLine[] } & Record<
+  Exclude<FixedKey, "renovaciones" | "herramientas">,
+  Section
+> & {
     /** Las reglas anteriores a las renovaciones no la tienen. */
     renovaciones?: Section | null;
+    herramientas?: (Section & { lista: Tool[] }) | null;
   };
 
 export interface Fact {
@@ -244,6 +261,8 @@ export interface Evaluation {
   /** Solo en un borrador que sale del Aprendizaje. */
   learning?: Exam;
   own: Trial[];
+  /** Qué han contestado las Herramientas que cambian. */
+  tools?: { tool: string; label: string; checks: { check: string; problem: string | null }[]; ok: boolean }[];
   untried: string[];
   documents: {
     id: string;
@@ -280,6 +299,13 @@ export interface FullVersion extends Version {
   evaluation: Evaluation | null;
   blocker: string | null;
 }
+export interface Lookup {
+  id: string;
+  label: string;
+  description: string;
+  types: FieldType[];
+  facts: Fact[];
+}
 export interface Catalogue {
   company: { id: string; name: string };
   active: string;
@@ -291,12 +317,12 @@ export interface Catalogue {
     actions: Then[];
     claim_actions: Then[];
     /** `types`: qué campos necesita para preguntar, en orden. */
-    lookups: { id: string; label: string; description: string; types: FieldType[]; facts: Fact[] }[];
+    lookups: Lookup[];
   };
   versions: Version[];
 }
 
-export const SECTION_KEYS: FixedKey[] = ["suplementos", "renovaciones", "siniestros", "pagos", "primas"];
+export const SECTION_KEYS: FixedKey[] = ["suplementos", "renovaciones", "siniestros", "pagos", "primas", "herramientas"];
 const CLAIMS = "siniestros_";
 const isFixed = (key: string): key is FixedKey => (SECTION_KEYS as string[]).includes(key);
 export const isLineClaims = (key: SectionKey) => key.startsWith(CLAIMS);
@@ -309,6 +335,22 @@ export function sectionOf(content: Content, key: SectionKey): Section {
   if (!found) throw new Error(`No hay ninguna sección ${key}`);
   return found;
 }
+
+/** Lo que un Ramo puede consultar. Una Herramienta que se llama como una Consulta del producto la sustituye. */
+export function lookupsOf(content: Content, product: Lookup[]): Lookup[] {
+  const own = (content.herramientas?.lista ?? []).map(
+    (t): Lookup => ({
+      id: t.id,
+      label: t.nombre,
+      description: t.descripcion,
+      types: t.recibe.map((x) => x.tipo),
+      facts: t.devuelve.map((x) => ({ name: x.id, label: x.etiqueta, type: x.tipo, options: x.valores, may_miss: true, own: false })),
+    }),
+  );
+  return [...product.map((l) => own.find((t) => t.id === l.id) ?? l), ...own.filter((t) => !product.some((l) => l.id === t.id))];
+}
+
+export const linesUsing = (content: Content, tool: string) => content.ramos.filter((x) => x.consultas.some((u) => u.consulta === tool));
 
 /** Las coberturas de un Ramo. Sus siniestros también cuentan con las que solo tiene quien las pide. */
 export function coversOf({ condiciones }: RuleLine, key: SectionKey): string[] {
@@ -323,7 +365,9 @@ const sumFact = (f: Fact, { suma }: RuleLine): Fact => ({ ...f, name: suma.campo
 export function sectionsOf(content: Content, { sections, new_line: known }: Catalogue): SectionInfo[] {
   const lines = content.ramos;
   const active = new Set(sections.filter((s) => !isFixed(s.key)).map((s) => s.key));
-  const fixed = sections
+  const lookups = lookupsOf(content, known.lookups);
+  const tools: SectionInfo = { key: "herramientas", label: "Herramientas", approver: "ai_governance", kind: "HERRAMIENTAS", actions: [], base: null, facts: [] };
+  const fixed = [...sections.filter((s) => s.key !== "herramientas"), tools]
     .filter((s) => isFixed(s.key) && content[s.key])
     .map((s) =>
       s.key !== "suplementos" && s.key !== "renovaciones"
@@ -344,7 +388,7 @@ export function sectionsOf(content: Content, { sections, new_line: known }: Cata
         kind: x.id.toUpperCase(),
         actions: known.actions,
         base: x.prima.base,
-        facts: [...known.facts.map((f) => (f.name === "suma_asegurada" ? sumFact(f, x) : f)), ...known.lookups.filter((l) => x.consultas.some((u) => u.consulta === l.id)).flatMap((l) => l.facts)],
+        facts: [...known.facts.map((f) => (f.name === "suma_asegurada" ? sumFact(f, x) : f)), ...lookups.filter((l) => x.consultas.some((u) => u.consulta === l.id)).flatMap((l) => l.facts)],
       },
       ...(x.siniestros
         ? [
@@ -368,6 +412,7 @@ export function sectionsOf(content: Content, { sections, new_line: known }: Cata
 export function describe(key: SectionKey, sections: SectionInfo[]): Pick<SectionInfo, "label" | "approver"> {
   const found = sections.find((s) => s.key === key);
   if (found) return found;
+  if (key === "herramientas") return { label: "Herramientas", approver: "ai_governance" };
   const claims = isLineClaims(key);
   const id = claims ? key.slice(CLAIMS.length) : key;
   const name = KIND[id.toUpperCase()] ?? id.charAt(0).toUpperCase() + id.slice(1);
@@ -429,11 +474,12 @@ export const originText = (o: Version["origin"]) =>
   o.type === "vuelta" ? `Vuelta a ${o.of}` : (ORIGIN[o.type] ?? o.type) + (o.file ? `: ${o.file}` : "");
 
 export const canEditRules = (user: User) =>
-  !user.roles.includes("superuser") && user.roles.some((r) => r in APPROVER_LABEL || r === "ai_governance");
+  !user.roles.includes("superuser") && user.roles.some((r) => r in APPROVER_LABEL);
 export const APPROVER_LABEL = {
   senior_underwriter: "suscripción sénior",
   senior_claims: "siniestros sénior",
   senior_finance: "Finanzas sénior",
+  ai_governance: "Gobierno IA",
 };
 
 export const THEN: Record<Outcome, string> = {
@@ -501,6 +547,7 @@ export function termLabel(section: SectionKey, key: string, line?: RuleLine): st
       siniestros: "Importe a pagar que se puede aprobar sin una persona (EUR)",
       pagos: "Pago que sale sin firmas (EUR)",
       primas: "Importe automático (EUR)",
+      herramientas: "",
     }[section];
   if (key === "automatico_hasta")
     return isLineClaims(section)

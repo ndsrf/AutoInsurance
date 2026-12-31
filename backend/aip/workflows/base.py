@@ -41,7 +41,7 @@ with workflow.unsafe.imports_passed_through():
         RulesConfig,
     )
     from ..llm.client import from_structured
-    from ..llm.schemas import FieldSpec, is_read, read_value
+    from ..llm.schemas import CONTRACT_PERSONAL, FieldSpec, is_read, read_value
     from ..registry import MATCHING, agent_for
     from ..rulebook import section_of
     from ..rules import authority, envelope, fitting, requests
@@ -67,7 +67,7 @@ DURABLE = RetryPolicy(initial_interval=timedelta(seconds=1), maximum_interval=ti
 LLM_RETRY = RetryPolicy(initial_interval=timedelta(seconds=2), maximum_attempts=3)
 
 # Lo que el agente de Encaje no necesita ver.
-PERSONAL = ("tomador", "nif", "direccion", "asegurado", "beneficiario", "iban")
+PERSONAL = ("tomador", "nif", "direccion", "asegurado", "beneficiario", "iban", *CONTRACT_PERSONAL)
 
 HUMAN_REASONS = {
     "KillSwitchActive": "Kill Switch activado: el agente está en pausa",
@@ -180,7 +180,7 @@ class CaseWorkflow:
     def specs(self) -> tuple[FieldSpec, ...]:
         """Los campos de este Expediente. Cuáles son imprescindibles depende de las reglas y del riesgo."""
         package = self.rules.package if self.rules else None
-        return fields_of(self.kind, package, risk_values(self.ex), self.fits)
+        return fields_of(self.kind, package, risk_values(self.ex), self.fits, contract=self.version >= 17)
 
     # --- Puntos de extensión -------------------------------------------------
     async def assess(self) -> None:
@@ -295,9 +295,9 @@ class CaseWorkflow:
         await self.project("DATA_EXTRACTED", data={"extraction": self.ex.model_dump(mode="json"), **data})
         return problem
 
-    def _form(self) -> list[str]:
-        """Versión de las reglas que dice qué campos hay que buscar."""
-        return [self.rules.version] if self.rules else []
+    def _form(self) -> list[Any]:
+        """Versión de las reglas que dice qué campos hay que buscar y, desde la 17, si también los del contrato."""
+        return [self.rules.version, *([True] if self.version >= 17 else [])] if self.rules else []
 
     async def _read_document(self, doc: DocumentRef) -> tuple[Extraction | None, str]:
         """Lo leído o por qué no se ha podido leer."""

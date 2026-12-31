@@ -25,10 +25,11 @@ from ..contracts import (
     RenewalProposal,
     Route,
 )
-from ..llm.schemas import FieldSpec
+from ..llm.schemas import CONTRACT, FieldSpec
 from ..money import euros
 from ..rulebook import LineTerms, Package, section_of
 from . import company
+from .billing import add_months, length
 from .engine import Data, judge
 
 SECTION = "renovaciones"
@@ -49,14 +50,15 @@ def notice_limit(expires: date) -> date:
     return date(year, month, min(expires.day, calendar.monthrange(year, month)[1]))
 
 
-def is_due(expires: date, today: date, package: Package) -> bool:
-    if package.renovaciones is None:
+def is_due(expires: date, today: date, package: Package, starts: date | None = None) -> bool:
+    """Una póliza temporal, de menos de un año, se acaba: no se renueva."""
+    if package.renovaciones is None or (starts and length(starts, expires) < (12, 0)):
         return False
     return today <= expires <= today + timedelta(days=package.renovaciones.condiciones.buscar_con_dias)
 
 
 def next_period(expires: date) -> tuple[date, date]:
-    """El siguiente empieza al día siguiente y dura lo mismo que una póliza nueva."""
+    """El siguiente empieza al día siguiente y dura un año. Desde la versión 17 el final lo dice `contract.period`."""
     start = expires + timedelta(days=1)
     return start, start + timedelta(days=365)
 
@@ -79,10 +81,16 @@ def claims_record(claims: Iterable[dict[str, Any]], policy: dict[str, Any]) -> C
     return ClaimsRecord(
         count=len(counted),
         amount=amount,
-        ratio=round(amount / policy["premium"], 4),
+        ratio=round(amount / (policy["premium"] * _years(policy)), 4),
         open=sum(c["status"] not in ACCEPTED for c in counted),
         siu=len(mine) - len(counted),
     )
+
+
+def _years(policy: dict[str, Any]) -> int:
+    """Años de prima que ha cubierto el periodo: una póliza puede durar varios."""
+    start, end = (date.fromisoformat(policy[k]) for k in ("effective_from", "effective_to"))
+    return max(1, round((end - start).days / 365.25))
 
 
 def with_own_claims(enrichment: dict[str, Any], record: ClaimsRecord) -> dict[str, Any]:
@@ -97,20 +105,37 @@ def with_own_claims(enrichment: dict[str, Any], record: ClaimsRecord) -> dict[st
 # --- Datos de la póliza --------------------------------------------------------------------------------------------------------
 AGE = "edad"  # el único dato que cambia solo con el tiempo
 KNOWN, OLDER, MISSING = "Consta en la póliza", "Un año más que en la póliza", "la póliza no lo guarda"
+AGED = "Los años que han pasado desde que empezó la póliza"
+RENEWED, SAME_ACCOUNT = (
+    "Un año desde que empieza el periodo nuevo",
+    "Se mantiene la cuenta que ya tiene la póliza",
+)
+FROM_POLICY = (KNOWN, OLDER, AGED, MISSING, RENEWED, SAME_ACCOUNT)
 
 
 def policy_extraction(policy: dict[str, Any], specs: Iterable[FieldSpec]) -> Extraction:
     """Los datos de la póliza como si los hubiera leído el Agente de extracción. Lo que no guarda se puede pedir."""
     known = {**policy["terms"], "tomador": policy["holder_name"], "nif": policy["holder_nif"]}
-    known["efecto"] = next_period(date.fromisoformat(policy["effective_to"]))[0].isoformat()
+    start = next_period(date.fromisoformat(policy["effective_to"]))[0]
+    known |= {
+        "efecto": start.isoformat(),
+        "vencimiento": add_months(start, 12).isoformat(),
+        "forma_pago": (policy.get("billing") or {}).get("frequency"),
+        "persona_asegurada": policy.get("insured_name"),
+        "nif_asegurado": policy.get("insured_nif"),
+        "beneficiarios": policy.get("beneficiaries"),
+    }
+    notes, years = {"vencimiento": RENEWED}, _years(policy)
+    if policy.get("iban"):
+        notes["iban_tomador"] = SAME_ACCOUNT  # el PAS la enseña enmascarada
     fields = {}
     for spec in specs:
-        value, note = known.get(spec.name), KNOWN
+        value, note = known.get(spec.name), notes.get(spec.name, KNOWN)
         if value is None:
-            fields[spec.name] = Evidence(note=MISSING, gap=Gap.ABSENT)
+            fields[spec.name] = Evidence(note=notes.get(spec.name, MISSING), gap=Gap.ABSENT)
             continue
         if spec.name == AGE:
-            value, note = int(value) + 1, OLDER
+            value, note = int(value) + years, OLDER if years == 1 else AGED
         fields[spec.name] = Evidence(value=value, confidence=1.0, verified=True, note=note)
     return Extraction(fields=fields)
 
@@ -118,13 +143,13 @@ def policy_extraction(policy: dict[str, Any], specs: Iterable[FieldSpec]) -> Ext
 def up_to_date(ex: Extraction, policy: dict[str, Any], specs: Iterable[FieldSpec]) -> Extraction:
     """La póliza puede cambiar mientras alguien decide. Lo que ha dicho el bróker o ha escrito una persona se queda."""
     fresh = policy_extraction(policy, specs).fields
-    kept = {n: e for n, e in ex.fields.items() if e.note not in (KNOWN, OLDER, MISSING)}
+    kept = {n: e for n, e in ex.fields.items() if e.note not in FROM_POLICY}
     return ex.model_copy(update={"fields": fresh | kept})
 
 
 def renewed_terms(policy: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
     """Lo que guardará la póliza: sus coberturas y sublímites de siempre, con los datos al día."""
-    skip = {"tomador", "nif", "efecto"}
+    skip = {"tomador", "nif", "efecto", *CONTRACT}
     return {**policy["terms"], **{k: v for k, v in values.items() if k not in skip}}
 
 
@@ -194,7 +219,8 @@ def propose(
                 "siniestralidad": record.ratio,
                 "siniestros_abiertos": record.open,
                 "siniestros_en_siu": record.siu,
-                "prima_cobrada": policy.get("premium_paid_at") is not None,
+                # Con el pago fraccionado, que no quede ningún recibo vencido sin cobrar.
+                "prima_cobrada": policy.get("up_to_date", policy.get("premium_paid_at") is not None),
                 "prima_actual": was,
                 "prima_tarifa": rating.premium if rating else None,
                 "variacion_prima": moved,

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from .contracts import Identity, Place, Source
 from .db import Case
 from .history import BANK, FRAUD, LABELS, RENEWAL, ROUTES
-from .llm.schemas import FieldSpec
+from .llm.schemas import CONTRACT_PERSONAL, FieldSpec
 from .lookups import CATALOGUE, LINE_LOOKUPS
 from .money import euros
 from .rulebook import LOOKUP_FACTS
@@ -52,7 +52,16 @@ ACTIONS = {"APPROVE": "aprobar", "REJECT": "rechazar", "SEND_TO_SIU": "derivar a
 OPEN = ("PENDING_REVIEW", "WAITING_BROKER")
 TEAMS = {"UNDERWRITING": "suscripción", "CLAIMS": "siniestros", "FINANCE": "Finanzas"}
 # Datos que identifican a alguien. El modelo ve un marcador en su lugar.
-PERSONAL = ("tomador", "nif", "direccion", "asegurado", "beneficiario", "ordenante", "iban")
+PERSONAL = (
+    "tomador",
+    "nif",
+    "direccion",
+    "asegurado",
+    "beneficiario",
+    "ordenante",
+    "iban",
+    *CONTRACT_PERSONAL,
+)
 
 
 def shown(value: Any, type_: str = "text") -> str:
@@ -179,6 +188,14 @@ def _offers(out: _Facts, data: dict[str, Any]) -> None:
             f"Franquicia: {euros(o['deductible'])}. Vale hasta el {moment(o['valid_until'])}. "
             f"Situación: {OFFERS.get(o['status'], o['status'])}."
         )
+        if bills := o.get("billing"):
+            taxes = "; ".join(f"{name}, {euros(amount)}" for name, amount in bills["taxes"])
+            many = len(bills["receipts"])
+            text += (
+                f" Vencimiento de la póliza: {day(o['effective_to'])}. Total a pagar: {euros(bills['total'])}, en "
+                f"{'un recibo' if many == 1 else f'{many} recibos'} con pago {bills['frequency']}."
+                + (f" Impuestos y recargos: {taxes}." if taxes else "")
+            )
         out.add(f"Oferta {n}", text)
         if quote := (o.get("answer") or {}).get("quote"):
             out.add(f"Oferta {n}: respuesta del bróker", f"El bróker contesta a la oferta {n}: «{quote}».")

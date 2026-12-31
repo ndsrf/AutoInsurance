@@ -7,3 +7,8 @@ validez_oferta_dias: 15
 # Lo más que se paga por una cobertura. Las demás llegan a la suma asegurada.
 sublimites:
   Rescate: 50000
+duracion_meses: {minimo: 12, maximo: 12}
+formas_de_pago: {semestral: 0.02, trimestral: 0.03}
+# Cifras de España para la demo: compruébalas con tu asesoría fiscal antes de usarlas.
+impuestos:
+  - {nombre: Impuesto sobre las Primas de Seguros, sobre: prima, vale: 0.08}

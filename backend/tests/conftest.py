@@ -115,6 +115,8 @@ class World:
         self.lose_responses = 0
         self.transfers: dict[str, dict[str, Any]] = {}
         self.pas: dict[str, dict[str, Any]] = {}
+        self.ledger: dict[str, float] = {}
+        self.receivable: dict[str, Any] = {}  # lo que cambia en la prima pendiente
         self.payouts: list[PayoutInput] = []
         self.incoming = [{"status": "CONFIRMED", "amount": 3200.0}]
         self.calls: Counter[str] = Counter()
@@ -244,7 +246,11 @@ class World:
 
         @activity.defn
         async def extract_document(
-            kind: Any, doc: DocumentRef, cfg: AgentConfig, rules_version: str | None = None
+            kind: Any,
+            doc: DocumentRef,
+            cfg: AgentConfig,
+            rules_version: str | None = None,
+            contract: bool = False,
         ) -> Extraction:
             w.opened.append(doc.filename)
             read = w.read.get(doc.filename) if isinstance(w.read, dict) else w.read
@@ -338,6 +344,7 @@ class World:
                 "paid": False,
                 "holder_name": p["holder_name"],
                 "holder_nif": p["holder_nif"],
+                **w.receivable,
             }
 
         @activity.defn
@@ -402,8 +409,11 @@ class World:
             return {**w.transfers[key], "status": "SETTLED", "at": "2026-01-01", "replayed": replay}
 
         @activity.defn
-        async def post_erp_entry(account: str, reference: str, amount: float) -> dict[str, Any]:
+        async def post_erp_entry(
+            account: str, reference: str, amount: float, step: str = "erp"
+        ) -> dict[str, Any]:
             seen("post_erp_entry")
+            w.ledger[account] = amount
             return {}
 
         @activity.defn

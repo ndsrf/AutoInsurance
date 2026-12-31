@@ -143,16 +143,18 @@ class OfferWorkflow(CaseWorkflow):
         if proposal.valid_to:
             ends = min(ends, datetime.fromisoformat(proposal.valid_to))
         until = ends.isoformat()
-        priced = proposal.priced()
+        premium = proposal.priced()[deductible]
         self._mark(OfferStatus.REPLACED)
         o = Offer(
             number=number,
-            premium=priced[deductible],
+            premium=premium,
             deductible=deductible,
-            options=[{"deductible": d, "premium": p} for d, p in priced.items() if d != deductible],
+            options=rules.quotes(proposal, deductible),
             coverages=proposal.coverages,
             lines=proposal.lines,
             effective_from=proposal.effective_from,
+            effective_to=proposal.effective_to,
+            billing=rules.billing(proposal, premium),
             automatic=proposal.automatic,
             text=rules.text(self.case_id, number, proposal, deductible, until),
             sent_at=now.isoformat(),

@@ -2,7 +2,7 @@
 
 import { Button, Panel } from "../ui";
 import { INPUT, Labelled, ListInput, NumberInput, Order } from "./inputs";
-import { termLabel, type ClaimPaper, type DeductibleOption, type Mapping, type RuleLine, type SectionKey, type Sublimit, type Terms } from "./model";
+import { FREQUENCIES, termLabel, type ClaimPaper, type DeductibleOption, type Mapping, type Months, type Payments, type RuleLine, type SectionKey, type Sublimit, type Tax, type Terms } from "./model";
 
 const PAPERS: ClaimPaper[] = ["factura", "informe"];
 
@@ -33,6 +33,12 @@ export function TermsEditor({
             );
           if (key === "otras_franquicias")
             return <DeductibleEditor key={key} label={label} rows={value as DeductibleOption[]} onChange={(v) => update((t) => void (t[key] = v))} />;
+          if (key === "duracion_meses")
+            return <MonthsEditor key={key} label={label} months={value as Months} onChange={(v) => update((t) => void (t[key] = v))} />;
+          if (key === "formas_de_pago")
+            return <PaymentsEditor key={key} label={label} offered={value as Payments} onChange={(v) => update((t) => void (t[key] = v))} />;
+          if (key === "impuestos")
+            return <TaxEditor key={key} label={label} rows={value as Tax[]} onChange={(v) => update((t) => void (t[key] = v))} />;
           if (key === "sublimites")
             return <SublimitEditor key={key} label={label} rows={value as Sublimit[]} covers={covers} onChange={(v) => update((t) => void (t[key] = v))} />;
           if (key === "cobertura_por_tipo" || key === "tipos")
@@ -76,6 +82,65 @@ function DeductibleEditor({ label, rows, onChange }: { label: string; rows: Dedu
         </div>
       ))}
       <Button onClick={() => onChange([...rows, { importe: null, vale: null }])}>Añadir franquicia</Button>
+    </fieldset>
+  );
+}
+
+function MonthsEditor({ label, months, onChange }: { label: string; months: Months; onChange: (v: Months) => void }) {
+  return (
+    <fieldset>
+      <legend className="mb-1 text-sm text-muted">{label}</legend>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        De
+        <NumberInput required aria-label="Duración mínima en meses" value={months.minimo} onChange={(minimo) => onChange({ ...months, minimo })} className="w-20!" />
+        a
+        <NumberInput required aria-label="Duración máxima en meses" value={months.maximo} onChange={(maximo) => onChange({ ...months, maximo })} className="w-20!" />
+      </div>
+    </fieldset>
+  );
+}
+
+function PaymentsEditor({ label, offered, onChange }: { label: string; offered: Payments; onChange: (v: Payments) => void }) {
+  return (
+    <fieldset className="space-y-2 sm:col-span-2">
+      <legend className="mb-1 text-sm text-muted">{label}. 0,03 es un 3 %. El pago anual siempre se ofrece, sin recargo.</legend>
+      {FREQUENCIES.map((name) => (
+        <div key={name} className="flex flex-wrap items-center gap-2 text-sm">
+          <label className="flex w-28 items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={name in offered}
+              onChange={(e) => onChange(Object.fromEntries(FREQUENCIES.filter((f) => (f === name ? e.target.checked : f in offered)).map((f) => [f, offered[f] ?? null])))}
+              className="accent-brand"
+            />
+            {name}
+          </label>
+          {name in offered && (
+            <NumberInput required aria-label={`Recargo del pago ${name}`} value={offered[name] ?? null} onChange={(v) => onChange({ ...offered, [name]: v })} className="w-24!" />
+          )}
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
+function TaxEditor({ label, rows, onChange }: { label: string; rows: Tax[]; onChange: (v: Tax[]) => void }) {
+  const set = (i: number, change: Partial<Tax>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...change } : r)));
+  return (
+    <fieldset className="space-y-2 sm:col-span-2">
+      <legend className="mb-1 text-sm text-muted">{label}. 0,08 es un 8 %. Los de la suma asegurada se cobran por cada año.</legend>
+      {rows.map((r, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
+          <input aria-label={`Impuesto ${i + 1}`} required minLength={3} maxLength={60} value={r.nombre} onChange={(e) => set(i, { nombre: e.target.value })} className={`${INPUT} flex-1 basis-40`} />
+          <NumberInput required aria-label={`Proporción del impuesto ${i + 1}`} value={r.vale} onChange={(vale) => set(i, { vale })} className="w-28!" />
+          <select aria-label={`Base del impuesto ${i + 1}`} value={r.sobre} onChange={(e) => set(i, { sobre: e.target.value as Tax["sobre"] })} className={`${INPUT} w-auto!`}>
+            <option value="prima">de la prima</option>
+            <option value="suma">de la suma asegurada</option>
+          </select>
+          <Order what="impuesto" index={i} total={rows.length} onRemove={() => onChange(rows.filter((_, j) => j !== i))} />
+        </div>
+      ))}
+      <Button onClick={() => onChange([...rows, { nombre: "", sobre: "prima", vale: null }])}>Añadir impuesto o recargo</Button>
     </fieldset>
   );
 }

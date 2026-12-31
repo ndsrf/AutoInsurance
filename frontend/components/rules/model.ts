@@ -1,5 +1,5 @@
 import type { Exam } from "../learning/model";
-import { KIND, eur, num } from "@/lib/format";
+import { KIND, eur, num, pct } from "@/lib/format";
 import type { User } from "@/lib/types";
 
 /** La forma del paquete de reglas, con los nombres de `backend/aip/rulebook.py`. */
@@ -123,7 +123,20 @@ export interface DeductibleOption {
   importe: number | null;
   vale: number | null;
 }
-export type Terms = Record<string, number | string[] | Mapping[] | Sublimit[] | DeductibleOption[] | null>;
+export interface Months {
+  minimo: number | null;
+  maximo: number | null;
+}
+/** Un impuesto o recargo que se cobra con la prima, en proporción a su base. */
+export interface Tax {
+  nombre: string;
+  sobre: "prima" | "suma";
+  vale: number | null;
+}
+export const FREQUENCIES = ["semestral", "trimestral", "mensual"] as const;
+/** Las formas de pago que se ofrecen además de la anual, con su recargo. */
+export type Payments = Partial<Record<(typeof FREQUENCIES)[number], number | null>>;
+export type Terms = Record<string, number | string[] | Mapping[] | Sublimit[] | DeductibleOption[] | Months | Payments | Tax[] | null>;
 export interface Section {
   criterios: Rule[];
   pruebas: { casos: Example[]; documentos: Record<string, Outcome> };
@@ -355,7 +368,7 @@ export function emptyLine(nombre: string, id: string): RuleLine {
     titulos: [`seguro de ${nombre.toLowerCase()}`],
     palabras: [],
     consultas: [],
-    ...section({ automatico_hasta: null, dos_firmas_por_encima_de: null, coberturas: [], franquicia: null, otras_franquicias: [], validez_oferta_dias: 30, sublimites: [] }),
+    ...section({ automatico_hasta: null, dos_firmas_por_encima_de: null, coberturas: [], franquicia: null, otras_franquicias: [], validez_oferta_dias: 30, sublimites: [], duracion_meses: { minimo: 12, maximo: 12 }, formas_de_pago: {}, impuestos: [] }),
     campos: [],
     prima: { base: "suma_asegurada", pasos: [], prima_minima: null, recargo_por_cobertura: null, perfil: { medio_desde: null, alto_desde: null } },
     suma: { campo: "suma_asegurada", etiqueta: "Suma asegurada", ...NO_HINTS },
@@ -486,6 +499,9 @@ export function termLabel(section: SectionKey, key: string, line?: RuleLine): st
       variacion_automatica: "Variación de prima que se ofrece sin una persona (0,15 es un 15 %)",
       otras_franquicias: "Otras franquicias que puede elegir el bróker",
       validez_oferta_dias: "Días que vale una oferta",
+      duracion_meses: "Meses que puede durar una póliza sin que la vea nadie",
+      formas_de_pago: "Formas de pago, con su recargo sobre la prima",
+      impuestos: "Impuestos y recargos que se cobran con la prima",
       tope_diario: "Tope diario de pagos automáticos (EUR)",
       tolerancia: "Tolerancia de descuadre (EUR)",
       cobertura_por_tipo: "Cobertura que corresponde a cada tipo de siniestro",
@@ -494,9 +510,15 @@ export function termLabel(section: SectionKey, key: string, line?: RuleLine): st
 }
 
 export function termText(value: Terms[string]): string {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    if ("minimo" in value) return `De ${decimal(value.minimo)} a ${decimal(value.maximo)}`;
+    const asked = Object.entries(value as Payments).map(([name, v]) => `${name} (+${v == null ? "–" : pct(v, 2)})`);
+    return ["anual", ...asked].join(", ");
+  }
   if (!Array.isArray(value)) return decimal(value);
-  const one = (v: string | Mapping | Sublimit | DeductibleOption) => {
+  const one = (v: string | Mapping | Sublimit | DeductibleOption | Tax) => {
     if (typeof v === "string") return v;
+    if ("sobre" in v) return `${v.nombre}: ${v.vale == null ? "–" : pct(v.vale, 4)} de la ${v.sobre === "prima" ? "prima" : "suma asegurada"}`;
     if ("vale" in v) return `${v.importe == null ? "–" : eur(v.importe)} (prima × ${decimal(v.vale)})`;
     if ("hasta" in v) return `${v.cobertura}: ${v.hasta == null ? "–" : eur(v.hasta)}`;
     return `${v.tipo}: ${v.cobertura}${v.documentos?.length ? ` (con ${v.documentos.join(" e ")})` : ""}`;

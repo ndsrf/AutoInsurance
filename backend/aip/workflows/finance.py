@@ -24,6 +24,7 @@ with workflow.unsafe.imports_passed_through():
     from ..money import euros
     from ..rules import company
     from ..rules import finance as rules
+    from ..rules.billing import split_reference
     from ..rules.underwriting import critical_doubts
 
 
@@ -183,7 +184,7 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
         await self.project(
             "PREMIUM_LOCATED",
             title=self.receivable["holder_name"] if self.receivable else "Referencia sin localizar",
-            policy_id=str(reference) if reference else None,
+            policy_id=split_reference(str(reference))[0] if reference else None,
             amount=self.ex.val("importe"),
             data={"reconciliation": self._view(), "decision": self.decision.model_dump(mode="json")},
             details={"bank": self.bank["status"]},
@@ -289,7 +290,19 @@ class PremiumReconciliationWorkflow(CaseWorkflow):
             },
             queue=config.TQ_PAS,
         )
-        await run(finance.post_erp_entry, "700-PRIMAS", reference, amount, queue=config.TQ_FINANCE)
+        # Los impuestos y recargos se cobran por cuenta de otros: no son prima.
+        taxes = (self.receivable or {}).get("taxes") or 0
+        net = round(amount - taxes, 2)
+        await run(finance.post_erp_entry, "700-PRIMAS", reference, net, queue=config.TQ_FINANCE)
+        if taxes:
+            await run(
+                finance.post_erp_entry,
+                "475-IMPUESTOS",
+                reference,
+                taxes,
+                "erp-taxes",
+                queue=config.TQ_FINANCE,
+            )
         await self.notify("paid", f"Prima de {reference} cobrada", f"Importe conciliado: {euros(amount)}.")
         await self.project(
             "PREMIUM_POSTED_TO_PAS",

@@ -32,7 +32,7 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 **Especificación:** [openspec/specs/underwriting/spec.md](../openspec/specs/underwriting/spec.md)  
 **Pantalla:** `/underwriting`, y `/team` para las autorizaciones y el reparto  
 **Workflow:** `LineUnderwritingWorkflow`. Los Expedientes anteriores a la versión 12 terminan en `PropertyUnderwritingWorkflow` y `LifeUnderwritingWorkflow`  
-**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/authority.py`, `backend/aip/staffing.py`, `backend/aip/services/gateway/team.py`, `backend/tests/test_authority.py`, `frontend/app/team/page.tsx`, `frontend/components/team.tsx`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `backend/aip/rules/requests.py`, `backend/aip/llm/check.py`, `backend/tests/test_requests.py`, `backend/aip/workflows/research.py`, `backend/aip/rules/research.py`, `backend/aip/lookups.py`, `backend/tests/test_research.py`, `frontend/app/underwriting/page.tsx`, `frontend/components/broker-request.tsx`, `backend/aip/workflows/offers.py`, `backend/aip/rules/offers.py`, `backend/aip/llm/offers.py`, `backend/tests/test_offers.py`, `frontend/components/offer.tsx`
+**Código:** `backend/aip/workflows/underwriting.py`, `backend/aip/workflows/base.py`, `backend/aip/rules/authority.py`, `backend/aip/staffing.py`, `backend/aip/services/gateway/team.py`, `backend/tests/test_authority.py`, `frontend/app/team/page.tsx`, `frontend/components/team.tsx`, `backend/aip/rules/underwriting.py`, `backend/aip/llm/client.py`, `backend/aip/rules/requests.py`, `backend/aip/llm/check.py`, `backend/tests/test_requests.py`, `backend/aip/workflows/research.py`, `backend/aip/rules/research.py`, `backend/aip/lookups.py`, `backend/tests/test_research.py`, `frontend/app/underwriting/page.tsx`, `frontend/components/broker-request.tsx`, `backend/aip/workflows/offers.py`, `backend/aip/rules/offers.py`, `backend/aip/llm/offers.py`, `backend/tests/test_offers.py`, `frontend/components/offer.tsx`, `backend/aip/rules/contract.py`, `backend/aip/rules/billing.py`, `backend/tests/test_contract.py`, `frontend/components/billing.tsx`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |
@@ -40,11 +40,14 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `property_low_confidence` | Property con confianza baja | `PENDING_REVIEW` |
 | `property_reject` | Property fuera de apetito | `REJECTED` |
 | `property_high_sum` | Property de alta suma (4 ojos) | `PENDING_REVIEW` |
+| `property_quarterly` | Property con pago trimestral domiciliado | `OFFER_SENT` |
+| `property_temporary` | Property temporal de dos meses | `PENDING_REVIEW` |
 | `property_rare_activity` | Property con actividad fuera de la tarifa | `OFFER_SENT` |
 | `property_rare_hazard` | Property con actividad rara y peligrosa | `PENDING_REVIEW` |
 | `property_injection` | Property con prompt injection | `PENDING_REVIEW` |
 | `life_auto` | Life auto-aprobable | `OFFER_SENT` |
 | `life_review` | Life con antecedentes médicos | `PENDING_REVIEW` |
+| `life_other_insured` | Life con otra persona asegurada | `PENDING_REVIEW` |
 | `life_excluded` | Life fuera de la edad de contratación | `PENDING_REVIEW` |
 | `life_unanswered` | Life con un dato sin contestar | `WAITING_BROKER` |
 | `life_hidden_answer` | Life con un dato escrito en otro sitio | `PENDING_REVIEW` |
@@ -120,7 +123,7 @@ Se abren solas: al arrancar la demo hay cuatro pólizas que vencen pronto, una p
 **Especificación:** [openspec/specs/premiums/spec.md](../openspec/specs/premiums/spec.md)  
 **Pantalla:** `/operations`  
 **Workflow:** `PremiumReconciliationWorkflow`  
-**Código:** `backend/aip/rules/authority.py`, `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/pas.py`
+**Código:** `backend/aip/rules/authority.py`, `backend/aip/workflows/finance.py`, `backend/aip/rules/finance.py`, `backend/aip/services/bank.py`, `backend/aip/services/pas.py`, `backend/aip/rules/billing.py`
 
 | Escenario | Etiqueta | Estado esperado |
 | --- | --- | --- |

@@ -24,7 +24,7 @@ from pydantic import (
 )
 
 from . import lines, rulebook_v1
-from .llm.schemas import FieldSpec, line_specs
+from .llm.schemas import FieldSpec, contract_specs, line_specs
 from .lookups import LINE_LOOKUPS
 
 FORMAT = 2
@@ -540,12 +540,42 @@ def _amounts(raw: Any) -> Any:
     return [{"importe": k, "vale": v} for k, v in raw.items()] if isinstance(raw, dict) else raw
 
 
+class Months(Strict):
+    """Cuánto puede durar una póliza sin que lo vea nadie."""
+
+    minimo: int = Field(default=12, ge=1, le=120)
+    maximo: int = Field(default=12, ge=1, le=120)
+
+
+class Tax(Strict):
+    """Un impuesto o recargo que se cobra con la prima. Los de la suma asegurada son por año."""
+
+    nombre: str = Field(min_length=3, max_length=60, pattern=r"^[^\n]*$")
+    sobre: Literal["prima", "suma"]
+    vale: float  # en proporción a su base
+
+
+Frequency = Literal["anual", "semestral", "trimestral", "mensual"]
+
+
 class LineTerms(CoverTerms):
     # Las que el bróker puede elegir en vez de la del Ramo sin que lo vea nadie.
     otras_franquicias: Annotated[list[DeductibleOption], BeforeValidator(_amounts)] = []
     validez_oferta_dias: int = Field(default=30, ge=1, le=365)
     # Lo más que se paga por una cobertura. Las que no figuran llegan a la suma asegurada.
     sublimites: Annotated[list[Sublimit], BeforeValidator(_named("cobertura", "hasta"))] = []
+    duracion_meses: Months = Months()
+    # Las que se ofrecen, con su recargo en proporción a la prima. El pago anual siempre se admite.
+    formas_de_pago: dict[Frequency, float] = {}
+    impuestos: list[Tax] = Field(default=[], max_length=10)
+
+    @property
+    def payments(self) -> dict[str, float]:
+        return {"anual": 0.0, **self.formas_de_pago}
+
+
+# Condiciones que un paquete guardado puede no tener, y lo que valen entonces.
+SINCE_CONTRACT = {"duracion_meses": Months().model_dump(), "formas_de_pago": {}, "impuestos": []}
 
 
 class DamageType(Mapped):
@@ -729,6 +759,9 @@ class Package(Strict):
             if content[name] is None:
                 del content[name]
         for line in content["ramos"]:
+            for k in SINCE_CONTRACT:  # igual: sin ellas, la de antes
+                if line["condiciones"][k] == SINCE_CONTRACT[k]:
+                    del line["condiciones"][k]
             for f in (line["suma"], *line["campos"]):
                 for k in HINTS:
                     if not f[k]:  # sin ellas, la huella es la de antes de que existieran
@@ -763,6 +796,10 @@ class _Check:
         if not math.isfinite(value) or value < 0 or (value == 0 and not zero):
             self.fail(f"«{name}» no puede valer {value:g}")
 
+    def share(self, name: str, value: float) -> None:
+        if not math.isfinite(value) or not 0 <= value < 1:
+            self.fail(f"«{name}» es una proporción: 0,08 es el 8 %")
+
 
 def _condition(c: Condition, facts: dict[str, Fact], check: _Check) -> None:
     fact = facts.get(c.dato)
@@ -791,7 +828,8 @@ def _condition(c: Condition, facts: dict[str, Fact], check: _Check) -> None:
 
 def _own_fields(section: str, label: str, package: Package, out: list[str]) -> None:
     line = package.section(section)
-    fields, known, specs = line.campos, package.known_facts(section), line.specs()
+    fields, known = line.campos, package.known_facts(section)
+    specs = [*line.specs(), *contract_specs(line.on_people)]
     names = {*known, *(s.name for s in specs)}
     labels = {s.label.lower() for s in specs}
     # Una condición mira datos del documento, no otro campo que a su vez dependa de algo.
@@ -823,7 +861,8 @@ def _own_fields(section: str, label: str, package: Package, out: list[str]) -> N
 
 def _hints(label: str, line: "Line", out: list[str]) -> None:
     """Un nombre lleva a un solo dato: si sirviera para dos, el valor acabaría en el que no es."""
-    owner = {s.label.lower(): s.name for s in line.specs()} | {f.etiqueta.lower(): f.id for f in line.campos}
+    fixed = [*line.specs(), *contract_specs(line.on_people)]
+    owner = {s.label.lower(): s.name for s in fixed} | {f.etiqueta.lower(): f.id for f in line.campos}
     for name, f in line.readable().items():
         check = _Check(f"{label}, campo «{name}»")
         for other in f.tambien_aparece_como:
@@ -1051,6 +1090,17 @@ def _line(line: Line, out: list[str]) -> None:
         x.vale > 1 for x in terms.otras_franquicias
     ):
         check.fail("con una franquicia mayor la prima no puede subir")
+    if terms.duracion_meses.minimo > terms.duracion_meses.maximo:
+        check.fail("en «duracion_meses», el mínimo no puede ser mayor que el máximo")
+    for name, value in terms.formas_de_pago.items():
+        check.share(f"recargo del pago {name}", value)
+    if terms.payments["anual"]:
+        check.fail("el pago anual no lleva recargo por fraccionar")
+    names = [x.nombre.lower() for x in terms.impuestos]
+    if len(set(names)) < len(names):
+        check.fail("hay impuestos o recargos repetidos")
+    for x in terms.impuestos:
+        check.share(x.nombre, x.vale)
     if line.siniestros:
         _types(line.siniestros.condiciones.tipos, covers, check)
     asked = {"tomador": "texto", "nif": "texto"} | {f.id: f.tipo for f in line.campos if f.asked}

@@ -63,6 +63,11 @@ VERSIONS = (
         "workflow-v16",
         "Las pólizas se renuevan, y un siniestro se comprueba con la póliza del día en que ocurrió",
     ),
+    Version(
+        17,
+        "workflow-v17",
+        "El contrato lleva duración, forma de pago con impuestos y recargos, persona asegurada y beneficiarios",
+    ),
 )
 CURRENT = VERSIONS[-1].number
 

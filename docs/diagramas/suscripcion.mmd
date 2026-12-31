@@ -8,7 +8,7 @@ flowchart TB
   c5 ~~~ c6(["prima, criterios y<br/>condiciones .yaml<br/>+ confianza mínima<br/>del agente"]) -.-> h{"Prima y<br/>decisión<br/>underwrite"}
   c6 ~~~ v1(["Kill Switch"]) -.-> k["Todo claro:<br/>se resuelve solo"]
   v1 ~~~ v2(["Límite de cada<br/>persona en ese ramo"]) -.-> p["Decide una persona,<br/>o dos<br/>await_human"]
-  v2 ~~~ c7(["condiciones.yaml<br/>otras franquicias<br/>y validez"]) -.-> o["Enviar la oferta<br/>al bróker<br/>offer"]
+  v2 ~~~ c7(["condiciones.yaml<br/>franquicias, validez,<br/>duración, formas de<br/>pago e impuestos"]) -.-> o["Enviar la oferta<br/>al bróker<br/>offer"]
   c7 ~~~ c8(["Agente de Ofertas<br/>+ Kill Switch"]) -.-> r{"¿Qué contesta?<br/>_answer"}
   a --> b --> c --> e --> g --> h
   h --> k

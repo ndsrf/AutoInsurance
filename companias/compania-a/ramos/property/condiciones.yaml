@@ -5,3 +5,11 @@ franquicia: 150
 # Las que el bróker puede elegir en su lugar, y por cuánto se multiplica la prima.
 otras_franquicias: {500: 0.93, 1000: 0.87}
 validez_oferta_dias: 30
+# Lo que puede durar una póliza sin que la vea nadie. Si no dice nada, dura un año.
+duracion_meses: {minimo: 3, maximo: 12}
+# Formas de pago que se ofrecen y su recargo sobre la prima. La anual no lleva.
+formas_de_pago: {semestral: 0.02, trimestral: 0.03, mensual: 0.05}
+# Cifras de España para la demo: compruébalas con tu asesoría fiscal antes de usarlas.
+impuestos:
+  - {nombre: Impuesto sobre las Primas de Seguros, sobre: prima, vale: 0.08}
+  - {nombre: Recargo del Consorcio, sobre: suma, vale: 0.00018}

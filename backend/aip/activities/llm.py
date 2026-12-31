@@ -61,9 +61,14 @@ def _tracer(workflow_id: str, document_sha256: str | None) -> Tracer:
 
 @activity.defn
 async def extract_document(
-    kind: str, doc: DocumentRef, cfg: AgentConfig, rules_version: str | None = None
+    kind: str,
+    doc: DocumentRef,
+    cfg: AgentConfig,
+    rules_version: str | None = None,
+    contract: bool = False,
 ) -> Extraction:
-    """`rules_version`: la que dice qué campos lleva la solicitud. Sin ella, los de siempre."""
+    """`rules_version`: la que dice qué campos lleva la solicitud. Sin ella, los de siempre. `contract`: también los
+    del contrato."""
     await check_kill_switch(cfg.agent_id)
     workflow_id = activity.info().workflow_id
     reserve = reservation(cfg, workflow_id)
@@ -71,7 +76,7 @@ async def extract_document(
     specs = None
     if rules_version:
         async with Session() as s:
-            specs = fields(kind, package_of(await s.get_one(RuleVersion, rules_version)))
+            specs = fields(kind, package_of(await s.get_one(RuleVersion, rules_version)), contract=contract)
 
     try:
         data = await load_document(doc)

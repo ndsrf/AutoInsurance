@@ -42,7 +42,9 @@ async def due() -> list[dict[str, Any]]:
         p
         for p in await call("GET", f"{config.PAS_URL}/policies")
         if p["in_force"]
-        and is_due(date.fromisoformat(p["effective_to"]), today, package)
+        and is_due(
+            date.fromisoformat(p["effective_to"]), today, package, date.fromisoformat(p["effective_from"])
+        )
         # Una póliza anterior a las reglas de un ramo que ya no existe no tiene con qué calcularse.
         and (section_of(p["lob"]) in package.sections() or p.get("rules_version"))
     ]

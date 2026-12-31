@@ -336,6 +336,9 @@ const PART: Record<string, string> = {
   franquicia: "Franquicia",
   otras_franquicias: "Otras franquicias",
   validez_oferta_dias: "Días que vale una oferta",
+  duracion_meses: "Duración en meses",
+  formas_de_pago: "Formas de pago",
+  impuestos: "Impuestos y recargos",
   vale: "prima ×",
   coberturas: "Coberturas",
 };

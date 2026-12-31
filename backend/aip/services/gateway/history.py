@@ -63,7 +63,7 @@ async def policy_history(policy_id: str, s: Db, ident: Identity = Depends(casewo
         await s.scalars(select(Case).where(Case.policy_id.in_(references)).order_by(Case.created_at))
     )
     return {
-        "policy": {k: v for k, v in policy.items() if k != "holder_nif"},
+        "policy": {k: v for k, v in policy.items() if k not in ("holder_nif", "insured_nif")},
         "cases": [case_view(c) for c in cases if opens(ident, c.kind)],
         **await _timeline(s, cases, ident, [policy, *endorsements, *renewals]),
     }

@@ -31,7 +31,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from ..money import euros
     from ..rulebook import section_of
-    from ..rules import renewals
+    from ..rules import billing, contract, renewals
     from ..rules.underwriting import risk_values
     from ..security.identity import SYSTEM, current_identity
 
@@ -200,7 +200,8 @@ class RenewalWorkflow(UnderwritingWorkflow):
         return date.fromisoformat(self.policy["effective_to"])
 
     def _period(self) -> tuple[date, date]:
-        return renewals.next_period(self._expires())
+        start, end = renewals.next_period(self._expires())
+        return start, contract.period(self.ex, start) if self.version >= 17 else end
 
     def _proposal(self, automatic: bool) -> Proposal:
         """Lo que se ofrece es lo que alguien ha visto: la prima ajustada manda sobre la calculada."""
@@ -218,12 +219,14 @@ class RenewalWorkflow(UnderwritingWorkflow):
                 *((f"Límite de {name}", euros(top)) for name, top in terms.get("sublimites", {}).items()),
                 ("Prima anual hasta ahora", euros(p.premium_before)),
                 ("Franquicia hasta ahora", euros(p.deductible_before)),
+                *self._parties(self.policy.get("iban")),
             ],
             effective_from=self._period()[0].isoformat(),
             valid_days=self.terms.validez_oferta_dias,
             valid_to=renewals.last_moment(self._expires()),
             automatic=automatic,
             until_then="La póliza no se renueva hasta que acepte.",
+            **self._contract(self._period()[0]),
         )
 
     async def close_offer(self, end: OfferEnd) -> str:
@@ -250,6 +253,11 @@ class RenewalWorkflow(UnderwritingWorkflow):
         """Sale de la oferta aceptada, sin volver a calcular nada."""
         assert self.rules
         start, end = self._period()
+        more: dict[str, Any] = {}
+        if offer.billing and offer.effective_to:
+            end = date.fromisoformat(offer.effective_to)
+            bills = billing.starting(offer.billing, start).model_dump(mode="json")
+            more = {"billing": bills, **contract.parties(self.ex)}
         found = await run(
             pas.pas_create_renewal,
             self.policy["id"],
@@ -261,6 +269,7 @@ class RenewalWorkflow(UnderwritingWorkflow):
                 "effective_to": end.isoformat(),
                 "rules_version": self.rules.version,
                 "source_case": self.case_id,
+                **more,
             },
             queue=config.TQ_PAS,
         )
@@ -268,7 +277,7 @@ class RenewalWorkflow(UnderwritingWorkflow):
             "approved",
             f"Póliza {self.policy['id']} renovada",
             f"Renovación {found['id']} desde el {start:%d/%m/%Y}, pendiente de firma. "
-            f"Prima anual: {euros(offer.premium)}.",
+            f"Prima anual: {euros(offer.premium)}." + self._to_pay(),
         )
         await self.project(
             "RENEWAL_SENT_TO_PAS",

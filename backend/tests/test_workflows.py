@@ -6,7 +6,7 @@ import random
 import uuid
 
 import pytest
-from conftest import ANA, CARLOS, DAVID, ELENA, LAURA, case_input
+from conftest import ANA, CARLOS, COMPANY_A, DAVID, ELENA, LAURA, case_input
 from temporalio.client import WorkflowQueryFailedError, WorkflowUpdateFailedError
 from temporalio.service import RPCError
 
@@ -23,6 +23,7 @@ from aip.contracts import (
 )
 from aip.llm.client import from_structured
 from aip.reference import BENEFICIARIES
+from aip.rules.form import fields
 from aip.samples import SCENARIOS
 from aip.security.crypto import KeyDestroyed
 
@@ -341,7 +342,7 @@ async def test_history_is_encrypted_and_shredding_makes_it_unreadable(harness):
 
 
 def read_as(kind: str, data: dict, fmt: ReadFormat):
-    ex = from_structured(kind, data)
+    ex = from_structured(kind, data, fields(kind, COMPANY_A))
     ex.reading = Reading(format=fmt)
     return ex
 

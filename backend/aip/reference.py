@@ -144,6 +144,7 @@ BENEFICIARIES = [
     ("Fontanería Levante SL", iban("9999", "0003", "0000009920")),
     ("Cristalería Moderna SL", iban("9999", "0004", "0000003377")),
 ]
+HOLDER_ACCOUNT = iban("9999", "0012", "0000005566")  # la de un tomador que domicilia la prima
 FRAUD_BENEFICIARY = ("Comercial Equis SL", iban("9999", "0009", "0000007731"))
 
 SANCTIONED = ["Volkov Trading Ltd", "Shell Holdings Offshore"]
@@ -190,6 +191,7 @@ SEED_POLICIES = [
     dict(
         id="POL-2026-1005", lob="LIFE", broker_id="BRK-ATLAS",
         holder_name="Marta Ibáñez Soto", holder_nif="12345678Z",
+        insured_name="Marta Ibáñez Soto", beneficiaries="Herederos legales",
         terms={"edad": 38, "fumador": False, "capital": 150_000, "coberturas": ["Fallecimiento"]},
         premium=310, deductible=0, signed=True, paid=False, days=(-60, 305),
     ),
@@ -241,6 +243,7 @@ SEED_POLICIES = [
     dict(
         id="POL-2026-1010", lob="LIFE", broker_id="BRK-ATLAS",
         holder_name="Elena Robles Vega", holder_nif="23456789D",
+        insured_name="Elena Robles Vega", beneficiaries="Herederos legales",
         terms={"edad": 45, "profesion": "Profesora", "imc": 24.1, "antecedentes": "Ninguno",
                "capital": 120_000, "coberturas": ["Fallecimiento"]},
         premium=300, deductible=0, signed=True, paid=True, days=(-279, 86),

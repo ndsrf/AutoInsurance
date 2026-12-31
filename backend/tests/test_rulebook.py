@@ -481,8 +481,9 @@ def critical(kind, package, values=None):
 
 
 def test_company_a_needs_the_same_fields_as_before():
-    for kind in ("PROPERTY", "LIFE"):
-        assert set(critical(kind, A)) == {s.name for s in SPECS[kind] if s.critical}
+    """En Life se añade a quién se asegura, que no sale de ninguna regla (ADR 027)."""
+    for kind, new in (("PROPERTY", set()), ("LIFE", {"persona_asegurada"})):
+        assert set(critical(kind, A)) == {s.name for s in SPECS[kind] if s.critical} | new
 
 
 def test_the_required_fields_follow_from_the_formula():

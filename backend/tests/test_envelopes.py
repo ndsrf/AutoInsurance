@@ -346,7 +346,7 @@ async def begin(h, kind: str, reads: dict[str, Extraction], *extras: tuple[str, 
 
 async def read(kind: str, pdf: bytes) -> Extraction:
     agent = {"LIFE": "life-uw-agent", "CLAIM": "claims-agent"}[kind]
-    return (await read_document(agent_config(agent, {}), kind, pdf))[0]
+    return (await read_document(agent_config(agent, {}), kind, pdf, specs=fields(kind, COMPANY_A)))[0]
 
 
 def extracted(h) -> dict:
@@ -357,16 +357,16 @@ def extracted(h) -> dict:
 async def test_the_medical_form_fills_what_the_application_leaves_blank(harness):
     d = data("life_medical_form")
     reads = {
-        "principal.pdf": await read("LIFE", render("standard", "LIFE", d)),
+        "principal.pdf": await read("LIFE", render("standard", "LIFE", d, fields("LIFE", COMPANY_A))),
         "form.pdf": await read("LIFE", extra("medical_form", d)),
     }
     assert reads["principal.pdf"].val("imc") is None
     case = await begin(harness, "LIFE", reads, ("form.pdf", DocType.MEDICAL), ("cg.pdf", DocType.NO_DATA))
     await reviewing(harness, case)
     found = extracted(harness)
-    fields = found["extraction"]["fields"]
-    assert (fields["imc"]["value"], fields["imc"]["source"]) == (23.4, 1)
-    assert fields["nif"]["source"] == 0 and found["extraction"]["conflicts"] == {}
+    values = found["extraction"]["fields"]
+    assert (values["imc"]["value"], values["imc"]["source"]) == (23.4, 1)
+    assert values["nif"]["source"] == 0 and found["extraction"]["conflicts"] == {}
     assert found["replies"][0]["fields"] == ["imc", "antecedentes"] and found["replies"][1]["fields"] == []
     assert "cg.pdf" not in harness.world.opened  # lo que no lleva datos no se lee
     why = " ".join(harness.world.reasons())
@@ -419,7 +419,7 @@ async def test_an_invoice_that_cannot_be_checked_waits(harness, reading):
 @live
 @pytest.mark.parametrize("type_", [DocType.MEDICAL, DocType.REPORT, DocType.OTHER])
 async def test_what_no_field_collects_is_seen_by_a_person(harness, type_):
-    whole = from_structured("LIFE", data("life_auto"))
+    whole = from_structured("LIFE", data("life_auto"), fields("LIFE", COMPANY_A))
     empty = Extraction(reading=Reading(format=ReadFormat.OTHER))
     case = await begin(harness, "LIFE", {"principal.pdf": whole, "x.pdf": empty}, ("x.pdf", type_))
     await reviewing(harness, case)
@@ -429,7 +429,7 @@ async def test_what_no_field_collects_is_seen_by_a_person(harness, type_):
 
 @live
 async def test_a_document_without_data_changes_nothing(harness):
-    reads = {"principal.pdf": from_structured("LIFE", data("life_auto"))}
+    reads = {"principal.pdf": from_structured("LIFE", data("life_auto"), fields("LIFE", COMPANY_A))}
     case = await begin(harness, "LIFE", reads, ("cg.pdf", DocType.NO_DATA))
     await status(case, "OFFER_SENT")
     assert harness.world.opened == ["principal.pdf"]
@@ -438,7 +438,7 @@ async def test_a_document_without_data_changes_nothing(harness):
 @live
 async def test_the_broker_is_not_asked_for_what_came_in_another_document(harness):
     d = data("life_medical_form")
-    reads = {"principal.pdf": await read("LIFE", render("standard", "LIFE", d))}
+    reads = {"principal.pdf": await read("LIFE", render("standard", "LIFE", d, fields("LIFE", COMPANY_A)))}
     case = await begin(harness, "LIFE", reads)
     await happened(harness, "INFO_REQUESTED_AUTOMATICALLY")  # sin el cuestionario, sí
     await case.terminate()

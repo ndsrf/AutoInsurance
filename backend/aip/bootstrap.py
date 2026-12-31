@@ -236,6 +236,7 @@ async def seed() -> None:
             [
                 {
                     **{k: p[k] for k in ("id", "lob", "broker_id", "holder_name", "holder_nif", "terms")},
+                    **{k: p.get(k) for k in ("insured_name", "beneficiaries")},
                     "rules_version": "v1",
                     "premium": Decimal(p["premium"]),
                     "deductible": Decimal(p["deductible"]),

@@ -21,7 +21,7 @@ La lectura de la cubierta es dudosa, así que el caso espera a una persona, con 
 | [Entrada](#entra-un-envío) | Correo, API y SFTP. Rechaza correos suplantados y brókeres sin registrar. Admite varios documentos por envío y clasifica cada uno |
 | [Lectura](docs/manual.md#cómo-se-lee-un-pdf) | Saca cada dato con su página y su cita. Los formatos conocidos se leen con código; los demás, los escaneados y los correos sin PDF, con IA, y los confirma una persona |
 | [Suscripción](#se-decide-la-solicitud) | Property, Life y Ciber, sus suplementos y sus renovaciones. Calcula la prima, consulta fuentes externas e investiga las actividades que la tarifa no conoce |
-| [Oferta](docs/manual.md#la-oferta-al-bróker) | Envía el precio al bróker, que acepta, elige otra franquicia o pide otro cambio. La póliza se emite solo si acepta |
+| [Oferta](docs/manual.md#la-oferta-al-bróker) | Envía al bróker el precio, con sus impuestos y sus recibos. El bróker acepta, elige otra franquicia o pide otro cambio. La póliza se emite solo si acepta |
 | [Preguntas](#se-decide-la-solicitud) | Contesta a «¿por qué ha llegado a mí?» o «¿qué falta?» con la cita de cada frase. No decide |
 | [Datos que faltan](docs/manual.md#qué-pasa-si-falta-un-dato) | Se los pide solo al bróker y une su respuesta al expediente |
 | [Siniestros y dinero](#se-paga-un-siniestro-y-se-cobra-una-prima) | Detecta fraude, paga sin repetir, exige dos firmas y concilia las primas con el banco |
@@ -265,7 +265,7 @@ igual para una persona, un script o un agente de IA. Solo necesita Docker.
 ./seguros decidir SOL-2026-8800 aprobar
 ./seguros responder SOL-2026-8800 --texto "Aceptamos la oferta 1"   # sin su sí no se emite la póliza
 ./seguros historial POL-2026-1001
-./seguros verificar                                            # los 37 casos contra su resultado esperado
+./seguros verificar                                            # los 40 casos contra su resultado esperado
 ```
 
 Todos los comandos están en el [manual](docs/manual.md#probar-desde-la-terminal-o-con-una-ia). A una IA basta con pedírselo: [AGENTS.md](AGENTS.md) le

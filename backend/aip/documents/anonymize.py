@@ -13,7 +13,7 @@ from typing import Any
 from ..llm.client import FIGURE
 from ..llm.mock import ALIASES
 from ..llm.redaction import PATTERNS
-from ..llm.schemas import SPECS, FieldSpec, normalize
+from ..llm.schemas import SPECS, FieldSpec, contract_specs, normalize
 from ..reference import EXCLUDED_ACTIVITIES
 from .formats import FORMATS
 
@@ -29,7 +29,7 @@ FAKES = {
     "TELEFONO": "600 000 000",
 }
 # Se borran del todo: dicen quién es, no cómo es el riesgo.
-IDENTIFYING = ("tomador", "nif", "direccion")
+IDENTIFYING = ("tomador", "nif", "direccion", "persona_asegurada", "nif_asegurado", "beneficiarios")
 # Su valor describe el riesgo. No se ocultan sus mayúsculas, pero se avisa de ellas.
 DESCRIPTIVE = ("actividad", "cubierta", "proteccion", "profesion")
 
@@ -72,6 +72,7 @@ def _words(text: str) -> set[str]:
 def _printed_labels() -> list[str]:
     return [
         *(s.label for specs in SPECS.values() for s in specs),
+        *(s.label for s in contract_specs(True)),
         *(a for names in ALIASES.values() for a in names),
     ]
 
@@ -209,8 +210,8 @@ def anonymize(
     for name, value in correct.items():
         if specs[name].type == "text":
             values[name] = " ".join(mask.expand(clean(str(value))).split())
-        elif specs[name].type == "nif":
-            values[name] = normalize(mask.expand(clean(str(value))), "nif")
+        elif specs[name].type in ("nif", "iban"):
+            values[name] = normalize(mask.expand(clean(str(value))), specs[name].type)
         else:
             values[name] = value
     return Anonymous(

@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
-from conftest import ANA, CARLOS, case_input
+from conftest import ANA, CARLOS, COMPANY_A, case_input
 from temporalio.client import WorkflowUpdateFailedError
 from test_product import correct_and_approve, last
 from test_workflows import APPROVE, rejected, result, reviewing, scenario, status
@@ -23,6 +23,7 @@ from aip.llm.client import from_structured
 from aip.llm.reading import read_document
 from aip.llm.schemas import SPECS
 from aip.rules import requests
+from aip.rules.form import fields
 from aip.samples import INJECTION, SCENARIOS
 
 live = pytest.mark.asyncio(loop_scope="session")
@@ -35,11 +36,13 @@ def life(**over) -> dict:
 
 
 async def read(data: dict, layout: str = "standard", kind: str = "LIFE") -> Extraction:
-    return (await read_document(CFG, kind, render(layout, kind, data)))[0]
+    specs = fields(kind, COMPANY_A)
+    return (await read_document(CFG, kind, render(layout, kind, data, specs), specs=specs))[0]
 
 
 async def mailed(text: str, kind: str = "LIFE") -> Extraction:
-    return (await read_document(CFG, kind, letter("Correo del bróker sobre SOL-2026-1", text)))[0]
+    pdf = letter("Correo del bróker sobre SOL-2026-1", text)
+    return (await read_document(CFG, kind, pdf, specs=fields(kind, COMPANY_A)))[0]
 
 
 def gaps(ex: Extraction, kind: str = "LIFE") -> dict[str, list[str]]:

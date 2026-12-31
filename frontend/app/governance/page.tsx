@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { ExamLine } from "@/components/learning/exam";
+import type { Exam } from "@/components/learning/model";
 import { Badge, Button, Cell, Empty, ErrorNote, PageTitle, Panel, Table, Tabs } from "@/components/ui";
 import { EVENT, LOOKUP, RESEARCH_END, RIGHT_TYPE, ROUTE, STEP, num, pct, show, when } from "@/lib/format";
 import { isReadOnly, useAction, useApi, useSession } from "@/lib/session";
@@ -15,6 +17,8 @@ interface Evaluation {
   unsafe_approvals: string[];
   passed: boolean;
   note?: string;
+  /** Solo en un borrador que sale del Aprendizaje. */
+  learning?: Exam;
   /** En la Clasificación y los agentes de apoyo: aciertos por tipo, los de la versión activa y los que empeoran. */
   types?: Record<string, { cases: number; right: number }>;
   active?: Record<string, number>;
@@ -70,7 +74,7 @@ interface Version {
 interface Agent {
   shadow: { compared: number; differ: number } | null;
   agent_id: string;
-  step: "classification" | "ingestion" | "interpretation" | "research" | "verification" | "privacy" | "mail" | "matching" | "offer" | "questions" | null;
+  step: "classification" | "ingestion" | "interpretation" | "research" | "verification" | "privacy" | "mail" | "matching" | "offer" | "questions" | "learning" | null;
   label: string;
   kill_switch: { engaged: boolean; changed_by: string | null; changed_at: string };
   versions: Version[];
@@ -205,6 +209,11 @@ const STEPS = [
     step: "questions",
     title: "Preguntas",
     text: "Contesta a quien tiene un expediente delante, con la cita de cada frase. No decide ni cambia nada, y lo que no puede citar no se enseña.",
+  },
+  {
+    step: "learning",
+    title: "Aprendizaje",
+    text: "Junta las correcciones del mismo fallo y propone el cambio más pequeño que lo arregla. No lo aplica: lo aprueba una persona.",
   },
   { step: null, title: "Sin lectura", text: "No leen documentos de expedientes." },
 ] as const;
@@ -570,6 +579,11 @@ function Versions({
                       </span>
                     )}
                     {e.reading && <ReadingReport r={e.reading} />}
+                    {e.learning && (
+                      <div className="mt-2 text-xs">
+                        <ExamLine exam={e.learning} />
+                      </div>
+                    )}
                     {e.note && <span className="mt-1 block text-xs text-bad">{e.note}. No se puede promocionar.</span>}
                     {!e.passed && (
                       <ul className="mt-2 space-y-1 text-xs">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { CAUSE, type Cause } from "@/components/learning/model";
 import { CHANNEL, DOCUMENT, FORMAT, KIND, RIGHT_TYPE, ROUTE, STEP, eur, isLine, pct, show, temporalUrl, timeLeft, when, parseEur } from "@/lib/format";
 import { useAction, useSession } from "@/lib/session";
 import type { CaseDetail, Enclosure, Evidence, FieldSpec, Sorting, StepUse, User } from "@/lib/types";
@@ -240,16 +241,21 @@ export function Fields({
   const { busy, run } = useAction();
   const canEdit = useCanReview(c);
   const [edits, setEdits] = useState<Record<string, string> | null>(null);
+  const [cause, setCause] = useState<Cause | null>(null);
   const ex = c.data.extraction;
   if (!ex || c.field_specs.length === 0) return null;
   const hidden = Object.values(ex.redacted).reduce((a, b) => a + b, 0);
+
+  // Un formato conocido lo lee el código: ahí no hay nada que aprender.
+  const readByAI = ex.reading?.format !== "STANDARD";
 
   const save = () =>
     run(async () => {
       const fields = Object.fromEntries(Object.entries(edits ?? {}).filter(([, v]) => v.trim()));
       if (Object.keys(fields).length === 0) throw new Error("No has cambiado ningún dato");
-      await call(`/cases/${c.id}/corrections`, "POST", { fields });
+      await call(`/cases/${c.id}/corrections`, "POST", { fields, ...(cause && { cause }) });
       setEdits(null);
+      setCause(null);
       setTimeout(reload, 1200);
       return "Datos corregidos. Se recalculan el riesgo y la decisión.";
     });
@@ -266,7 +272,14 @@ export function Fields({
         canEdit &&
         (edits ? (
           <div className="flex gap-2">
-            <Button onClick={() => setEdits(null)}>Cancelar</Button>
+            <Button
+              onClick={() => {
+                setEdits(null);
+                setCause(null);
+              }}
+            >
+              Cancelar
+            </Button>
             <Button variant="primary" disabled={busy} onClick={save}>
               Guardar y recalcular
             </Button>
@@ -276,6 +289,26 @@ export function Fields({
         ))
       }
     >
+      {edits && readByAI && (
+        <div role="group" aria-label="Por qué lo corriges" className="space-y-1.5 border-b border-line px-4 py-2 text-sm">
+          <p className="text-muted">Por qué lo corriges (opcional). Solo sirve para aprender lo que la IA leyó mal.</p>
+          <div className="flex flex-wrap gap-2">
+            {(Object.keys(CAUSE) as Cause[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={cause === id}
+                onClick={() => setCause(cause === id ? null : id)}
+                className={`rounded-md border px-2 py-1 text-xs font-semibold ${
+                  cause === id ? "border-brand bg-brand-soft text-brand" : "border-line hover:bg-canvas"
+                }`}
+              >
+                {CAUSE[id]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <ul className="divide-y divide-line text-sm">
         {c.field_specs.map((spec) => {
           const e = ex.fields[spec.name];

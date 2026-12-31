@@ -645,3 +645,52 @@ def answer(kind: str, material: list[Any], specs: Any = None) -> dict[str, Any]:
     if best and asked and best[0] >= min(2, len(asked)):
         return {"outcome": "ANSWERED", "statements": [_say(best[2], best[3])]}
     return {"outcome": "NOT_FOUND", "statements": []}
+
+
+# --- Aprendizaje ------------------------------------------------------------------------------------
+def _named(phrase: str) -> str:
+    """El nombre que lleva el dato: lo que hay delante de su valor."""
+    before = re.split(r"\d|\[\[|:", phrase, maxsplit=1)[0]
+    return " ".join(before.split()).strip(" .,;-")
+
+
+def group(kind: str, material: list[Any], specs: Any = None) -> dict[str, Any]:
+    (lessons,) = material
+    found: dict[str, list[int]] = {}
+    for x in lessons:
+        found.setdefault(_named(x.right).lower() or f"#{x.id}", []).append(x.id)
+    names = {_named(x.right).lower(): _named(x.right) for x in lessons}
+    return {
+        "groups": [
+            {
+                "title": f"El dato bueno aparece como «{names.get(name, '')}»"
+                if names.get(name)
+                else "Sin nombre propio",
+                "examples": ids,
+            }
+            for name, ids in found.items()
+        ]
+    }
+
+
+def propose_change(kind: str, material: list[Any], specs: Any = None) -> dict[str, Any]:
+    label, lessons, hintable = material
+    names = {_named(x.right).lower(): _named(x.right) for x in lessons}
+    name = next(iter(names.values()), "")
+    if len(names) != 1 or not 3 <= len(name) <= 60 or injection_flags([x.right for x in lessons]):
+        return {"part": "nada", "texts": [], "why": "Los ejemplos no tienen una causa común"}
+    taken = {_named(x.read).lower(): _named(x.read) for x in lessons}
+    if hintable and name.lower() == label.lower():
+        # El bueno ya lleva su nombre: lo que falla es que coge otro.
+        other = next(iter(taken.values()), "")
+        if len(taken) != 1 or not other:
+            return {"part": "nada", "texts": [], "why": "Los ejemplos no tienen una causa común"}
+        return {"part": "no_confundir_con", "texts": [other], "why": f"Coge el valor de «{other}»"}
+    if hintable:
+        why = f"En todos los ejemplos el valor correcto va detrás de «{name}»"
+        return {"part": "tambien_aparece_como", "texts": [name], "why": why}
+    return {
+        "part": "prompt",
+        "texts": [f"El dato «{label}» también aparece como «{name}»."],
+        "why": f"En todos los ejemplos el valor correcto va detrás de «{name}»",
+    }

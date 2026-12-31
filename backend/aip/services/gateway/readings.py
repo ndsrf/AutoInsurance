@@ -14,12 +14,12 @@ from temporalio.exceptions import ApplicationError
 
 from ...activities.budget import reservation
 from ...activities.core import load_agent_config
-from ...contracts import Identity, KindCode, Role
+from ...contracts import Cause, Identity, KindCode, Role
 from ...db import AuditEvent, Case, ReadingReview, dump
 from ...documents.reader import InvalidDocument, inspect, read_pages
 from ...llm.client import ProviderError
 from ...llm.reading import interpret
-from ...llm.schemas import FieldSpec
+from ...llm.schemas import FieldSpec, read_value
 from ...registry import agent_for
 from ...rules.reading import confirmation_reason
 from ...security.access import CASEWORK
@@ -31,6 +31,7 @@ from .deps import (
     counter,
     fields_now,
     fields_of,
+    learn_from,
     require_case_authority,
     visible,
     workflow_update,
@@ -131,6 +132,10 @@ async def summary(s: Db, ident: Identity = Depends(caseworker)) -> list[dict[str
     return out
 
 
+def _readable(specs: Sequence[FieldSpec], name: str, value: str) -> bool:
+    return read_value(next(x for x in specs if x.name == name), value) is not None
+
+
 class Review(BaseModel):
     # Campo mal leído -> valor correcto, o vacío si solo se señala.
     wrong: dict[str, str] = {}
@@ -146,7 +151,8 @@ async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(ca
         raise HTTPException(404, "Este expediente no tiene una lectura de PDF que revisar")
     if await s.get(ReadingReview, case_id):
         raise HTTPException(409, "Esta lectura ya está revisada")
-    names = {spec.name for spec in await fields_of(s, case)}
+    specs = await fields_of(s, case)
+    names = {spec.name for spec in specs}
     if unknown := set(body.wrong) - names:
         raise HTTPException(422, f"Campos desconocidos: {', '.join(sorted(unknown))}")
     values = {k: v.strip() for k, v in body.wrong.items() if v.strip()}
@@ -165,6 +171,10 @@ async def review(case_id: str, body: Review, s: Db, ident: Identity = Depends(ca
         )
     )
     await s.commit()
+    # Señalar una lectura es decir que la IA leyó mal: no hace falta preguntar el motivo.
+    await learn_from(
+        s, case, specs, {k: v for k, v in values.items() if _readable(specs, k, v)}, ident, Cause.MISREAD
+    )
     return {"case_id": case_id, "wrong": wrong, "fields": len(names)}
 
 

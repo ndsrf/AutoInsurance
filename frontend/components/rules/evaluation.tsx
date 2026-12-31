@@ -1,6 +1,7 @@
 "use client";
 
 import { KIND, ROUTE, eur, num, pct } from "@/lib/format";
+import { ExamLine } from "../learning/exam";
 import { Badge, Cell, Panel, Table } from "../ui";
 import { DECISION, HINT_LABEL, premiumText, type Evaluation, type HintsReport, type SectionInfo } from "./model";
 
@@ -33,6 +34,11 @@ export function EvaluationPanel({ version, evaluation: e, sections }: { version:
           </p>
         ))}
       </div>
+      {e.learning && (
+        <div className="border-t border-line px-4 py-3 text-sm">
+          <ExamLine exam={e.learning} />
+        </div>
+      )}
       {e.reading && <HintsResult report={e.reading} />}
       <h3 className="border-t border-line px-4 py-2 text-sm font-semibold">Documentos de prueba</h3>
       <Table head={["Documento", "Antes", "Después", "Esperado", "Prima antes", "Prima después"]}>

@@ -19,6 +19,9 @@
   "ingestion-agent": {
     "1": "27655f2c41b3a2320f759fbf9a2c87896325bc9f3649b5851c939f3a7cccc7f0"
   },
+  "learning-agent": {
+    "1": "61468d39b2cb85afad3028ae339ccbe9c6f2106e16fdf2e569c04d75f2d90c0c"
+  },
   "life-uw-agent": {
     "1": "d110afd4e5a5b138af9cebcff7126574c6272f8a39ca3d2b213885b75dcd80a3"
   },

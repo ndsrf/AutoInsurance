@@ -1,18 +1,21 @@
 """Permisos y utilidades del gateway."""
 
+import logging
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
 
 import httpx
 from fastapi import HTTPException
 from sqlalchemy import ColumnElement, or_
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.client import WorkflowUpdateFailedError
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
-from ... import rulebook_store, staffing, workflow_versions
-from ...contracts import Fit, Identity
+from ... import corrections, rulebook_store, staffing, workflow_versions
+from ...contracts import Cause, Fit, Identity
 from ...db import Case, LlmCall, dump
 from ...lines import FIXED, is_line
 from ...llm.client import Attempt, Tracer
@@ -23,6 +26,8 @@ from ...rules.form import fields
 from ...security.access import UW, can_open, can_see, kinds_for
 from ...storage import store_trace, unfiled_key
 from ...temporal import connect
+
+log = logging.getLogger("aip.gateway")
 
 
 def opens(ident: Identity, kind: str) -> bool:
@@ -182,6 +187,23 @@ async def workflow_update(
         if e.status == RPCStatusCode.NOT_FOUND:
             raise HTTPException(409, "El expediente ya está cerrado") from e
         raise HTTPException(503, "Temporal no está disponible") from e
+
+
+async def learn_from(
+    s: AsyncSession,
+    case: Case,
+    specs: Sequence[FieldSpec],
+    given: Mapping[str, str],
+    ident: Identity,
+    cause: Cause | None,
+) -> None:
+    """Anota lo corregido. El Expediente ya está bien: si esto falla, solo se pierde la lección."""
+    try:
+        await corrections.note(s, case, form_of(case), specs, given, ident.sub, cause)
+        await s.commit()
+    except SQLAlchemyError as e:
+        log.warning("No se ha anotado la corrección de %s: %s", case.id, type(e).__name__)
+        await s.rollback()
 
 
 async def http(method: str, url: str, **kw: Any) -> Any:

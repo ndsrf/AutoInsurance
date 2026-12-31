@@ -155,6 +155,14 @@ services:
     depends_on: { bootstrap: { condition: service_completed_successfully } }
     healthcheck: { <<: *health, test: ["CMD", "python", "-m", "aip.healthcheck", "8002"] }
 
+  # Correcciones de ejemplo para «Aprendizaje». Van después del KMS porque guardan documentos cifrados.
+  learning-samples:
+    <<: *backend
+    command: python -m aip.learning_samples
+    environment: { <<: [*env, *kms] }
+    depends_on: { <<: *after-bootstrap }
+    restart: on-failure:5
+
   # --- Mocks de negocio ---------------------------------------------------------
   pas:
     <<: *backend
@@ -258,6 +266,7 @@ services:
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       <<: *after-bootstrap
+      learning-samples: { condition: service_completed_successfully }
       auth: { condition: service_healthy }
       pas: { condition: service_healthy }
       bank: { condition: service_healthy }

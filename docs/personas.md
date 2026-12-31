@@ -40,18 +40,18 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 - **Cómo trabaja:** compara el documento con lo leído, corrige o pide lo que falta, y aprueba o rechaza con un motivo.
 - **Qué necesita:** ver por qué un Expediente espera a una persona y de qué página sale cada dato.
 - **Qué no puede hacer:** decidir por encima de su Autorización, ni un Expediente de otro Responsable, ni ver siniestros o pagos.
-- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Renovaciones](../openspec/specs/renewals/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md)
+- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Renovaciones](../openspec/specs/renewals/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md), [Aprender de las correcciones](../openspec/specs/correction-learning/spec.md)
 
 ## `senior_underwriter`
 
 **Suscripción sénior.** Suscribe con límites más altos y cuida de la calidad del equipo.
 
 - **Usuarios de la demo:** `carlos.qa`, `marta.senior`, `lucia.vida`
-- **Pantallas:** `/dashboard`, `/underwriting`, `/renewals`, `/mails`, `/policies`, `/readings`, `/team`, `/qa`, `/rules`, `/alerts`
-- **Cómo trabaja:** empieza por el Resumen del área, reasigna Expedientes, revisa la muestra de QA Sampling, guarda casos raros y aprueba las reglas de los ramos y de los Suplementos.
+- **Pantallas:** `/dashboard`, `/underwriting`, `/renewals`, `/mails`, `/policies`, `/readings`, `/team`, `/qa`, `/rules`, `/learning`, `/alerts`
+- **Cómo trabaja:** empieza por el Resumen del área, reasigna Expedientes, revisa la muestra de QA Sampling, guarda casos raros, convierte las correcciones repetidas en propuestas y aprueba las reglas de los ramos y de los Suplementos.
 - **Qué necesita:** ver de un vistazo qué se retrasa y por qué, y saber qué cambia una Versión de reglas antes de aprobarla.
 - **Qué no puede hacer:** aprobar unas reglas que ha escrito, ni cambiar límites, ni actuar en un ramo sin Autorización.
-- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Renovaciones](../openspec/specs/renewals/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md)
+- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Suplementos](../openspec/specs/endorsements/spec.md), [Renovaciones](../openspec/specs/renewals/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Aprender de las correcciones](../openspec/specs/correction-learning/spec.md)
 
 ## `claims_handler`
 
@@ -62,18 +62,18 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 - **Cómo trabaja:** revisa cobertura, Franquicia, Semáforo de fraude y facturas, y aprueba, rechaza o pide datos.
 - **Qué necesita:** la póliza, su Historial y los documentos del siniestro en el mismo sitio.
 - **Qué no puede hacer:** aprobar un importe mayor que su Autorización, firmar el pago ni ver solicitudes de suscripción.
-- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Siniestros](../openspec/specs/claims/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md)
+- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Siniestros](../openspec/specs/claims/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md), [Aprender de las correcciones](../openspec/specs/correction-learning/spec.md)
 
 ## `senior_claims`
 
 **Siniestros sénior.** Tramita como su equipo y responde de sus reglas.
 
 - **Usuarios de la demo:** `rosa.claims`
-- **Pantallas:** `/dashboard`, `/operations`, `/mails`, `/policies`, `/readings`, `/team`, `/rules`, `/alerts`
+- **Pantallas:** `/dashboard`, `/operations`, `/mails`, `/policies`, `/readings`, `/team`, `/rules`, `/learning`, `/alerts`
 - **Cómo trabaja:** empieza por el Resumen del área, y propone o aprueba los criterios de siniestros, los comunes y los de cada Ramo.
 - **Qué necesita:** ver qué siniestros cambiarían de resultado con unas reglas nuevas.
 - **Qué no puede hacer:** aprobar unas reglas que ha escrito ni las de otra área.
-- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Siniestros](../openspec/specs/claims/spec.md)
+- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [Siniestros](../openspec/specs/claims/spec.md), [Aprender de las correcciones](../openspec/specs/correction-learning/spec.md)
 
 ## `finance`
 
@@ -84,40 +84,40 @@ fuera del portal no tienen esas líneas. Un sénior hace también todo lo de su 
 - **Cómo trabaja:** firma los pagos que no son automáticos, con 4 ojos, y resuelve los cobros que no cuadran.
 - **Qué necesita:** ver qué control ha detenido un pago y quién ha firmado ya, y poder pausar los pagos al momento.
 - **Qué no puede hacer:** firmar dos veces el mismo pago, ni uno mayor que su Autorización, ni aceptar un cobro sin fondos.
-- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Pagos](../openspec/specs/payouts/spec.md), [Conciliación de primas](../openspec/specs/premiums/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md)
+- **Especificaciones:** [Entrada del bróker](../openspec/specs/broker-intake/spec.md), [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Pagos](../openspec/specs/payouts/spec.md), [Conciliación de primas](../openspec/specs/premiums/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md), [Aprender de las correcciones](../openspec/specs/correction-learning/spec.md)
 
 ## `senior_finance`
 
 **Finanzas sénior.** Firma como su equipo y responde de sus reglas.
 
 - **Usuarios de la demo:** `pablo.finance`
-- **Pantallas:** `/dashboard`, `/operations`, `/mails`, `/policies`, `/readings`, `/team`, `/rules`, `/alerts`
+- **Pantallas:** `/dashboard`, `/operations`, `/mails`, `/policies`, `/readings`, `/team`, `/rules`, `/learning`, `/alerts`
 - **Cómo trabaja:** empieza por el Resumen del área, y propone o aprueba el límite de pago automático, el Tope diario y la tolerancia de los cobros.
 - **Qué necesita:** saber con qué Versión de reglas se hizo cada pago.
 - **Qué no puede hacer:** aprobar unas reglas que ha escrito ni quitar los controles fijos del producto.
-- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Pagos](../openspec/specs/payouts/spec.md), [Conciliación de primas](../openspec/specs/premiums/spec.md)
+- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Pagos](../openspec/specs/payouts/spec.md), [Conciliación de primas](../openspec/specs/premiums/spec.md), [Aprender de las correcciones](../openspec/specs/correction-learning/spec.md)
 
 ## `ai_governance`
 
 **Gobierno IA.** Responde de los agentes, no de los clientes.
 
 - **Usuarios de la demo:** `admin.arch`, `nuria.gov`
-- **Pantallas:** `/governance`, `/team`, `/qa`, `/rules`, `/alerts`
+- **Pantallas:** `/governance`, `/team`, `/qa`, `/rules`, `/learning`, `/alerts`
 - **Cómo trabaja:** evalúa y promociona versiones de agentes, activa y libera el Kill Switch, fija límites y borra los datos de un cliente.
 - **Qué necesita:** la traza de cada llamada al modelo, su coste y el resultado de cada evaluación.
 - **Qué no puede hacer:** ver Expedientes, pólizas o pagos, aprobar reglas ni reactivar un agente que ha pausado.
-- **Especificaciones:** [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Versiones de workflow](../openspec/specs/workflow-versions/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Observabilidad](../openspec/specs/observability/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md)
+- **Especificaciones:** [Lectura de documentos](../openspec/specs/document-reading/spec.md), [Suscripción](../openspec/specs/underwriting/spec.md), [Reglas de la Compañía](../openspec/specs/company-rules/spec.md), [Ramos](../openspec/specs/configurable-lines/spec.md), [QA Sampling](../openspec/specs/qa-sampling/spec.md), [Gobierno de agentes](../openspec/specs/agent-governance/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Versiones de workflow](../openspec/specs/workflow-versions/spec.md), [Alertas](../openspec/specs/alerting/spec.md), [Observabilidad](../openspec/specs/observability/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md), [Aprender de las correcciones](../openspec/specs/correction-learning/spec.md)
 
 ## `superuser`
 
 **Superusuario.** Gestiona quién entra y con qué Perfil.
 
 - **Usuarios de la demo:** `super.lectura`
-- **Pantallas:** `/dashboard`, `/underwriting`, `/renewals`, `/operations`, `/mails`, `/policies`, `/readings`, `/governance`, `/team`, `/qa`, `/rules`, `/alerts`, `/users`
+- **Pantallas:** `/dashboard`, `/underwriting`, `/renewals`, `/operations`, `/mails`, `/policies`, `/readings`, `/governance`, `/team`, `/qa`, `/rules`, `/learning`, `/alerts`, `/users`
 - **Cómo trabaja:** añade, edita, borra y recupera usuarios, consulta cualquier pantalla y maneja el simulador.
 - **Qué necesita:** que un cambio de Perfil valga desde la siguiente petición y que el rastro de quien se va se conserve.
 - **Qué no puede hacer:** aprobar, corregir, configurar ni borrar nada más que usuarios.
-- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Observabilidad](../openspec/specs/observability/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md)
+- **Especificaciones:** [Resumen del área](../openspec/specs/area-dashboard/spec.md), [Historial de pólizas](../openspec/specs/policy-history/spec.md), [Privacidad](../openspec/specs/privacy/spec.md), [Observabilidad](../openspec/specs/observability/spec.md), [Preguntas a un Expediente](../openspec/specs/case-questions/spec.md), [Aprender de las correcciones](../openspec/specs/correction-learning/spec.md)
 
 ## `operator`
 

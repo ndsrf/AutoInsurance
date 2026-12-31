@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 from sqlalchemy import func, select, text
 
-from . import config
+from . import config, learning
 from .db import Alert, AuditEvent, Case, KillSwitch, LlmCall, QaReview, Session
 from .rules import alerts
 
@@ -52,6 +52,7 @@ async def measure(s: Any, now: datetime) -> alerts.Metrics:
         overdue=dict(late.all()),
         paused=list(paused),
         calls={p: (total, failed) for p, total, failed in calls.all()},
+        worse_after_learning=await learning.worse(s),
     )
 
 

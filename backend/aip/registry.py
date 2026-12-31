@@ -46,6 +46,8 @@ RESEARCH = "research-agent"
 RULES_WRITER = "rules-agent"
 # Contesta preguntas de una persona sobre un Expediente, con citas. No decide ni cambia nada.
 QUESTIONS = "question-agent"
+# Junta las correcciones del mismo fallo y propone el cambio más pequeño que lo arregla. No lo aplica.
+LEARNING = "learning-agent"
 
 AGENTS = [
     # Los máximos son por documento.
@@ -72,6 +74,7 @@ AGENTS = [
     _agent(RULES_WRITER, "Redacción de reglas", [], {"token_budget": 120_000}),
     # Por Expediente y día. No gasta del presupuesto de quien lo lee: preguntar mucho no lo deja sin leer.
     _agent(QUESTIONS, "Preguntas", [], {"max_seconds": 240, "token_budget": 200_000}),
+    _agent(LEARNING, "Aprendizaje", [], {"token_budget": 60_000}),
     _agent(
         "property-uw-agent",
         "Property",
@@ -195,7 +198,7 @@ HELPERS: dict[str, tuple[str, frozenset[str]]] = {
     "verification": (VERIFICATION, frozenset({*READERS, CLASSIFICATION, QUESTIONS})),
     "privacy": (
         PRIVACY,
-        frozenset({*READERS, CLASSIFICATION, RULES_WRITER, MAIL, VERIFICATION, OFFER, QUESTIONS}),
+        frozenset({*READERS, CLASSIFICATION, RULES_WRITER, MAIL, VERIFICATION, OFFER, QUESTIONS, LEARNING}),
     ),
 }
 

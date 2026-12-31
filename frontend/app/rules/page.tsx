@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import type { Source } from "@/components/rules/editor";
 import { Editor } from "@/components/rules/editor";
@@ -24,10 +25,11 @@ function Rules() {
   const { user } = useSession();
   const editor = canEditRules(user);
   const { data, error, reload } = useApi<Catalogue>("/rules", 6000);
-  const [tab, setTab] = useState<Tab>("rules");
+  const asked = useSearchParams().get("version");
+  const [tab, setTab] = useState<Tab>(asked ? "versions" : "rules");
   const [section, setSection] = useState<SectionKey | null>(null);
   const [version, setVersion] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(asked);
   const [editing, setEditing] = useState<Source | null>(null);
 
   const open = async (v: string) => {

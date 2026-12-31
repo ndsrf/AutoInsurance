@@ -21,6 +21,7 @@ const LABEL: Record<string, string> = {
   "/team": "Equipo",
   "/qa": "Inspección aleatoria",
   "/rules": "Reglas",
+  "/learning": "Aprendizaje",
   "/alerts": "Alertas",
   "/users": "Usuarios",
 };

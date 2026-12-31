@@ -649,6 +649,54 @@ await step("Reglas: se explica cómo se lee un campo, se prueba con un PDF y se 
   await shot("37-indicaciones-evaluadas");
 });
 
+await step("Aprendizaje: lo que se corrige una y otra vez se arregla con dos personas y se puede quitar", async () => {
+  await as("carlos.qa");
+  await module("Underwriter Workbench");
+  const id = await launch("Property con dos capitales");
+  await openAsResponsible(id);
+  await button("Corregir").click();
+  await main.getByLabel("Suma asegurada").fill("640000");
+  await button("La IA lo leyó mal").click();
+  await shot("38-motivo-de-la-correccion");
+  await button("Guardar y recalcular").click();
+  await toast("Datos corregidos").waitFor();
+
+  await as("carlos.qa");
+  await module("Aprendizaje");
+  await button("Buscar fallos repetidos").click();
+  await toast("Fallos repetidos sin propuesta").waitFor();
+  const fault = main.locator("section", { has: page.getByRole("heading", { name: /«Suma total a cubrir»/ }) }).last();
+  const few = main.locator("section", { has: page.getByRole("heading", { name: /«Entrada en vigor»/ }) }).last();
+  await few.getByText("Hay 3 de las 5 correcciones que hacen falta").waitFor();
+  await fault.getByRole("button", { name: "Pedir una propuesta" }).click();
+  await fault.getByText("El cambio que se propone").waitFor();
+  await fault.getByRole("button", { name: "Examinar" }).click();
+  await fault.getByText(/Con el cambio acierta (\d+) de \1 /).waitFor();
+  await fault.getByText("4 ojos: aprueba una persona distinta").waitFor();
+  await shot("39-aprendizaje");
+  await as("marta.senior");
+  await fault.getByRole("button", { name: "Aprobar", exact: true }).click();
+  await fault.getByText("En los 30 días anteriores").waitFor();
+  await shot("40-aprendizaje-en-vigor");
+  await fault.getByRole("button", { name: "Quitar este cambio" }).click();
+  const version = (await toast("creado sin este cambio").innerText()).match(/v\d+/)[0];
+  const shown = async () => {
+    await page.goto(`${PORTAL}/rules?version=${version}`);
+    await main.getByRole("heading", { name: new RegExp(version) }).first().waitFor();
+  };
+  await page.waitForFunction(() => localStorage.getItem("aip-user") === "marta.senior"); // antes de recargar
+  await shown();
+  await button("Evaluar").click();
+  await main.getByRole("heading", { name: new RegExp(`Evaluación de ${version}`) }).waitFor();
+  await as("carlos.qa");
+  await page.waitForFunction(() => localStorage.getItem("aip-user") === "carlos.qa");
+  await shown();
+  await button("Aprobar").click();
+  await main.locator("tr", { hasText: version }).first().getByText("En vigor").waitFor();
+  await module("Aprendizaje");
+  await fault.getByText("Cambio quitado").waitFor();
+});
+
 await step("Ciber: se aprueba solo con sus consultas, y el siniestro se paga sin la franquicia", async () => {
   await as("ana.underwriter");
   await module("Underwriter Workbench");
@@ -833,7 +881,7 @@ await step("Cada persona ve solo lo suyo y el superusuario lo ve todo", async ()
   await shot("21-sin-acceso");
   await as("super.lectura");
   await main.getByRole("heading", { name: "Pólizas" }).waitFor();
-  if ((await menu()).length !== 13) throw new Error("Al superusuario le faltan pantallas");
+  if ((await menu()).length !== 14) throw new Error("Al superusuario le faltan pantallas");
   await module("Underwriter Workbench");
   await main.getByText(/^Todos/).first().click();
   await item(issued).click();
@@ -926,7 +974,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 await step("Las pantallas caben en un móvil", async () => {
   await as("super.lectura");
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/dashboard", "/underwriting", "/renewals", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/rules", "/governance", "/users"]) {
+  for (const path of ["/dashboard", "/underwriting", "/renewals", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/rules", "/learning", "/governance", "/users"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

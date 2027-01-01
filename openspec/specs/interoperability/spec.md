@@ -172,6 +172,14 @@ Prueba: `backend/tests/test_interop_eiac.py::test_a_paid_claim_says_what_was_pai
 
 Prueba: `backend/tests/test_interop_eiac.py::test_each_broker_gets_its_own_and_nobody_an_empty_file`
 
+#### Scenario: Bróker que trabaja solo por correo
+
+- **GIVEN** un bróker apuntado en `eiac.sin_eiac`, con un movimiento nuevo y otro rechazado antes de apuntarlo
+- **WHEN** se ejecuta el lote
+- **THEN** no se le hace ninguno, sus movimientos dejan de esperar y los demás brókeres reciben los suyos
+
+Prueba: `backend/tests/test_interop_eiac.py::test_a_broker_without_eiac_gets_no_lots`
+
 #### Scenario: Relanzar el mismo día
 
 - **GIVEN** un lote ya ejecutado

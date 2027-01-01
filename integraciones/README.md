@@ -49,6 +49,15 @@ No des por terminado nada hasta que «./seguros integraciones comprobar» salga 
 Están en el fichero `integraciones.yaml` de cada compañía, junto a las integraciones: la clave de la aseguradora, los mediadores y el ramo de la DGSFP de cada ramo. Un ejemplo:
 [`companias/compania-a/integraciones.yaml`](../companias/compania-a/integraciones.yaml). Sus códigos son ficticios.
 
+Un bróker que trabaja solo por correo no necesita EIAC ni código. Apúntalo en `sin_eiac` y no se le hacen lotes:
+
+```yaml
+eiac:
+  sin_eiac: [BRK-OTRO]
+```
+
+Uno que no está ni en `mediadores` ni en `sin_eiac` tiene sus lotes rechazados, con el aviso de que falta su código.
+
 ## Qué puede hacer y qué no
 
 - **Traduce y no decide.** Una solicitud traducida pasa por las mismas reglas que las demás.

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import rulebook_store
@@ -16,7 +16,7 @@ from ..rulebook import EiacTerms
 from .adapters import eiac
 from .canonical.catalogs import Block
 from .canonical.events import CloudEvent
-from .outbox import EXPORTED, PENDING, REJECTED
+from .outbox import EXPORTED, NOT_APPLICABLE, PENDING, REJECTED
 from .ports import TransportConnector
 from .transport import LocalFileTransport
 
@@ -43,13 +43,13 @@ def end_of(day: date) -> datetime:
 
 
 async def _known(s: AsyncSession) -> set[str]:
-    """Pólizas firmadas que el bróker ya tiene: salieron en un lote, o son de antes de que existieran."""
+    """Pólizas firmadas que el bróker ya tiene: salieron en un lote, o son de antes de que los recibiera."""
     signed = await s.scalars(
         select(Policy.id).where(Policy.signed_at.is_not(None), Policy.status != "REJECTED")
     )
     waiting = await s.scalars(
         select(OutboxEvent.policy_id).where(
-            OutboxEvent.event_type == "policy.bound", OutboxEvent.status != EXPORTED
+            OutboxEvent.event_type == "policy.bound", OutboxEvent.status.in_([PENDING, REJECTED])
         )
     )
     return set(signed) - set(waiting)
@@ -177,6 +177,12 @@ async def run_daily_eiac_batch(
         package = rulebook_store.package_of(await rulebook_store.active(s))
         if package.integraciones is None or (terms := package.integraciones.eiac) is None:
             raise NotConfigured("Las reglas en vigor no tienen la parte «eiac» de integraciones.yaml")
+        # Lo que se anotó antes de decir que ese bróker no usa EIAC deja de esperar.
+        await s.execute(
+            update(OutboxEvent)
+            .where(OutboxEvent.broker_id.in_(terms.sin_eiac), OutboxEvent.status.in_([PENDING, REJECTED]))
+            .values(status=NOT_APPLICABLE)
+        )
         wanted = [OutboxEvent.status == PENDING]
         # Rechazado al escribirse: todavía no ha salido en ningún lote.
         rejected = OutboxEvent.status == REJECTED

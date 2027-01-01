@@ -82,6 +82,7 @@ class Context:
     company_name: str | None = None
     insurer_code: str | None = None
     brokers: Mapping[str, str] = field(default_factory=dict)
+    without_eiac: frozenset[str] = frozenset()
     lines: Mapping[str, str] = field(default_factory=dict)
     line_names: Mapping[str, str] = field(default_factory=dict)
     # Los de personas: sus datos pueden ser de salud y no salen.
@@ -95,6 +96,7 @@ class Context:
             company_name=p.nombre,
             insurer_code=eiac.entidad if eiac else None,
             brokers=eiac.mediadores if eiac else {},
+            without_eiac=frozenset(eiac.sin_eiac) if eiac else frozenset(),
             lines=eiac.ramos if eiac else {},
             line_names={x.id: x.nombre for x in p.ramos},
             on_people=frozenset(x.id for x in p.ramos if x.on_people),

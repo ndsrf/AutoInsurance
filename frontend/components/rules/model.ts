@@ -209,7 +209,7 @@ export type Content = { formato: number; compania: string; nombre: string; ramos
     renovaciones?: Section | null;
     herramientas?: (Section & { lista: Tool[] }) | null;
     integraciones?:
-      | (Section & { lista: Integration[]; eiac: { entidad: string; mediadores: Codes; ramos: Codes; cargos: Codes; tipologias: Codes } | null })
+      | (Section & { lista: Integration[]; eiac: { entidad: string; mediadores: Codes; sin_eiac?: string[]; ramos: Codes; cargos: Codes; tipologias: Codes } | null })
       | null;
   };
 

@@ -58,7 +58,7 @@ async def emit(
     `build` puede fallar: no se lleva por delante la operación."""
     key, at = f"{event_type}:{subject}", at or datetime.now(UTC)
     at = at if at.tzinfo else at.replace(tzinfo=UTC)
-    block = block_of(event_type)
+    block = None if broker_id in ctx.without_eiac else block_of(event_type)
     status, errors, payload = PENDING if block else NOT_APPLICABLE, [], {}
     try:
         event = wrap(event_type, subject, build(), key=key, time=at, company=ctx.company, broker=broker_id)

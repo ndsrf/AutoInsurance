@@ -20,6 +20,7 @@ export function LinkCards({ content, onRemove }: { content: Content; onRemove?: 
             rows={[
               ["Clave de la aseguradora", eiac.entidad],
               ["Mediadores", pairs(eiac.mediadores)],
+              ["Brókeres sin EIAC", eiac.sin_eiac?.join(", ") || "Ninguno"],
               ["Ramos de la DGSFP", pairs(eiac.ramos)],
               ["Clases de cargo", pairs(eiac.cargos)],
               ["Tipologías de siniestro", pairs(eiac.tipologias)],

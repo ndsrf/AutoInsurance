@@ -596,6 +596,8 @@ La pantalla **Integraciones** tiene tres partes. Con Marta Vidal:
 Cada noche, a las 2 (`EIAC_HOUR`), se exporta lo del día anterior. Los ficheros quedan en `data/eiac`, con un `manifest.json` que simula el acuse de CIMA. Un movimiento que no pasa la validación va a un lote rechazado con su
 motivo. Cuando se corrige, marca **Revisar también lo rechazado**.
 
+A un bróker que trabaja solo por correo no se le hacen lotes si está en `sin_eiac`, en el fichero `integraciones.yaml` de las reglas.
+
 ```bash
 ./seguros eiac ejecutar                       # lo pendiente, ahora; con --fecha, hasta ese día
 ./seguros eiac ejecutar --reintentar          # también lo que se rechazó

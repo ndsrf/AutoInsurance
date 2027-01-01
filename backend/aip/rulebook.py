@@ -24,7 +24,7 @@ from pydantic import (
 )
 
 from . import lines, rulebook_v1
-from .interop.canonical.catalogs import DGSFP_LINES
+from .interop.canonical.catalogs import DGSFP_LINES, EIAC_CHARGES
 from .interop.canonical.events import EVENTS
 from .llm.schemas import FieldSpec, contract_specs, line_specs
 from .lookups import LINE_LOOKUPS
@@ -791,6 +791,7 @@ BrokerId = Annotated[str, Field(pattern=r"^[A-Z0-9][A-Z0-9-]{1,39}$")]
 # Código de un mediador o de una clave de EIAC.
 DgsfpCode = Annotated[str, Field(pattern=r"^[A-Z0-9][A-Z0-9/ -]{3,21}$")]
 EiacCode = Annotated[str, Field(pattern=r"^[A-Z0-9]{2,5}$")]
+ClaimCode = Annotated[str, Field(pattern=r"^(1\d|2[01])(\d\d)?$")]  # claves_tipologiasiniestro
 
 
 class EiacTerms(Strict):
@@ -801,7 +802,9 @@ class EiacTerms(Strict):
     ramos: dict[str, str] = {}  # id del Ramo -> ramo de la DGSFP
     # Nombre del impuesto o recargo -> clase de cargo. Sin él, va como no informado, con su nombre.
     cargos: dict[str, EiacCode] = {}
-    tipologias: dict[str, EiacCode] = {}  # Cobertura -> tipología de siniestro
+    tipologias: dict[
+        str, ClaimCode
+    ] = {}  # Cobertura -> tipología de siniestro. Sin ella, su siniestro no sale
 
 
 class IntegrationExample(Strict):
@@ -889,6 +892,8 @@ class IntegrationSection(Section):
             out.append("Integraciones: no llevan criterios ni casos")
         if self.eiac and (wrong := sorted(set(self.eiac.ramos.values()) - set(DGSFP_LINES))):
             out.append(f"Integraciones, eiac: {', '.join(wrong)} no es un ramo de la DGSFP")
+        if self.eiac and (wrong := sorted(set(self.eiac.cargos.values()) - EIAC_CHARGES)):
+            out.append(f"Integraciones, eiac: {', '.join(wrong)} no es una clase de cargo")
         if not self.eiac and not self.lista:
             out.append("Integraciones: está vacía")
         return out

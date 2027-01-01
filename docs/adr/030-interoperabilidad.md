@@ -32,9 +32,10 @@ grandes usan datos con semántica de ACORD, y casi todos tienen algo propio. Pro
 
 ## Consecuencias
 
-- **El XML sigue la documentación pública de [EIAC 07.1](https://www.cimaseg.es/wp-content/uploads/2026/07/209_IAC_ESP_DOC_DOCS-ESTANDAR-EIAC-V07-1_V05.pdf), pero no se ha validado con los XSD oficiales.** El nombre de la raíz y
-  algunos códigos de cargo y de tipología están sin confirmar. Antes de conectar con CIMA hay que pedirle los XSD y decidir la versión: las que se usan hoy parten de la 06.
-- Faltan datos que EIAC prevé y la plataforma no tiene: domicilio y sexo del tomador, y comisiones. Los apellidos se sacan del nombre completo, así que pueden salir mal.
+- **El XML cumple los XSD oficiales de EIAC 07.1,** que [CIMA publica](https://www.cimaseg.es/mundo-eiac/). Hay una copia literal en `backend/aip/interop/adapters/eiac_v07_1/`, y cada fichero se valida con ella
+  antes de entregarlo. Una versión nueva del estándar es otra carpeta. Queda por decidir con CIMA qué versión se usa: las que funcionan hoy parten de la 06, que tiene sus propios XSD.
+- **Cumplir el XSD no es cumplir toda la norma.** La documentación pide datos que la plataforma no tiene: el domicilio y el sexo del tomador y el importe de la comisión, que va sin cifra. El riesgo va en `OtrosRiesgos`,
+  que vale para todos los ramos, y no en la estructura propia de cada uno. CIMA puede rechazar un fichero por esto. Los apellidos se sacan del nombre completo, así que pueden salir mal.
 - Lo que se envía a un servicio ajeno queda fuera del Crypto-shredding. Los lotes de EIAC tampoco se borran: son el contrato, que el PAS conserva igual.
 - La migración 0018 añade el esquema `interop`. Lo firmado antes de instalarla no sale: no hay carga inicial de cartera.
 - Una instalación que ya funcionaba no exporta nada hasta que añada `integraciones.yaml` en Reglas.

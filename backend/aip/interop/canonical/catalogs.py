@@ -1,7 +1,6 @@
-"""Catálogos que comparten el CDR y EIAC. Los códigos son los de la documentación pública de EIAC 07.1.
+"""Catálogos que comparten el CDR y EIAC, con los códigos de los XSD oficiales de EIAC 07.1.
 
-Dos catálogos no están aquí porque su tabla no se ha podido comprobar: clase de cargo y tipología de siniestro. Sus
-códigos los escribe cada Compañía en `integraciones.yaml`.
+Lo que depende de cada Compañía se escribe en `integraciones.yaml`: su clase de cargo y su tipología de siniestro.
 """
 
 from enum import StrEnum
@@ -106,4 +105,7 @@ EIAC_POLICY_STATUS = {
 # Un cobro que no cuadra sigue pendiente: el descuadre va en `ErrorDevolucion`.
 EIAC_RECEIPT_STATUS = {"PENDING": "PE", "PAID": "CO", "MISMATCHED": "PE"}
 EIAC_CLAIM_STATUS = {"OPEN": "AP", "APPROVED": "AP", "REJECTED": "RC", "PAID": "CE"}
+EIAC_CHARGES = frozenset(
+    ("AR", "CN", "CL", "IM", "IP", "RE", "REDD", "REPB", "RSOA", "RDM", "NI")
+)  # claves_cargo
 NOT_INFORMED = "NI"

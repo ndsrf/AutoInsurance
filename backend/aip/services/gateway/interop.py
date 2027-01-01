@@ -190,7 +190,7 @@ async def case_records(case_id: str, s: Db, ident: Identity = Depends(caseworker
 
 async def _of_policy(s: Db, policy: Policy, ident: Identity) -> list[Any]:
     ctx, today = await outbox.context(s), date.today()
-    row = outbox.columns(policy)
+    row = await outbox.policy_row(s, policy)
     out: list[Any] = [cdr.policy_to_cdr(row, ctx, today)]
     changes = list(
         await s.scalars(
@@ -204,7 +204,7 @@ async def _of_policy(s: Db, policy: Policy, ident: Identity) -> list[Any]:
     out += [cdr.renewal_to_cdr(outbox.columns(r), row, ctx, today) for r in renewals]
     period = await outbox.period_of(s, policy)
     charged = [period, *changes, *(r for r in renewals if r is not period)]
-    out += [r for x in charged for r in outbox.receipts(x, policy, ctx)]
+    out += [r for x in charged for r in outbox.receipts(x, row, ctx)]
     if opens(ident, "CLAIM"):
         claims = await s.scalars(select(Case).where(Case.kind == "CLAIM", Case.policy_id == policy.id))
         for c in claims:

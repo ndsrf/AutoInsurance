@@ -7,3 +7,4 @@ eiac:
     Impuesto sobre las Primas de Seguros: IP
     Recargo del Consorcio: REDD
     Impuestos y recargos: IM
+  tipologias: {Incendio: "16", Agua: "10", Robo: "20", Fallecimiento: "1509"}

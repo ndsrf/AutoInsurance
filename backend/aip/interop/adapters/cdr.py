@@ -234,7 +234,12 @@ def policy_ref(row: Mapping[str, Any], ctx: Context) -> PolicyRef:
         line=ctx.line(row["lob"]),
         insurer=ctx.insurer(),
         broker=ctx.broker(row["broker_id"]),
+        inception_date=_first(row),
     )
+
+
+def _first(row: Mapping[str, Any]) -> date:
+    return _day(row.get("first_effective_from") or row["effective_from"])
 
 
 def _status(row: Mapping[str, Any], today: date) -> PolicyStatus:
@@ -328,7 +333,7 @@ def renewal_to_cdr(row: Mapping[str, Any], policy: Mapping[str, Any], ctx: Conte
             "billing", "created_at", "source_case",
         )
     }  # fmt: skip
-    people = {k: row[k] for k in PEOPLE if row.get(k) is not None}
+    people = {k: row[k] for k in PEOPLE if row.get(k) is not None} | {"first_effective_from": _first(policy)}
     return Renewal(
         renewal_id=row["id"],
         policy=policy_to_cdr({**policy, **period, **people}, ctx, today),

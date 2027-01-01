@@ -22,5 +22,6 @@ opentelemetry-exporter-otlp-proto-http==1.46.2
 opentelemetry-instrumentation-fastapi==0.67b2
 opentelemetry-instrumentation-httpx==0.67b2
 pyyaml==6.0.5
+lxml==6.2.1
 spacy==3.8.21
 es_core_news_md @ https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.8.0/es_core_news_md-3.8.0-py3-none-any.whl

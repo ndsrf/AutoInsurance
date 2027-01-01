@@ -182,7 +182,7 @@ Prueba: `backend/tests/test_interop_eiac.py::test_running_it_again_changes_nothi
 
 ### Requirement: Validación antes de entregar
 
-El sistema DEBE (SHALL) comprobar la estructura del XML y la calidad de cada movimiento antes de entregarlo. Lo que no pasa va a un lote rechazado, con su motivo, y no detiene a los demás.
+El sistema DEBE (SHALL) comprobar la estructura del XML con los XSD oficiales de EIAC, y la calidad de cada movimiento antes de entregarlo. Lo que no pasa va a un lote rechazado, con su motivo, y no detiene a los demás.
 
 #### Scenario: Estructura
 

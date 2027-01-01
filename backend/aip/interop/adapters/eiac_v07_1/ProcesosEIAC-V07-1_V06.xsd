@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TIREA V07-1_V06 2026-09-04T13:09-->
+
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://www.tirea.es/EIAC/ProcesosEIAC" targetNamespace="http://www.tirea.es/EIAC/ProcesosEIAC" elementFormDefault="qualified" attributeFormDefault="unqualified">
+
+    <!-- # Definicion de tipos de datos # -->
+    <xs:include schemaLocation="TiposEIAC-V07-1_V06.xsd"/>
+
+    <!-- # Definicion de grupo para admitir cualquier objeto. # -->
+    <xs:group name="Objeto">
+        <xs:choice>
+			<xs:element name="Poliza" type="tipo_poliza" minOccurs="0" maxOccurs="1"><xs:annotation><xs:documentation xml:lang="es">Información de póliza</xs:documentation></xs:annotation></xs:element>
+			<xs:element name="Recibo" type="tipo_recibo" minOccurs="0" maxOccurs="1"><xs:annotation><xs:documentation xml:lang="es">Información de recibo</xs:documentation></xs:annotation></xs:element>
+			<xs:element name="Siniestro" type="tipo_siniestro" minOccurs="0" maxOccurs="1"><xs:annotation><xs:documentation xml:lang="es">Información de siniestro</xs:documentation></xs:annotation></xs:element>
+			<xs:element name="Liquidacion" type="tipo_liquidacion" minOccurs="0" maxOccurs="1"><xs:annotation><xs:documentation xml:lang="es">Información de liquidación</xs:documentation></xs:annotation></xs:element>
+			<xs:element name="CuentaEfectivo" type="tipo_cuentaefectivo" minOccurs="0" maxOccurs="1"><xs:annotation><xs:documentation xml:lang="es">Cuenta de efectivo</xs:documentation></xs:annotation></xs:element>
+			<xs:element name="Mensaje" type="tipo_mensaje" minOccurs="0" maxOccurs="1"><xs:annotation><xs:documentation>Datos de mensaje.</xs:documentation></xs:annotation></xs:element>
+        </xs:choice>
+    </xs:group>
+
+    <!-- # Esquema General # -->
+    <xs:element name="ProcesosEIAC">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="Cabecera" type="tipo_cabecera"/>
+                <xs:element name="Objetos">
+                    <xs:complexType>
+                        <xs:group ref="Objeto" minOccurs="0" maxOccurs="unbounded"/>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+</xs:schema>

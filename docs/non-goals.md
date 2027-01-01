@@ -67,7 +67,7 @@
 | Herramientas para la Investigación, los pagos o la emisión | Solo contestan a las Consultas de un ramo. Lo demás sigue siendo código ([ADR 029](adr/029-herramientas-de-la-compania.md)). |
 | Herramientas que contestan con textos | Números, importes, proporciones, sí o no y opciones. Un texto libre habría que interpretarlo. |
 | Conectar de verdad con CIMA | Los ficheros EIAC quedan en `data/eiac` con un acuse simulado. Falta la conexión, que no es pública ([ADR 030](adr/030-interoperabilidad.md)). |
-| Validar EIAC con los XSD oficiales | La estructura se comprueba con lo que dice la documentación pública de la 07.1. Hay códigos sin confirmar, y faltan el domicilio, el sexo y las comisiones. |
+| Cumplir toda la norma de EIAC | Los ficheros cumplen los XSD oficiales de la 07.1, pero faltan datos que pide la documentación: domicilio y sexo del tomador, comisiones y los propios de cada tipo de riesgo ([ADR 030](adr/030-interoperabilidad.md)). |
 | Ser compatible con ACORD | El CDR es un esquema propio con su vocabulario. Un sistema que pida el oficial necesita una Integración. |
 | Recibir EIAC, o volcar la cartera entera | Solo sale lo que cambia desde que se instala. |
 | Recibir pólizas, recibos o siniestros por una Integración | De entrada solo se admiten solicitudes. |

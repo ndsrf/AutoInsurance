@@ -610,7 +610,7 @@ motivo. Cuando se corrige, marca **Revisar también lo rechazado**.
 ```
 
 Para ver los reintentos, `docker compose stop ejemplo-broker` y envía otra solicitud de Atlas: el aviso de su oferta queda en cola con su motivo, y sale solo después de `docker compose start ejemplo-broker`. Cómo se hace un conector está en
-[integraciones/README.md](../integraciones/README.md), y por qué es así, en el [ADR 030](adr/030-interoperabilidad.md). El XML sigue la documentación pública de EIAC 07.1, sin validar con los XSD oficiales.
+[integraciones/README.md](../integraciones/README.md), y por qué es así, en el [ADR 030](adr/030-interoperabilidad.md). Cada fichero se valida con los XSD oficiales de EIAC 07.1 antes de entregarlo.
 
 ## Probar desde la terminal, o con una IA
 

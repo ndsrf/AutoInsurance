@@ -2,6 +2,7 @@
 
 import json
 import random
+import re
 import xml.etree.ElementTree as ET
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -76,7 +77,8 @@ def events(db_) -> list[OutboxEvent]:
 
 
 def xml_of(b: EiacBatch) -> ET.Element:
-    return ET.fromstring(b.content["xml"].encode())
+    """Sin el espacio de nombres, para buscar por el nombre de cada elemento."""
+    return ET.fromstring(b.content["xml"].replace(f' xmlns="{eiac.NAMESPACE}"', "").encode())
 
 
 # --- De los escenarios a los lotes -----------------------------------------------------------------------------------
@@ -93,12 +95,12 @@ async def test_a_new_policy_gives_a_lot_of_policies_and_one_of_receipts(desk, pa
         ("BRK-NORTE", "RECEIPTS", "ACCEPTED", 1),
     ]
     policy, receipt = map(xml_of, made)
-    assert policy.findtext(".//Tomador/RazonSocial") == data["tomador"]
+    assert policy.findtext(".//Tomador/PersonaJuridica/RazonSocial") == data["tomador"]
     assert policy.findtext(".//RamoDGS") == "2181" and policy.findtext(".//Poliza/ClasePoliza") == "NP"
     assert policy.findtext(".//CapitalAsegurado") == f"{data['suma_asegurada']:.2f}"
     assert receipt.findtext(".//IdRecibo") == "POL-2026-1002-R1"
     for b in made:
-        assert eiac.structure(b.content["xml"].encode(), b.block) == []
+        assert eiac.structure(b.content["xml"].encode()) == []
         folder = (tmp_path / b.path).parent
         ack = json.loads((folder / "manifest.json").read_text())
         assert (ack["status"], ack["movements"], ack["simulated"]) == ("ACCEPTED", 1, True)
@@ -131,6 +133,20 @@ async def test_a_renewal_is_sent_as_portfolio(desk, pas_api):  # noqa: F811
     assert xml_of(receipts).findtext(".//IdRecibo") == f"{made['id']}-R1"
 
 
+async def test_the_first_effect_survives_a_renewal(desk, pas_api):  # noqa: F811
+    """Al empezar el periodo nuevo, la póliza pasa a tener sus fechas: la del primer efecto sigue siendo la original."""
+    first, start = TODAY - timedelta(366), TODAY
+    desk.seed(row(effective_from=first, effective_to=TODAY - timedelta(1)))
+    made = (await renew(pas_api, start)).json()
+    await sign(pas_api, made["id"])
+    assert (await pas_api.get("/policies/POL-2026-1007")).json()["effective_from"] == start.isoformat()
+    assert (await pay(pas_api, made["id"], 700)).status_code == 200
+    policies, receipts = map(xml_of, await run())
+    for dates in (policies.find(".//Poliza/Fechas"), *receipts.iterfind(".//DatosRecibo/Fechas")):
+        assert dates.findtext("FechaEfectoInicial") == f"{first}T00:00:00"
+        assert dates.findtext("FechaEfectoActual") == f"{start}T00:00:00"
+
+
 async def test_a_collected_premium_is_told_once(desk, pas_api):  # noqa: F811
     """`premium_confirmed`: el recibo sale emitido y, otro día, cobrado."""
     data = scenario("premium_confirmed")
@@ -140,7 +156,7 @@ async def test_a_collected_premium_is_told_once(desk, pas_api):  # noqa: F811
     assert (await pay(pas_api, data["referencia"], data["importe"])).status_code == 200
     (paid,) = await run()
     assert (paid.block, paid.sequence) == ("RECEIPTS", 2)
-    assert xml_of(paid).findtext(".//ClaseMovimiento") == "CO"
+    assert [x.text for x in xml_of(paid).iter("ClaseMovimiento")] == ["EM", "CO"]
     assert await run() == []
 
 
@@ -157,7 +173,7 @@ async def test_a_collection_that_does_not_match_is_told(desk):
     await project(desk, c, "ESCALATED_TO_HUMAN")
     (made,) = await run()
     assert made.status == "ACCEPTED" and f"recibido {data['importe']:.2f}" in xml_of(made).findtext(
-        ".//ErrorDevolucion"
+        ".//ErrorDevolucion/DescripcionMotivo"
     )
 
 
@@ -191,7 +207,7 @@ def test_every_movement_has_a_valid_structure(kind):
     writer = eiac.EiacTranslator(
         block, terms, company="a", broker="BRK-FICTICIO", lot="L", sequence=1, at=event.time
     )
-    assert eiac.structure(writer.translate([event]), block) == []
+    assert eiac.structure(writer.translate([event])) == []
 
 
 # --- Agrupar, no repetir y no dejar ficheros vacíos --------------------------------------------------------------------
@@ -304,12 +320,13 @@ async def test_dates_must_make_sense(desk, pas_api):  # noqa: F811
 @pytest.mark.parametrize(
     ("was", "now", "why"),
     [
-        ("<Version>7.1</Version>", "", "Version: falta"),
+        ("<Version>7.1</Version>", "", "falta Version"),
         ("<Version>7.1</Version>", "<Version>7.1</Version><Otra>x</Otra>", "Otra: sobra"),
-        ("<PrimaNeta>720.00", "<PrimaNeta>720,00", "PrimaNeta: formato"),
-        ("<FechaEmision>2027-03-01", "<FechaEmision>2027-02-30", "FechaEmision: la fecha no existe"),
+        ("<PrimaNeta>720.00", "<PrimaNeta>720,00", "Importes/PrimaNeta: formato"),
+        ("<FechaEmision>2027-03-01", "<FechaEmision>2027-02-30", "FechaEmision: formato"),
         ("<IdPoliza>POL", f"<IdPoliza>{'X' * 50}", "IdPoliza: formato"),
-        ("</EIAC>", "", "bien formado"),
+        ("<ClaseFormaPago>IN", "<ClaseFormaPago>XX", "ClaseFormaPago: formato"),
+        ("</ProcesosEIAC>", "", "bien formado"),
     ],
 )
 def test_the_structure_is_checked(was, now, why):
@@ -320,7 +337,32 @@ def test_the_structure_is_checked(was, now, why):
     )
     xml = writer.translate([event])
     assert was in xml
-    assert any(why in p for p in eiac.structure(xml.replace(was, now, 1), Block.POLICIES))
+    assert any(why in p for p in eiac.structure(xml.replace(was, now, 1)))
+
+
+def test_a_structure_error_does_not_repeat_the_value():
+    """Lo que falla puede ser el nombre o el NIF de alguien, y los motivos se guardan y se ven."""
+    event = demo_event("policy.bound")
+    terms = TERMS.model_copy(update={"mediadores": {"BRK-FICTICIO": "ZJ9999"}})
+    writer = eiac.EiacTranslator(
+        Block.POLICIES, terms, company="a", broker="BRK-FICTICIO", lot="L", sequence=1, at=event.time
+    )
+    secret = "Nombre Secreto " * 10
+    xml = re.sub("<RazonSocial>.*?<", f"<RazonSocial>{secret}<", writer.translate([event]))
+    (why,) = eiac.structure(xml)
+    assert "RazonSocial" in why and "Secreto" not in why
+
+
+def test_a_claim_needs_the_code_of_its_coverage():
+    event = demo_event("claim.paid")
+    found = eiac.quality(event, TERMS.model_copy(update={"tipologias": {}}), {"POL-0000-0001"})
+    assert any("tipología de siniestro de «Agua»" in x for x in found)
+
+
+@pytest.mark.parametrize("company", [COMPANY_A, COMPANY_B])
+def test_every_coverage_has_its_claim_code(company):
+    covers = {c for line in company.ramos for c in line.condiciones.coberturas}
+    assert covers <= set(company.integraciones.eiac.tipologias)
 
 
 # --- La bandeja de salida ------------------------------------------------------------------------------------------------

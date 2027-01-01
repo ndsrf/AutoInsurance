@@ -5,11 +5,22 @@ eiac:
   mediadores: {BRK-ATLAS: ZJ0001, BRK-NORTE: ZJ0002, BRK-SUR: ZJ0003}
   # Ramo de la DGSFP de cada ramo de la compañía.
   ramos: {property: "2181", life: "111", ciber: "2191"}
-  # Sin comprobar contra las tablas de EIAC: confírmalos con CIMA.
+  # Clase de cargo de cada impuesto o recargo, y tipología de siniestro de cada cobertura, de las tablas de EIAC.
   cargos:
     Impuesto sobre las Primas de Seguros: IP
     Recargo del Consorcio: REDD
     Impuestos y recargos: IM
+  tipologias:
+    Incendio: "16"
+    Agua: "10"
+    Robo: "20"
+    Cristales: "2102"
+    Daños eléctricos: "14"
+    Fallecimiento: "1509"
+    Respuesta a incidentes: "1704"
+    Recuperación de datos: "1704"
+    Rescate: "1704"
+    Responsabilidad frente a terceros: "19"
 # El servicio está en `integraciones/ejemplo_broker`, y cómo se hace otro, en `integraciones/AGENTS.md`.
 lista:
   - id: ejemplo_broker

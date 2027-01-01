@@ -1,20 +1,23 @@
 """EIAC 07.1: un fichero XML por bróker y bloque, comprobado antes de entregarlo.
 
-Está hecho con la documentación pública del estándar. No se ha validado contra los XSD oficiales, y hay datos que EIAC
-pide y la plataforma no tiene: `MISSING` los nombra.
-
-- Nivel 1, sintaxis: estructura, campos obligatorios, formatos y longitudes (`structure`).
+- Nivel 1, sintaxis: los XSD oficiales, en `eiac_v07_1/`. Son copia literal de los que publica CIMA
+  (https://www.cimaseg.es/mundo-eiac/, V07-1_V06 del 4 de septiembre de 2026): no se editan.
 - Nivel 2, calidad: importes que cuadran, fechas coherentes y pólizas que existen (`quality`).
+
+Los XSD no exigen todo lo que pide la documentación. Falta lo que la plataforma no tiene: el domicilio y el sexo del
+tomador, el importe de la comisión y los datos propios de cada tipo de riesgo.
 """
 
 import re
-import xml.etree.ElementTree as ET
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from functools import cache
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+from lxml import etree
 
 from ... import config
 from ...rulebook import EiacTerms
@@ -35,281 +38,47 @@ from ..canonical.models import (
 )
 
 VERSION = "7.1"
-ROOT = "EIAC"  # la documentación habla de «un único elemento raíz» y no dice su nombre
+NAMESPACE = "http://www.tirea.es/EIAC/ProcesosEIAC"
+SCHEMA = Path(__file__).parent / "eiac_v07_1" / "ProcesosEIAC-V07-1_V06.xsd"
 OBJECT = {Block.POLICIES: "Poliza", Block.RECEIPTS: "Recibo", Block.CLAIMS: "Siniestro"}
 CLASS = {Block.POLICIES: "ClasePoliza", Block.RECEIPTS: "ClaseRecibo", Block.CLAIMS: "ClaseSiniestro"}
-MISSING = ("Domicilio y Sexo del tomador", "DatosComisiones del recibo", "TipologiaSiniestro sin configurar")
+OTHER_CAUSES = "1713"  # un siniestro sin cobertura determinada
+RISK = "1"  # una póliza asegura un solo riesgo
 ZONE = ZoneInfo(config.TIMEZONE)
 
 
-# --- Nivel 1: estructura -----------------------------------------------------------------------------------------
-@dataclass(frozen=True)
-class Node:
-    """Un elemento de EIAC: lo que lleva dentro, en orden, o qué texto admite."""
-
-    name: str
-    children: tuple["Node", ...] = ()
-    text: str = ""
-    required: bool = True
-    many: bool = False
+# --- Nivel 1: los XSD oficiales ------------------------------------------------------------------------------------
+@cache
+def _schema() -> etree.XMLSchema:
+    return etree.XMLSchema(etree.parse(SCHEMA, etree.XMLParser(no_network=True)))
 
 
-def _n(name: str, *children: Node, text: str = "", required: bool = True, many: bool = False) -> Node:
-    return Node(name, children, text, required, many)
+def _names(text: str) -> str:
+    return ", ".join(re.findall(rf"\{{{re.escape(NAMESPACE)}\}}(\w+)", text))
 
 
-def _t(name: str, longest: int, required: bool = True) -> Node:
-    return Node(name, text=rf"[^\x00-\x1f]{{1,{longest}}}", required=required)
+def _explain(root: etree._Element, error: Any) -> str:
+    """El mensaje de libxml2 repite el valor que falla, y puede ser un dato personal: aquí solo va dónde está."""
+    (el,) = root.getroottree().xpath(error.path)
+    path = "/".join(etree.QName(x).localname for x in [*reversed(list(el.iterancestors())), el])
+    wanted = _names(error.message.partition("Expected is")[2])
+    if error.type_name != "SCHEMAV_ELEMENT_CONTENT":
+        return f"{path}: {'formato, código o longitud no válidos' if el.text else 'está vacío'}"
+    if "Missing child" in error.message:
+        return f"{path}: falta {wanted}"
+    return f"{path}: sobra o está fuera de orden" + (f". Aquí va {wanted}" if wanted else "")
 
 
-def _c(name: str, codes: Collection[str], required: bool = True) -> Node:
-    return Node(name, text="|".join(sorted(set(codes))), required=required)
-
-
-_CODE, _AMOUNT = r"[A-Z0-9]{2,5}", r"-?\d{1,12}\.\d{2}"
-_STAMP, _DAY = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", r"\d{4}-\d\d-\d\d"
-
-
-def _amount(name: str, required: bool = True) -> Node:
-    return _n(name, text=_AMOUNT, required=required)
-
-
-def _stamp(name: str, required: bool = True) -> Node:
-    return _n(name, text=_STAMP, required=required)
-
-
-def _ids(name: str) -> Node:
-    return _n(name, _t("CodigoInterno", 20), _n("CodigoDGS", text=r"[A-Z0-9/ -]{5,22}"))
-
-
-def _process(block: Block, required: bool = True, many: bool = False) -> Node:
-    return _n(
-        "DetalleProceso",
-        _n(CLASS[block], text=_CODE),
-        _c("Transaccion", ["OR"]),
-        _c("Periodo", ["DI"]),
-        required=required,
-        many=many,
-    )
-
-
-_POLICY_DATA = _n(
-    "DatosPoliza",
-    _t("IdPoliza", 40),
-    _t("NumeroSuplemento", 20, required=False),
-    _n("DatosMediador", _ids("IdMediador"), _c("ClaseMediador", ["CO"])),
-    _n("CodigoEntidad", text=r"[A-Z]\d{4}"),
-    _n(
-        "DatosRamo",
-        _c("RamoDGS", cat.DGSFP_LINES),
-        _t("RamoEntidad", 20),
-        _t("DescripcionRamo", 80),
-    ),
-    _t("IdSolicitudMediador", 40, required=False),
-)
-_AMOUNTS = (
-    _amount("PrimaTotal"),
-    _amount("PrimaNeta"),
-    _n(
-        "DatosCargos",
-        _n(
-            "Cargo",
-            _n("ClaseCargo", text=_CODE),
-            _amount("Importe"),
-            _t("DescripcionCargo", 80, required=False),
-            many=True,
-        ),
-        required=False,
-    ),
-)
-_COLLECTION = _n("GestionCobro", _c("ClaseGestion", ["CO"]), _n("DatosFormaPago", _c("FormaPago", ["IN"])))
-_PERSON = (
-    _c("TipoIdentificacion", cat.EIAC_IDENTIFICATION.values()),
-    _t("IdPersona", 20),
-    _t("Nombre", 80, required=False),
-    _t("Apellido1", 80, required=False),
-    _t("Apellido2", 80, required=False),
-    _c("Sexo", ["ND"], required=False),
-    _t("RazonSocial", 80, required=False),
-)
-OBJECTS: dict[Block, Node] = {
-    Block.POLICIES: _n(
-        "Poliza",
-        _process(Block.POLICIES),
-        _POLICY_DATA,
-        _c("SituacionPoliza", cat.EIAC_POLICY_STATUS.values()),
-        _c("ClasePoliza", ["NP", "CA", "SU"]),
-        _n(
-            "Suplementos",
-            _n(
-                "Suplemento",
-                _t("IdSuplemento", 20),
-                _t("Detalle", 80),
-                _n("Fechas", _stamp("FechaSituacion"), _stamp("FechaEfecto"), _stamp("FechaEmision")),
-                _c("Situacion", ["AC"]),
-                _c("ClaseSuplemento", ["IC", "DC", "CC", "CR", "NI"]),
-                _t("DescripcionClaseSuplemento", 80, required=False),
-            ),
-            required=False,
-        ),
-        _n(
-            "Fechas",
-            _stamp("FechaSituacion"),
-            _stamp("FechaEfectoInicial"),
-            _stamp("FechaEfectoActual"),
-            _stamp("FechaVencimiento"),
-            _stamp("FechaEmision"),
-        ),
-        _c("DuracionPoliza", ["RE"]),
-        _n(
-            "DatosRiesgos",
-            _n(
-                "Riesgo",
-                _t("DescripcionRiesgo", 200),
-                _stamp("FechaInicio"),
-                _n(
-                    "DatosCoberturas",
-                    _n(
-                        "Cobertura",
-                        _t("IdCobertura", 20),
-                        _t("DescripcionCobertura", 80),
-                        _amount("CapitalAsegurado", required=False),
-                        _n(
-                            "DatosFranquicias",
-                            _n("Franquicia", _c("ClaseFranquicia", ["PS"]), _amount("ValorExacto")),
-                            required=False,
-                        ),
-                        many=True,
-                    ),
-                ),
-                _t("OtrosRiesgos", 200),
-            ),
-        ),
-        _n("DatosImportes", _n("Importes", *_AMOUNTS)),
-        _c("FraccionPago", cat.EIAC_FREQUENCY.values()),
-        _COLLECTION,
-        _n("Tomador", *_PERSON),
-    ),
-    Block.RECEIPTS: _n(
-        "Recibo",
-        _process(Block.RECEIPTS),
-        _POLICY_DATA,
-        _n(
-            "DatosRecibo",
-            _t("IdRecibo", 40),
-            _c("SituacionRecibo", cat.EIAC_RECEIPT_STATUS.values()),
-            _c("ClaseRecibo", cat.EIAC_MOVEMENT.values()),
-            _n(
-                "Fechas",
-                _stamp("FechaSituacion"),
-                _stamp("FechaEfectoActual"),
-                _stamp("FechaVencimiento"),
-                _stamp("FechaEmision"),
-            ),
-            _COLLECTION,
-            _n("DatosImportes", *_AMOUNTS),
-            _n(
-                "MovimientosRecibo",
-                _n(
-                    "Movimiento",
-                    _n("NumeroOrden", text=r"\d{1,3}"),
-                    _c("ClaseMovimiento", ["EM", "CO", "NM"]),
-                    _stamp("FechaMovimiento"),
-                ),
-            ),
-        ),
-        _t("ErrorDevolucion", 200, required=False),
-    ),
-    Block.CLAIMS: _n(
-        "Siniestro",
-        _process(Block.CLAIMS),
-        _POLICY_DATA,
-        _n(
-            "DatosSiniestro",
-            _t("IdSiniestroEntidad", 40),
-            _stamp("FechaDeclaracion"),
-            _stamp("FechaOcurrencia"),
-            _c("PosicionSiniestro", ["NA"]),
-            _n(
-                "SituacionesSiniestro",
-                _n(
-                    "Situacion",
-                    _c("SituacionSiniestro", cat.EIAC_CLAIM_STATUS.values()),
-                    _stamp("FechaSituacion"),
-                ),
-            ),
-            _t("DescripcionSiniestro", 200),
-            _n("TipologiaSiniestro", text=_CODE),
-            _n("Asegurado", *_PERSON),
-            _amount("ImporteIndemnizacion", required=False),
-            _amount("TotalPagos", required=False),
-            _n(
-                "PagosSiniestro",
-                _n(
-                    "PagoSiniestro",
-                    _n("NumeroOrden", text=r"\d{1,3}"),
-                    _stamp("FechaPago"),
-                    _stamp("FechaLiquidacion"),
-                    _amount("ImportePago"),
-                ),
-                required=False,
-            ),
-        ),
-    ),
-}
-
-
-def _file(block: Block) -> Node:
-    header = _n(
-        "Cabecera",
-        _stamp("FechaCreacion"),
-        _ids("Emisor"),
-        _ids("Receptor"),
-        _n("DatosProcesos", _n("DetalleProcesos", _process(block, many=True))),
-        _n(
-            "DatosLote",
-            _t("IdLote", 50),
-            _n("NumeroFicheros", text=r"\d{1,4}"),
-            _n("SecuenciaFichero", text=r"\d{1,4}"),
-        ),
-        _c("Version", [re.escape(VERSION)]),
-    )
-    return _n(ROOT, header, _n("Objetos", Node(**{**OBJECTS[block].__dict__, "many": True})))
-
-
-def _walk(el: ET.Element, node: Node, path: str) -> list[str]:
-    """Sin el valor que falla: puede ser un dato personal."""
-    here = f"{path}/{node.name}"
-    if not node.children:
-        value = el.text or ""
-        if len(el):
-            return [f"{here}: no lleva nada dentro"]
-        if not re.fullmatch(node.text, value):
-            return [f"{here}: {'está vacío' if not value else 'formato, código o longitud no válidos'}"]
-        if node.text in (_STAMP, _DAY):
-            try:
-                datetime.fromisoformat(value)
-            except ValueError:
-                return [f"{here}: la fecha no existe"]
-        return []
-    out, left = [], list(el)
-    for child in node.children:
-        found = 0
-        while left and left[0].tag == child.name and (child.many or not found):
-            out += _walk(left.pop(0), child, here)
-            found += 1
-        if child.required and not found:
-            out.append(f"{here}/{child.name}: falta")
-    return out + [f"{here}/{x.tag}: sobra, está repetido o fuera de orden" for x in left]
-
-
-def structure(xml: str, block: Block) -> list[str]:
+def structure(xml: str | bytes) -> list[str]:
     """Nivel 1 de un fichero entero."""
     try:
-        root = ET.fromstring(xml)
-    except ET.ParseError:
+        root = etree.fromstring(xml, etree.XMLParser(resolve_entities=False, no_network=True))
+    except etree.XMLSyntaxError:
         return ["No es XML bien formado"]
-    return _walk(root, _file(block), "") if root.tag == ROOT else [f"La raíz tiene que ser {ROOT}"]
+    schema = _schema()
+    if schema.validate(root):
+        return []
+    return list(dict.fromkeys(_explain(root, e) for e in schema.error_log))
 
 
 # --- Nivel 2: calidad ------------------------------------------------------------------------------------------------
@@ -369,8 +138,8 @@ def quality(event: CloudEvent, terms: EiacTerms, known: Collection[str]) -> list
             out.append("El siniestro no tiene fecha de ocurrencia")
         elif c.occurred_on > _local(c.reported_at).date():
             out.append("El siniestro se declara antes de ocurrir")
-        if c.insured.identification is None:
-            out.append("El asegurado no tiene NIF")
+        if c.coverage and c.coverage not in terms.tipologias:
+            out.append(f"Falta la tipología de siniestro de «{c.coverage}» en integraciones.yaml")
     return out
 
 
@@ -392,12 +161,12 @@ def _euros(value: Decimal | None) -> str | None:
     return None if value is None else f"{value:.2f}"
 
 
-def _build(parent: ET.Element, tree: Tree) -> ET.Element:
+def _build(parent: etree._Element, tree: Tree) -> etree._Element:
     for tag, value in tree.items():
         if value is None:
             continue
         for item in value if isinstance(value, list) else [value]:
-            child = ET.SubElement(parent, tag)
+            child = etree.SubElement(parent, f"{{{NAMESPACE}}}{tag}")
             if isinstance(item, dict):
                 _build(child, item)
             else:
@@ -424,7 +193,7 @@ class EiacTranslator:
         self.lot, self.sequence, self.at = lot, sequence, at
 
     def translate(self, events: Sequence[CloudEvent]) -> str:
-        root = ET.Element(ROOT)
+        root = etree.Element(f"{{{NAMESPACE}}}ProcesosEIAC", nsmap={None: NAMESPACE})
         objects = [self._object(e) for e in events]
         classes = sorted({self._class(e) for e in events})
         header: Tree = {
@@ -436,16 +205,14 @@ class EiacTranslator:
             "Version": VERSION,
         }
         _build(root, {"Cabecera": header, "Objetos": {OBJECT[self.block]: objects}})
-        ET.indent(root)
-        return ET.tostring(root, encoding="unicode", xml_declaration=False) + "\n"
+        return etree.tostring(root, encoding="unicode", pretty_print=True)
 
     def check(self, event: CloudEvent) -> list[str]:
         """Nivel 1 de un solo movimiento: así uno malo no arrastra a los demás."""
         try:
-            el = _build(ET.Element(OBJECT[self.block]), self._object(event))
+            return structure(self.translate([event]))
         except KeyError:
             return []  # falta un código de la Compañía: lo dice el nivel 2
-        return _walk(el, OBJECTS[self.block], "")
 
     def _mediator(self, broker: str) -> Tree:
         return {"CodigoInterno": broker[:20], "CodigoDGS": self.terms.mediadores[broker]}
@@ -525,10 +292,10 @@ class EiacTranslator:
             ),
             "SituacionPoliza": cat.EIAC_POLICY_STATUS[p.status],
             "ClasePoliza": self._class(event),
-            "Suplementos": {"Suplemento": self._endorsement(endorsement)} if endorsement else None,
+            "Suplementos": {"Suplemento": self._endorsement(endorsement, p)} if endorsement else None,
             "Fechas": {
                 "FechaSituacion": _when(event.time),
-                "FechaEfectoInicial": _when(p.effective_from),
+                "FechaEfectoInicial": _when(p.inception_date or p.effective_from),
                 "FechaEfectoActual": _when(endorsement.effective_from if endorsement else p.effective_from),
                 "FechaVencimiento": _when(p.effective_to),
                 "FechaEmision": _when(issued),
@@ -538,6 +305,9 @@ class EiacTranslator:
                 "Riesgo": {
                     "DescripcionRiesgo": place,
                     "FechaInicio": _when(p.effective_from),
+                    "IdRiesgo": RISK,
+                    # Cada ramo tiene su estructura, con datos que la plataforma no pide. Esta vale para todos.
+                    "OtrosRiesgos": {"NombreRiesgo": p.line.id[:20], "DescripcionRiesgo": place},
                     "DatosCoberturas": {
                         "Cobertura": [
                             {
@@ -549,7 +319,6 @@ class EiacTranslator:
                             for n, c in enumerate(p.coverages, 1)
                         ]
                     },
-                    "OtrosRiesgos": place,
                 }
             },
             "DatosImportes": {"Importes": self._amounts(p.premium)},
@@ -559,7 +328,7 @@ class EiacTranslator:
         }
 
     @staticmethod
-    def _endorsement(e: Endorsement) -> Tree:
+    def _endorsement(e: Endorsement, p: Policy) -> Tree:
         names = ", ".join(sorted(e.changes)) or "condiciones"
         total = next((e.changes[k] for k in ("suma_asegurada", "capital") if k in e.changes), None)
         kind = cat.NOT_INFORMED
@@ -572,7 +341,9 @@ class EiacTranslator:
             "Detalle": f"Cambia {names}"[:80],
             "Fechas": {
                 "FechaSituacion": _when(e.signed_at),
-                "FechaEfecto": _when(e.effective_from),
+                "FechaEfectoInicial": _when(p.inception_date or p.effective_from),
+                "FechaEfectoActual": _when(e.effective_from),
+                "FechaVencimiento": _when(p.effective_to),
                 "FechaEmision": _when(e.signed_at),
             },
             "Situacion": "AC",
@@ -581,12 +352,15 @@ class EiacTranslator:
         }
 
     def _receipt(self, event: CloudEvent, r: Receipt) -> Tree:
-        moved = r.paid_at if event.type == "receipt.paid" and r.paid_at else event.time
-        gap = (
-            f"Cobro con diferencia: esperado {r.mismatch.expected:.2f}, recibido {r.mismatch.received:.2f}"
-            if r.mismatch
-            else None
-        )
+        steps = [("EM", r.issued_at)]
+        if event.type == "receipt.paid":
+            steps.append(("CO", r.paid_at or event.time))
+        gap = {
+            "FechaError": _when(event.time),
+            "MotivoDevolucion": "OT",
+            "DescripcionMotivo": f"Cobro con diferencia: esperado {r.mismatch.expected:.2f}, "
+            f"recibido {r.mismatch.received:.2f}",
+        } if r.mismatch else None  # fmt: skip
         return {
             "DatosPoliza": self._policy_data(r.policy),
             "DatosRecibo": {
@@ -595,20 +369,20 @@ class EiacTranslator:
                 "ClaseRecibo": cat.EIAC_MOVEMENT[r.movement],
                 "Fechas": {
                     "FechaSituacion": _when(event.time),
+                    "FechaEfectoInicial": _when(r.policy.inception_date) if r.policy.inception_date else None,
                     "FechaEfectoActual": _when(r.due_date),
                     "FechaVencimiento": _when(r.period_to),
                     "FechaEmision": _when(r.issued_at),
                 },
                 "GestionCobro": _COLLECT,
-                "DatosImportes": self._amounts(r.premium),
+                "DatosImportes": {"Importes": self._amounts(r.premium)},
+                # La plataforma no lleva comisiones. El elemento es obligatorio: va sin importe, no con un cero.
+                "DatosComisiones": {"Comision": {"ClaseComision": "ME"}},
                 "MovimientosRecibo": {
-                    "Movimiento": {
-                        "NumeroOrden": r.number,
-                        "ClaseMovimiento": {"receipt.issued": "EM", "receipt.paid": "CO"}.get(
-                            event.type, "NM"
-                        ),
-                        "FechaMovimiento": _when(moved),
-                    }
+                    "Movimiento": [
+                        {"NumeroOrden": n, "ClaseMovimiento": kind, "FechaMovimiento": _when(at)}
+                        for n, (kind, at) in enumerate(steps, 1)
+                    ]
                 },
             },
             "ErrorDevolucion": gap,
@@ -630,8 +404,8 @@ class EiacTranslator:
                     }
                 },
                 "DescripcionSiniestro": c.coverage or "Siniestro sin cobertura determinada",
-                "TipologiaSiniestro": self.terms.tipologias.get(c.coverage or "", cat.NOT_INFORMED),
-                "Asegurado": _person(c.insured),
+                "TipologiaSiniestro": self.terms.tipologias[c.coverage] if c.coverage else OTHER_CAUSES,
+                "Asegurado": {"IdRiesgo": RISK},
                 "ImporteIndemnizacion": _euros(c.payable_amount),
                 "TotalPagos": _euros(payment.amount) if payment else None,
                 "PagosSiniestro": {
@@ -644,29 +418,33 @@ class EiacTranslator:
                 }
                 if payment
                 else None,
+                "PorExpediente": "false",
             },
         }
 
 
-_COLLECT: Tree = {"ClaseGestion": "CO", "DatosFormaPago": {"FormaPago": "IN"}}
+_COLLECT: Tree = {"ClaseGestion": "CO", "DatosFormaPago": {"ClaseFormaPago": "IN"}}
 
 
 def _person(p: Party) -> Tree:
     """La plataforma guarda el nombre entero. En una persona, los apellidos son las dos últimas palabras."""
     found = p.identification
-    out: Tree = {
+    who: Tree = {
         "TipoIdentificacion": cat.EIAC_IDENTIFICATION[found.type] if found else None,
         "IdPersona": found.number if found else None,
     }
     if not found or found.type not in ("NIF", "NIE"):
-        return out | {"RazonSocial": p.name[:80]}
+        return {"PersonaJuridica": who | {"RazonSocial": p.name[:80]}}
     words = p.name.split()
     surnames = words[-2:] if len(words) > 2 else words[1:]
-    return out | {
-        "Nombre": " ".join(words[: len(words) - len(surnames)])[:80],
-        "Apellido1": surnames[0][:80] if surnames else None,
-        "Apellido2": surnames[1][:80] if len(surnames) > 1 else None,
-        "Sexo": "ND",
+    return {
+        "PersonaFisica": who
+        | {
+            "Nombre": " ".join(words[: len(words) - len(surnames)])[:80],
+            "Apellido1": surnames[0][:80] if surnames else None,
+            "Apellido2": surnames[1][:80] if len(surnames) > 1 else None,
+            "Sexo": "ND",
+        }
     }
 
 

@@ -116,7 +116,7 @@ async def _deliver(
     if not xml:
         file = f"{name}.XML"
     if not errors:
-        errors = [{"level": 1, "message": x} for x in eiac.structure(xml, block)]
+        errors = [{"level": 1, "message": x} for x in eiac.structure(xml)]
     path = f"{first.company_id}/{day.isoformat()}/{name}"
     content = xml and f'<?xml version="1.0" encoding="UTF-8"?>\n{xml}'
     ack = await transport.deliver(

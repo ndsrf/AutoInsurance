@@ -149,6 +149,7 @@ class PolicyRef(Cdr):
     line: LineOfBusiness
     insurer: Organisation
     broker: Broker
+    inception_date: Day | None = None  # primer efecto: no cambia al renovar
 
 
 class Policy(PolicyRef, _Period):

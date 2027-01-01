@@ -102,8 +102,15 @@ async def _emit_receipts(
             await emit(s, ctx, "receipt.paid", r.receipt_id, lambda r=r: r, at=r.paid_at, **about)
 
 
-def receipts(row: Row, policy: Policy, ctx: cdr.Context) -> list[Receipt]:
-    own, parent = columns(row), columns(policy)
+async def policy_row(s: AsyncSession, policy: Policy) -> dict[str, Any]:
+    """Con su primer efecto: al renovar, la póliza pasa a tener las fechas del periodo nuevo."""
+    past = select(Renewal.previous).where(Renewal.policy_id == policy.id, Renewal.applied_at.is_not(None))
+    starts = [p["effective_from"] for p in await s.scalars(past) if p]
+    return columns(policy) | {"first_effective_from": min([*starts, policy.effective_from.isoformat()])}
+
+
+def receipts(row: Row, parent: dict[str, Any], ctx: cdr.Context) -> list[Receipt]:
+    own = columns(row)
     if isinstance(row, Endorsement):
         found = cdr.endorsement_receipt(own, parent, ctx)
         return [found] if found else []
@@ -115,15 +122,15 @@ async def signed(s: AsyncSession, row: Row, policy: Policy) -> None:
     """Una póliza, un Suplemento o una renovación que ya obliga. `policy`, con el Suplemento aplicado."""
     ctx, today = await context(s), date.today()
     about = {"broker_id": policy.broker_id, "policy_id": policy.id, "case_id": row.source_case}
-    parent, own = columns(policy), columns(row)
+    parent, own = await policy_row(s, policy), columns(row)
     if isinstance(row, Endorsement):
         kind, build = "endorsement.issued", lambda: cdr.endorsement_to_cdr(own, parent, ctx, today)
     elif isinstance(row, Renewal):
         kind, build = "policy.renewed", lambda: cdr.renewal_to_cdr(own, parent, ctx, today)
     else:
-        kind, build = "policy.bound", lambda: cdr.policy_to_cdr(own, ctx, today)
+        kind, build = "policy.bound", lambda: cdr.policy_to_cdr(parent, ctx, today)
     await emit(s, ctx, kind, row.id, build, at=row.signed_at, **about)
-    await _emit_receipts(s, ctx, receipts(row, policy, ctx), policy, case_id=row.source_case)
+    await _emit_receipts(s, ctx, receipts(row, parent, ctx), policy, case_id=row.source_case)
 
 
 async def period_of(s: AsyncSession, row: Row) -> Row:
@@ -146,7 +153,7 @@ async def paid(
         return
     ctx = await context(s)
     of = await period_of(s, row)
-    for r in receipts(of, policy, ctx):
+    for r in receipts(of, await policy_row(s, policy), ctx):
         if r.number == (number or 1):
             about = {"broker_id": policy.broker_id, "policy_id": policy.id, "case_id": case_id}
             await emit(s, ctx, "receipt.paid", r.receipt_id, lambda r=r: r, at=at, **about)
@@ -260,7 +267,7 @@ async def claim_of(
     policy = await s.get(Policy, case.policy_id) if case.policy_id else None
     if policy is None:
         return None
-    row = columns(policy)
+    row = await policy_row(s, policy)
     return policy, lambda: cdr.claim_to_cdr(
         case.id, case.data or {}, row, ctx, status=status, reported_at=case.created_at, updated_at=at
     )
@@ -300,7 +307,7 @@ async def _mismatch(s: AsyncSession, case: Case, at: datetime) -> None:
     if row is None or policy is None:
         return
     ctx = await context(s)
-    for r in receipts(await period_of(s, row), policy, ctx):
+    for r in receipts(await period_of(s, row), await policy_row(s, policy), ctx):
         if r.number == (number or 1):
             await emit(
                 s, ctx, "receipt.mismatched", f"{r.receipt_id}:{case.id}",

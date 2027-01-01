@@ -937,7 +937,7 @@ await step("Cada persona ve solo lo suyo y el superusuario lo ve todo", async ()
   await shot("21-sin-acceso");
   await as("super.lectura");
   await main.getByRole("heading", { name: "Pólizas" }).waitFor();
-  if ((await menu()).length !== 14) throw new Error("Al superusuario le faltan pantallas");
+  if ((await menu()).length !== 15) throw new Error("Al superusuario le faltan pantallas");
   await module("Underwriter Workbench");
   await main.getByText(/^Todos/).first().click();
   await item(issued).click();
@@ -983,6 +983,30 @@ await step("Usuarios: el superusuario da de alta, edita, borra y recupera a una 
   await person.getByRole("button", { name: "Recuperar" }).waitFor();
 });
 
+await step("Integraciones: el lote EIAC se ejecuta una vez, y la póliza se ve en CDR", async () => {
+  await as("marta.senior");
+  await module("Integraciones");
+  await button("Ejecutar batch EIAC ahora").click();
+  await toast("Lotes creados").waitFor();
+  await button("Ejecutar batch EIAC ahora").click();
+  await toast("No hay movimientos pendientes").waitFor();
+  await main.locator("tr", { hasText: "Aceptado" }).first().getByRole("button", { name: /^Ver el lote/ }).click();
+  await main.getByText("Ningún error.").waitFor();
+  await main.getByRole("region", { name: "XML EIAC" }).getByText("<Version>7.1</Version>").waitFor();
+  await shot("44-integraciones-eiac");
+  await module("Pólizas");
+  await main.getByRole("link", { name: "Ver CDR / EIAC" }).click();
+  await main.getByRole("tab", { name: "Receipt" }).first().waitFor();
+  await main.getByLabel("JSON que quieres comprobar").fill("{}");
+  await button("Comprobar").click();
+  await main.getByText("submission_id: falta").waitFor();
+  await shot("45-integraciones-cdr");
+  await as("admin.arch");
+  await module("Integraciones");
+  await main.getByRole("heading", { name: "Bróker de ejemplo" }).waitFor();
+  if (await main.getByRole("tab", { name: /EIAC/ }).count()) throw new Error("Gobierno IA ve los lotes");
+});
+
 await step("Cada sénior empieza en el resumen de su área y abre desde él lo urgente", async () => {
   for (const [username, area, shown, name] of [
     ["carlos.qa", "Suscripción", "Por ramo", "29-resumen-suscripcion"],
@@ -1008,30 +1032,6 @@ await step("Cada sénior empieza en el resumen de su área y abre desde él lo u
   await module("Resumen del área");
   await main.getByLabel("Área").selectOption("CLAIMS");
   await main.getByRole("heading", { name: "Resumen de Siniestros" }).waitFor();
-});
-
-await step("Integraciones: el lote EIAC se ejecuta una vez, y la póliza se ve en CDR", async () => {
-  await as("marta.senior");
-  await module("Integraciones");
-  await button("Ejecutar batch EIAC ahora").click();
-  await toast("Lotes creados").waitFor();
-  await button("Ejecutar batch EIAC ahora").click();
-  await toast("No hay movimientos pendientes").waitFor();
-  await main.locator("tr", { hasText: "Aceptado" }).first().getByRole("button", { name: /^Ver el lote/ }).click();
-  await main.getByText("Ningún error.").waitFor();
-  await main.getByRole("region", { name: "XML EIAC" }).getByText("<Version>7.1</Version>").waitFor();
-  await shot("43-integraciones-eiac");
-  await module("Pólizas");
-  await main.getByRole("link", { name: "Ver CDR / EIAC" }).click();
-  await main.getByRole("tab", { name: "Receipt" }).first().waitFor();
-  await main.getByLabel("JSON que quieres comprobar").fill("{}");
-  await button("Comprobar").click();
-  await main.getByText("submission_id: falta").waitFor();
-  await shot("44-integraciones-cdr");
-  await as("admin.arch");
-  await module("Integraciones");
-  await main.getByRole("heading", { name: "Bróker de ejemplo" }).waitFor();
-  if (await main.getByRole("tab", { name: /EIAC/ }).count()) throw new Error("Gobierno IA ve los lotes");
 });
 
 await step("Temporal UI descifra el historial con la sesión del portal", async () => {

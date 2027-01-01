@@ -2,6 +2,7 @@
 eiac:
   entidad: Z0002
   mediadores: {BRK-ATLAS: ZJ0001, BRK-NORTE: ZJ0002, BRK-SUR: ZJ0003}
+  # Si un bróker trabaja solo por correo, apúntalo aquí y no se le hacen lotes: sin_eiac: [BRK-OTRO]
   ramos: {property: "2191", life: "111"}
   cargos:
     Impuesto sobre las Primas de Seguros: IP

@@ -24,6 +24,7 @@ from aip.interop.adapters.remote_http import demo_event
 from aip.interop.canonical.catalogs import Block
 from aip.interop.canonical.events import EVENTS, block_of
 from aip.interop.transport import LocalFileTransport
+from aip.rulebook_files import InvalidPackage, check
 from aip.samples import SCENARIOS
 from aip.security.identity import authenticated
 from aip.services.common import db
@@ -306,6 +307,29 @@ async def test_a_missing_code_is_named(desk, pas_api):  # noqa: F811
     made = await run()
     assert {b.status for b in made} == {"REJECTED"}
     assert "código de mediador de BRK-NUEVO" in made[0].errors[0]["message"]
+
+
+async def test_a_broker_without_eiac_gets_no_lots(desk, pas_api):  # noqa: F811
+    """Trabaja solo por correo. Lo que se rechazó antes de apuntarlo también deja de esperar."""
+    desk.seed(unsigned(broker_id="BRK-NUEVO"))
+    await sign(pas_api, "POL-2026-1002")
+    assert {b.status for b in await run()} == {"REJECTED"}
+    company = COMPANY_A.model_copy(deep=True)
+    company.integraciones.eiac.sin_eiac = ["BRK-NUEVO"]
+    with_rules(desk, company, "v2")
+    desk.seed(unsigned("POL-2026-1001", broker_id="BRK-NUEVO"))
+    desk.seed(unsigned("POL-2026-1007", broker_id="BRK-ATLAS"))
+    for ref in ("POL-2026-1001", "POL-2026-1007"):
+        await sign(pas_api, ref)
+    assert {b.broker_id for b in await run(retry=True)} == {"BRK-ATLAS"}
+    assert {e.status for e in events(desk) if e.broker_id == "BRK-NUEVO"} == {"NOT_APPLICABLE"}
+
+
+def test_a_broker_uses_eiac_or_not():
+    raw = COMPANY_A.model_dump(mode="json")
+    raw["integraciones"]["eiac"]["sin_eiac"] = ["BRK-ATLAS"]
+    with pytest.raises(InvalidPackage, match="«mediadores» y en «sin_eiac»"):
+        check(raw)
 
 
 async def test_dates_must_make_sense(desk, pas_api):  # noqa: F811

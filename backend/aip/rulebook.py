@@ -799,6 +799,9 @@ class EiacTerms(Strict):
 
     entidad: str = Field(pattern=r"^[A-Z]\d{4}$")  # clave de la DGSFP
     mediadores: dict[BrokerId, DgsfpCode] = {}
+    sin_eiac: list[BrokerId] = Field(
+        default=[], max_length=500
+    )  # trabajan solo por correo: no se les hacen lotes
     ramos: dict[str, str] = {}  # id del Ramo -> ramo de la DGSFP
     # Nombre del impuesto o recargo -> clase de cargo. Sin él, va como no informado, con su nombre.
     cargos: dict[str, EiacCode] = {}
@@ -892,6 +895,8 @@ class IntegrationSection(Section):
             out.append("Integraciones: no llevan criterios ni casos")
         if self.eiac and (wrong := sorted(set(self.eiac.ramos.values()) - set(DGSFP_LINES))):
             out.append(f"Integraciones, eiac: {', '.join(wrong)} no es un ramo de la DGSFP")
+        if self.eiac and (both := sorted(set(self.eiac.sin_eiac) & set(self.eiac.mediadores))):
+            out.append(f"Integraciones, eiac: {', '.join(both)} está en «mediadores» y en «sin_eiac»")
         if self.eiac and (wrong := sorted(set(self.eiac.cargos.values()) - EIAC_CHARGES)):
             out.append(f"Integraciones, eiac: {', '.join(wrong)} no es una clase de cargo")
         if not self.eiac and not self.lista:

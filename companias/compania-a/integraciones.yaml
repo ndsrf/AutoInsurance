@@ -3,6 +3,7 @@
 eiac:
   entidad: Z0001
   mediadores: {BRK-ATLAS: ZJ0001, BRK-NORTE: ZJ0002, BRK-SUR: ZJ0003}
+  # Si un bróker trabaja solo por correo, apúntalo aquí y no se le hacen lotes: sin_eiac: [BRK-OTRO]
   # Ramo de la DGSFP de cada ramo de la compañía.
   ramos: {property: "2181", life: "111", ciber: "2191"}
   # Clase de cargo de cada impuesto o recargo, y tipología de siniestro de cada cobertura, de las tablas de EIAC.

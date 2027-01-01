@@ -1010,6 +1010,30 @@ await step("Cada sénior empieza en el resumen de su área y abre desde él lo u
   await main.getByRole("heading", { name: "Resumen de Siniestros" }).waitFor();
 });
 
+await step("Integraciones: el lote EIAC se ejecuta una vez, y la póliza se ve en CDR", async () => {
+  await as("marta.senior");
+  await module("Integraciones");
+  await button("Ejecutar batch EIAC ahora").click();
+  await toast("Lotes creados").waitFor();
+  await button("Ejecutar batch EIAC ahora").click();
+  await toast("No hay movimientos pendientes").waitFor();
+  await main.locator("tr", { hasText: "Aceptado" }).first().getByRole("button", { name: /^Ver el lote/ }).click();
+  await main.getByText("Ningún error.").waitFor();
+  await main.getByRole("region", { name: "XML EIAC" }).getByText("<Version>7.1</Version>").waitFor();
+  await shot("43-integraciones-eiac");
+  await module("Pólizas");
+  await main.getByRole("link", { name: "Ver CDR / EIAC" }).click();
+  await main.getByRole("tab", { name: "Receipt" }).first().waitFor();
+  await main.getByLabel("JSON que quieres comprobar").fill("{}");
+  await button("Comprobar").click();
+  await main.getByText("submission_id: falta").waitFor();
+  await shot("44-integraciones-cdr");
+  await as("admin.arch");
+  await module("Integraciones");
+  await main.getByRole("heading", { name: "Bróker de ejemplo" }).waitFor();
+  if (await main.getByRole("tab", { name: /EIAC/ }).count()) throw new Error("Gobierno IA ve los lotes");
+});
+
 await step("Temporal UI descifra el historial con la sesión del portal", async () => {
   const temporal = await context.newPage();
   await temporal.goto(`http://localhost:8233/namespaces/uw-property/workflows/${issued}`);
@@ -1030,7 +1054,7 @@ await step("Crypto-shredding: el historial queda ilegible", async () => {
 await step("Las pantallas caben en un móvil", async () => {
   await as("super.lectura");
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/dashboard", "/underwriting", "/renewals", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/rules", "/learning", "/governance", "/users"]) {
+  for (const path of ["/dashboard", "/underwriting", "/renewals", "/mails", "/team", "/policies", "/readings", "/qa", "/operations", "/rules", "/learning", "/governance", "/integrations", "/users"]) {
     await page.goto(PORTAL + path);
     await main.locator("h1").waitFor();
     await page.waitForTimeout(800);

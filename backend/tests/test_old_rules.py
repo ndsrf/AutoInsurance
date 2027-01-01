@@ -45,6 +45,7 @@ def without_cases(raw: dict) -> dict:
     types[:] = [t for t in types if t["cobertura"] != "Daños eléctricos"]
     raw.pop("renovaciones")  # es una sección nueva (ADR 024)
     raw.pop("herramientas", None)  # Catastro sigue contestando lo mismo, desde fuera (ADR 029)
+    raw.pop("integraciones", None)  # lo de fuera no cambia ninguna decisión (ADR 030)
     return raw | {"ramos": sorted(raw["ramos"], key=lambda x: x["id"])}
 
 

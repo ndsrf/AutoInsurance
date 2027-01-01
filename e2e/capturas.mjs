@@ -733,7 +733,8 @@ await step("integraciones", async () => {
   await module("Underwriter Workbench");
   const id = await launch("Property auto-aprobable");
   await answerOffer(id);
-  await simulator.getByRole("button", { name: "Firmar", exact: true }).first().click();
+  await simulator.locator("li", { hasText: "POL-" }).filter({ hasNotText: "POL-2026-1003" }).getByRole("button", { name: "Firmar", exact: true }).first().click();
+  await toast("firmada en el PAS").waitFor();
   await module("Integraciones");
   await main.getByText("Lotes", { exact: true }).waitFor();
   await button("Ejecutar batch EIAC ahora").click();

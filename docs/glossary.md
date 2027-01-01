@@ -24,6 +24,12 @@ Las especificaciones y la documentación de `docs/` usan estos términos.
 | Investigación | `research-agent`, `backend/aip/workflows/research.py` | Bucle en el que un agente elige Consultas cuando la tarifa de un Ramo que lo pide, como Property, no reconoce la actividad. No clasifica ni pone precio: lo hace el Motor de reglas. |
 | Consulta | `backend/aip/lookups.py` | Pregunta a una fuente de una lista cerrada. En la Investigación la elige el agente, si está en su versión (`tool_allowlist`). Las de un Ramo están en su definición y se hacen siempre. |
 | Herramienta | `herramientas/`, `backend/aip/tools.py` | Consulta que añade una Compañía: un servicio web suyo y un fichero que dice dónde está, qué se le envía y qué contesta. Aporta datos y no decide. |
+| CDR | `backend/aip/interop/canonical/`, `GET /interop/cdr/schemas/{entidad}` | Modelo canónico con el que la plataforma habla con otros sistemas. Toma nombres del Core Data Record de ACORD, pero el esquema es propio. |
+| EIAC | `backend/aip/interop/adapters/eiac.py` | Estándar español de intercambio entre aseguradoras y mediadores, en XML. La plataforma genera los bloques de Pólizas, Recibos y Siniestros. |
+| CIMA | `backend/aip/interop/transport.py` | Plataforma por la que circulan los ficheros EIAC. Aquí está simulada con una carpeta. |
+| Bandeja de salida | `interop.outbox`, `backend/aip/interop/outbox.py` | Hechos del negocio que interesan fuera, anotados en la misma transacción en la que ocurren. |
+| Lote EIAC | `interop.eiac_batches`, `backend/aip/interop/batch.py` | Fichero con los movimientos de un bróker en un bloque y un día, y su acuse. |
+| Integración | `integraciones/`, `backend/aip/interop/adapters/remote_http.py` | Traductor entre el CDR y el formato de un bróker u otro sistema: un servicio web suyo y un fichero que lo describe. No decide. En el portal, conector. |
 | Lectura | `backend/aip/llm/reading.py` | Paso de un PDF o un correo a datos con su página y su cita, antes de decidir nada con ellos. |
 | Formato conocido | `backend/aip/documents/formats.py` | Maquetación de PDF que el código sabe leer entera sin IA. Si un documento no encaja del todo, no lo es. |
 | Revisión de lectura | `core.reading_reviews` | Lo que una persona dice de una Lectura: correcta, o qué campos están mal. No aprueba el Expediente. |

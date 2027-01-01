@@ -76,6 +76,14 @@ Une cada funcionalidad con su especificación, la pantalla del portal, el workfl
 | `ciber_claim` | Siniestro de Ciber con su factura | `PAID` |
 | `ciber_claim_no_invoice` | Siniestro de Ciber sin su factura | `PENDING_REVIEW` |
 
+## `interoperability` · Interoperabilidad
+
+**Especificación:** [openspec/specs/interoperability/spec.md](../openspec/specs/interoperability/spec.md)  
+**Pantalla:** `/integrations`, con un enlace desde `/policies`, y `/rules` para configurarla  
+**Workflow:** ninguno: los hechos se anotan desde el PAS y la proyección de los Expedientes  
+**Código:** `backend/aip/interop/canonical/models.py`, `backend/aip/interop/canonical/catalogs.py`, `backend/aip/interop/canonical/events.py`, `backend/aip/interop/ports.py`, `backend/aip/interop/adapters/cdr.py`, `backend/aip/interop/adapters/eiac.py`, `backend/aip/interop/adapters/remote_http.py`, `backend/aip/interop/outbox.py`, `backend/aip/interop/batch.py`, `backend/aip/interop/transport.py`, `backend/aip/interop/dispatch.py`, `backend/aip/interop/service.py`, `backend/aip/services/gateway/interop.py`, `companias/compania-a/integraciones.yaml`, `integraciones/ejemplo_broker/servicio.py`, `scripts/cli.py`, `frontend/app/integrations/page.tsx`, `frontend/components/integrations/eiac.tsx`, `frontend/components/integrations/cdr.tsx`, `frontend/components/integrations/connectors.tsx`, `frontend/components/rules/links.tsx`, `backend/tests/test_interop_cdr.py`, `backend/tests/test_interop_eiac.py`, `backend/tests/test_interop_remote.py`  
+**Cómo se hace una Integración:** [integraciones/README.md](../integraciones/README.md), y para una IA, [integraciones/AGENTS.md](../integraciones/AGENTS.md)
+
 ## `endorsements` · Suplementos
 
 **Especificación:** [openspec/specs/endorsements/spec.md](../openspec/specs/endorsements/spec.md)  

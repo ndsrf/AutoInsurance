@@ -6,8 +6,9 @@ import type { Source } from "@/components/rules/editor";
 import { Editor } from "@/components/rules/editor";
 import { INPUT, Labelled } from "@/components/rules/inputs";
 import { ManualTab } from "@/components/rules/manual";
-import { STATUS_LABEL, canEditRules, isLineClaims, lineOf, lookupsOf, sectionOf, sectionsOf, type Catalogue, type FullVersion, type SectionKey } from "@/components/rules/model";
+import { SERVICES, STATUS_LABEL, canEditRules, isLineClaims, lineOf, lookupsOf, sectionOf, sectionsOf, type Catalogue, type FullVersion, type SectionKey } from "@/components/rules/model";
 import { VersionsTab } from "@/components/rules/versions";
+import { LinkCards } from "@/components/rules/links";
 import { ToolCards } from "@/components/rules/tools";
 import { SectionView } from "@/components/rules/view";
 import { Badge, Button, Empty, ErrorNote, PageTitle, Panel, Tabs } from "@/components/ui";
@@ -148,7 +149,8 @@ function RulesTab({
         </Panel>
       )}
       {v && info.key === "herramientas" && <ToolCards content={v.content} />}
-      {v && info.key !== "herramientas" && (
+      {v && info.key === "integraciones" && <LinkCards content={v.content} />}
+      {v && !SERVICES.includes(info.key) && (
         <SectionView
           section={sectionOf(v.content, info.key)}
           info={info}

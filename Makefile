@@ -47,7 +47,7 @@ tools:
 	docker compose build tests
 
 lint: tools ## Estilo, eval prohibido y formato
-	$(TESTS) sh -c "ruff check --no-cache . ../scripts ../herramientas/catastro && ruff format --no-cache --check . ../scripts ../herramientas/catastro && vulture aip --min-confidence 80 --ignore-names cls"
+	$(TESTS) sh -c "ruff check --no-cache . ../scripts ../herramientas/catastro ../integraciones/ejemplo_broker && ruff format --no-cache --check . ../scripts ../herramientas/catastro ../integraciones/ejemplo_broker && vulture aip --min-confidence 80 --ignore-names cls"
 
 test: tools ## Reglas, seguridad, workflows, arquitectura y documentación
 	$(TESTS)

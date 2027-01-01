@@ -34,7 +34,8 @@ PORTAL = Path(__file__).parents[2] / "frontend"
 CUSTOMER_DATA = (
     "/cases", "/cases/X", "/cases/X/history", "/cases/X/document.pdf", "/cases/X/pages/1.png",
     "/pas/policies", "/policies/X/history", "/readings", "/readings/summary", "/qa/samples",
-    "/finance/summary", "/finance/transfers", "/sim/scenarios", "/sim/mailbox", "/sim/pending",
+    "/finance/summary", "/finance/transfers", "/interop/eiac/batches", "/interop/eiac/batches/X",
+    "/interop/cdr/cases/X", "/sim/scenarios", "/sim/mailbox", "/sim/pending",
 )  # fmt: skip
 # Esquemas públicos y el vigilante SFTP, que lleva su propio token.
 WITHOUT_SESSION = {"/ingest/schemas/{kind}", "/ingest/sftp"}
@@ -94,6 +95,7 @@ async def test_governance_cannot_read_customer_data(path):
 def test_the_menu_only_offers_what_the_role_can_see():
     assert screens_for(ROLES["admin.arch"]) == [
         "/governance",
+        "/integrations",
         "/team",
         "/qa",
         "/rules",
@@ -106,6 +108,7 @@ def test_the_menu_only_offers_what_the_role_can_see():
         "/mails",
         "/policies",
         "/readings",
+        "/integrations",
         "/team",
         "/qa",
         "/alerts",
@@ -115,6 +118,7 @@ def test_the_menu_only_offers_what_the_role_can_see():
         "/mails",
         "/policies",
         "/readings",
+        "/integrations",
         "/team",
         "/alerts",
     ]

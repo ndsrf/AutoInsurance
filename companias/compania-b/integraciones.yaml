@@ -1,0 +1,9 @@
+# Códigos ficticios: los de verdad los asigna la DGSFP a la aseguradora y a cada mediador.
+eiac:
+  entidad: Z0002
+  mediadores: {BRK-ATLAS: ZJ0001, BRK-NORTE: ZJ0002, BRK-SUR: ZJ0003}
+  ramos: {property: "2191", life: "111"}
+  cargos:
+    Impuesto sobre las Primas de Seguros: IP
+    Recargo del Consorcio: REDD
+    Impuestos y recargos: IM

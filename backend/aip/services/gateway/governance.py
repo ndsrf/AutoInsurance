@@ -21,6 +21,7 @@ from ...evals.classification import run_classification
 from ...evals.language import run_language
 from ...evals.research import run_research
 from ...evals.runner import cases_for, run_evals
+from ...interop import outbox
 from ...llm import mock_models
 from ...llm.client import ProviderError, is_cloud, ollama_models, simulated
 from ...rulebook import Package
@@ -670,6 +671,7 @@ async def shred(ref: str, request: Request, s: Db, ident: Identity = Depends(adm
         if c.document:
             c.document = {k: v for k, v in c.document.items() if k != "sorting"}
     await corrections.erase(s, [c.id for c in cases])
+    await outbox.erase(s, [c.id for c in cases])
     customer.display_name = "[Cliente borrado]"
     customer.shredded_at, customer.shredded_by = datetime.now(UTC), ident.sub
     await _audit(

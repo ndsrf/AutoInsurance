@@ -66,6 +66,11 @@
 | Programar una Herramienta desde el portal | Su servicio se hace y se ejecuta fuera ([cómo](../herramientas/README.md)). En Reglas se añade el fichero que lo describe y se elige qué ramo la usa. |
 | Herramientas para la Investigación, los pagos o la emisión | Solo contestan a las Consultas de un ramo. Lo demás sigue siendo código ([ADR 029](adr/029-herramientas-de-la-compania.md)). |
 | Herramientas que contestan con textos | Números, importes, proporciones, sí o no y opciones. Un texto libre habría que interpretarlo. |
+| Conectar de verdad con CIMA | Los ficheros EIAC quedan en `data/eiac` con un acuse simulado. Falta la conexión, que no es pública ([ADR 030](adr/030-interoperabilidad.md)). |
+| Validar EIAC con los XSD oficiales | La estructura se comprueba con lo que dice la documentación pública de la 07.1. Hay códigos sin confirmar, y faltan el domicilio, el sexo y las comisiones. |
+| Ser compatible con ACORD | El CDR es un esquema propio con su vocabulario. Un sistema que pida el oficial necesita una Integración. |
+| Recibir EIAC, o volcar la cartera entera | Solo sale lo que cambia desde que se instala. |
+| Recibir pólizas, recibos o siniestros por una Integración | De entrada solo se admiten solicitudes. |
 | Una Franquicia en horas | Es un importe. La pérdida de beneficios de Ciber no está entre sus coberturas. |
 | Suplementos de cualquier dato de un Ramo | Se recalculan solos la suma y las coberturas. En los ramos que consultan una dirección, también la dirección. Lo demás lo decide una persona. |
 | Análisis real de dominios, tasas y límites de Ciber de verdad | Son ficticios: cinco dominios en `backend/aip/reference.py` y las cifras de `companias/compania-a/ramos/ciber/`. |

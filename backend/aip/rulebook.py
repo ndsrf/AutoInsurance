@@ -24,6 +24,8 @@ from pydantic import (
 )
 
 from . import lines, rulebook_v1
+from .interop.canonical.catalogs import DGSFP_LINES
+from .interop.canonical.events import EVENTS
 from .llm.schemas import FieldSpec, contract_specs, line_specs
 from .lookups import LINE_LOOKUPS
 
@@ -89,6 +91,7 @@ _FACTS: dict[str, tuple[Fact, ...]] = {
         Fact("variacion_prima", "Variación de la prima con la tarifa de hoy", "proporcion", may_miss=True),
     ),
     "herramientas": (),
+    "integraciones": (),
 }  # fmt: skip
 FACTS = {section: {f.name: f for f in facts} for section, facts in _FACTS.items()}
 # Lo que aporta cada Consulta de un Ramo: clave de la respuesta -> dato.
@@ -123,9 +126,10 @@ SECTIONS = {
     "primas": "Primas",
     "renovaciones": "Renovaciones",
     "herramientas": "Herramientas",
+    "integraciones": "Integraciones",
 }
 # Las que un paquete puede no tener: los anteriores a que existieran se siguen leyendo.
-OPTIONAL = ("renovaciones", "herramientas")
+OPTIONAL = ("renovaciones", "herramientas", "integraciones")
 SECTION_OF = {
     "ENDORSEMENT": "suplementos",
     "CLAIM": "siniestros",
@@ -144,6 +148,7 @@ ACTIONS: dict[str, tuple[Then, ...]] = {
     "primas": ("revisar",),
     "renovaciones": ("cambiar", "no_renovar", "revisar"),
     "herramientas": (),
+    "integraciones": (),
 }
 
 
@@ -781,6 +786,114 @@ class ToolSection(Section):
     )
 
 
+# --- Integraciones (ADR 030) ---------------------------------------------------------------------------------
+BrokerId = Annotated[str, Field(pattern=r"^[A-Z0-9][A-Z0-9-]{1,39}$")]
+# Código de un mediador o de una clave de EIAC.
+DgsfpCode = Annotated[str, Field(pattern=r"^[A-Z0-9][A-Z0-9/ -]{3,21}$")]
+EiacCode = Annotated[str, Field(pattern=r"^[A-Z0-9]{2,5}$")]
+
+
+class EiacTerms(Strict):
+    """Cómo se llama en EIAC lo que tiene esta Compañía. Lo que falta aquí no se exporta, y el lote dice por qué."""
+
+    entidad: str = Field(pattern=r"^[A-Z]\d{4}$")  # clave de la DGSFP
+    mediadores: dict[BrokerId, DgsfpCode] = {}
+    ramos: dict[str, str] = {}  # id del Ramo -> ramo de la DGSFP
+    # Nombre del impuesto o recargo -> clase de cargo. Sin él, va como no informado, con su nombre.
+    cargos: dict[str, EiacCode] = {}
+    tipologias: dict[str, EiacCode] = {}  # Cobertura -> tipología de siniestro
+
+
+class IntegrationExample(Strict):
+    """Datos ficticios. Con `envia`, una entrada; con `evento`, una salida que inventa la plataforma."""
+
+    envia: Any = None
+    # De la respuesta, lo que tiene que coincidir. Vacío en una entrada: el servicio tiene que rechazarla.
+    responde: dict[str, Any] = {}
+    evento: str | None = None
+
+
+class Integration(Strict):
+    """Un traductor de la Compañía o de un bróker: un servicio HTTP que habla CDR por un lado y lo suyo por el otro."""
+
+    id: Name
+    nombre: Label
+    descripcion: str = Field(min_length=10, max_length=200, pattern=r"^[^\n]*$")
+    direccion: Literal["entrada", "salida", "ambas"]
+    url: str = Field(max_length=300)
+    # Si pide contraseña. La de verdad está en el servidor, en `INTEGRATION_KEY_<ID>`.
+    clave: bool = True
+    segundos: float = Field(default=10, ge=0.5, le=30)
+    eventos: list[str] = Field(default=[], max_length=len(EVENTS))  # los que recibe, si es de salida
+    brokers: list[BrokerId] = Field(default=[], max_length=200)  # sin ninguno, los de todos
+    ejemplos: list[IntegrationExample] = Field(min_length=1, max_length=20)
+
+    @property
+    def inbound(self) -> bool:
+        return self.direccion != "salida"
+
+    @property
+    def outbound(self) -> bool:
+        return self.direccion != "entrada"
+
+    def wants(self, event_type: str, broker_id: str) -> bool:
+        return self.outbound and event_type in self.eventos and broker_id in (self.brokers or [broker_id])
+
+    def problems(self) -> list[str]:
+        check = _Check(f"Integración «{self.id}»")
+        if not TOOL_URL.fullmatch(self.url):
+            check.fail(
+                "la url empieza por https://, o por http:// si el servicio está en la misma red, "
+                "y no lleva usuario, contraseña ni parámetros"
+            )
+        if unknown := [e for e in self.eventos if e not in EVENTS]:
+            check.fail(f"no existe el evento {', '.join(unknown)}: hay {', '.join(EVENTS)}")
+        if self.outbound != bool(self.eventos):
+            check.fail("los «eventos» van si la dirección es salida o ambas, y solo entonces")
+        if len(set(self.eventos)) < len(self.eventos) or len(set(self.brokers)) < len(self.brokers):
+            check.fail("hay eventos o brókeres repetidos")
+        received = [e for e in self.ejemplos if e.evento is None]
+        for n, e in enumerate(self.ejemplos, 1):
+            if (e.evento is None) == (e.envia is None):
+                check.fail(f"el ejemplo {n} lleva «envia», si es de entrada, o «evento», si es de salida")
+            elif e.evento is not None and e.evento not in self.eventos:
+                check.fail(f"el ejemplo {n} usa un evento que no está en «eventos»")
+            elif e.evento is not None and e.responde.get("status", "ACCEPTED") not in (
+                "ACCEPTED",
+                "REJECTED",
+            ):
+                check.fail(f"el ejemplo {n} espera un «status» que no es ACCEPTED ni REJECTED")
+        if not self.inbound and received:
+            check.fail("los ejemplos con «envia» son de entrada, y esta integración es de salida")
+        if self.inbound and len({bool(e.responde) for e in received}) < 2:
+            check.fail(
+                "de entrada hace falta un ejemplo con «responde» y otro sin él, que el servicio rechace"
+            )
+        if self.outbound and not any(e.evento for e in self.ejemplos):
+            check.fail("de salida hace falta un ejemplo con «evento»")
+        return check.found
+
+
+class IntegrationSection(Section):
+    condiciones: NoTerms = NoTerms()
+    eiac: EiacTerms | None = None
+    lista: Annotated[list[Integration], AfterValidator(lambda found: sorted(found, key=lambda x: x.id))] = (
+        Field(default=[], max_length=50)
+    )
+
+    def problems(self) -> list[str]:
+        out = [x for i in self.lista for x in i.problems()]
+        if len({i.id for i in self.lista}) < len(self.lista):
+            out.append("Integraciones: hay dos con el mismo id")
+        if self.criterios or self.pruebas != Examples():
+            out.append("Integraciones: no llevan criterios ni casos")
+        if self.eiac and (wrong := sorted(set(self.eiac.ramos.values()) - set(DGSFP_LINES))):
+            out.append(f"Integraciones, eiac: {', '.join(wrong)} no es un ramo de la DGSFP")
+        if not self.eiac and not self.lista:
+            out.append("Integraciones: está vacía")
+        return out
+
+
 class Investigation(Strict):
     """Si la tarifa no reconoce la actividad, un agente la investiga con Consultas (ADR 011)."""
 
@@ -847,6 +960,7 @@ class Package(Strict):
     primas: PremiumSection
     renovaciones: RenewalSection | None = None  # sin ella, no se tramitan
     herramientas: ToolSection | None = None
+    integraciones: IntegrationSection | None = None
 
     # Por orden de id: dos paquetes con los mismos Ramos son iguales se escriban como se escriban.
     ramos: Annotated[list[Line], AfterValidator(lambda found: sorted(found, key=lambda x: x.id))] = Field(
@@ -865,6 +979,9 @@ class Package(Strict):
     def tool(self, name: str) -> Tool | None:
         """La Herramienta con ese nombre. Si se llama como una Consulta del producto, la sustituye."""
         return next((x for x in self.herramientas.lista if x.id == name), None) if self.herramientas else None
+
+    def integration(self, name: str) -> Integration | None:
+        return next((x for x in getattr(self.integraciones, "lista", []) if x.id == name), None)
 
     def lookup_facts(self, name: str) -> dict[str, Fact]:
         """Lo que aporta una Consulta: clave de la respuesta -> dato."""
@@ -1360,6 +1477,8 @@ def problems(p: Package) -> list[str]:
         out += [x for t in p.herramientas.lista for x in t.problems()]
         if p.herramientas.criterios or p.herramientas.pruebas != Examples():
             out.append("Herramientas: los criterios y los casos van en el ramo que las usa")
+    if p.integraciones:
+        out += p.integraciones.problems()
     for name, label in p.sections().items():
         section = p.section(name)
         check = _Check(f"{label}, condiciones")

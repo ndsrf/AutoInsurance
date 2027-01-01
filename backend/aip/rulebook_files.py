@@ -10,7 +10,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from .rulebook import OPTIONAL, SECTIONS, Condition, Package, Tool, problems
+from .rulebook import OPTIONAL, SECTIONS, Condition, Integration, Package, Tool, problems
 from .rulebook_v1 import OLD
 
 HEADER = "paquete.yaml"
@@ -21,6 +21,10 @@ CARD = "ramo.yaml"
 # Una Herramienta por fichero, con el nombre de su id (ADR 029).
 TOOLS = "herramientas"
 TOOL = re.compile(rf"{TOOLS}/([a-z][a-z0-9_]{{2,39}})\.yaml")
+
+# Las Integraciones van juntas: los códigos de EIAC y la lista de traductores (ADR 030).
+LINKS = "integraciones"
+LINKS_FILE = f"{LINKS}.yaml"
 
 
 class InvalidPackage(ValueError):
@@ -170,16 +174,35 @@ def read_tool(name: str, text: str) -> Tool:
     return tool
 
 
+def read_integration(name: str, text: str) -> Integration:
+    """Una Integración suelta, antes de añadirla a unas reglas."""
+    try:
+        found = Integration.model_validate(load(name, text))
+    except ValidationError as e:
+        raise InvalidPackage(_explain(e)) from e
+    if wrong := found.problems():
+        raise InvalidPackage(wrong)
+    return found
+
+
+def _links(raw: Any) -> Any:
+    if isinstance(raw, dict) and (wrong := sorted(set(raw) - {"eiac", "lista"})):
+        raise InvalidPackage([f"{LINKS_FILE}: no se conoce {', '.join(map(str, wrong))}"])
+    return raw or {}
+
+
 def parse(files: dict[str, str]) -> Package:
     if len(files) > MAX_FILES or sum(len(t.encode()) for t in files.values()) > MAX_BYTES:
         raise InvalidPackage(["El paquete es demasiado grande"])
     names = list(dict.fromkeys(m[1] for n in sorted(files) if (m := LINE.fullmatch(n))))
     needed = dict.fromkeys(FILES, True)
     given = [
-        s for s in SECTIONS if s != TOOLS and (s not in OPTIONAL or any(n.startswith(f"{s}/") for n in files))
+        s
+        for s in SECTIONS
+        if s not in (TOOLS, LINKS) and (s not in OPTIONAL or any(n.startswith(f"{s}/") for n in files))
     ]
     tools = {n: m[1] for n in sorted(files) if (m := TOOL.fullmatch(n))}
-    needed |= dict.fromkeys(tools, True)
+    needed |= dict.fromkeys([*tools, *([LINKS_FILE] if LINKS_FILE in files else [])], True)
     needed |= {f"{s}/{part}": True for s in given for part in PARTS}
     # Lo que se exportó antes del formato 2 se puede seguir importando.
     old = [s for s in OLD if any(n.startswith(f"{s}/") for n in files)]
@@ -202,6 +225,8 @@ def parse(files: dict[str, str]) -> Package:
         content[s] = _section(read, s, priced=s in old)
     if tools:
         content[TOOLS] = {"lista": [_tool(read[n], n, id_) for n, id_ in tools.items()]}
+    if LINKS_FILE in files:
+        content[LINKS] = _links(read[LINKS_FILE])
     content["ramos"] = [
         {
             **_card(read[f"ramos/{name}/{CARD}"], name),
@@ -302,13 +327,19 @@ def dump(p: Package) -> dict[str, str]:
     """Los ficheros del paquete. `parse(dump(p)) == p`."""
     raw = p.model_dump()
     out = {HEADER: _text({k: raw[k] for k in ("formato", "compania", "nombre")})}
-    for s in (s for s in SECTIONS if raw[s] and s != TOOLS):
+    for s in (s for s in SECTIONS if raw[s] and s not in (TOOLS, LINKS)):
         out |= _dump_section(raw[s], s)
     for t in (raw[TOOLS] or {}).get("lista", []):
         t["recibe"] = {x["nombre"]: x["tipo"] for x in t["recibe"]}
         t["devuelve"] = [_given(x) for x in t["devuelve"]]
         t["ejemplos"] = [{k: v for k, v in e.items() if v} for e in t["ejemplos"]]
         out[f"{TOOLS}/{t['id']}.yaml"] = _text(t)
+    if links := raw[LINKS]:
+        eiac = _given(links["eiac"] or {})
+        listed = [{k: v for k, v in x.items() if v or v is False} for x in links["lista"]]
+        for x in listed:
+            x["ejemplos"] = [_given(e) for e in x["ejemplos"]]
+        out[LINKS_FILE] = _text({k: v for k, v in (("eiac", eiac), ("lista", listed)) if v})
     for line in raw.get("ramos", []):
         folder = f"ramos/{line['id']}"
         card = {k: line[k] for k in ("nombre", "descripcion", "titulos", "palabras", "suma", "rechazo")}

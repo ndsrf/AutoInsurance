@@ -17,3 +17,6 @@ data/evidence/*
 data/backups/
 herramientas.env
 docker-compose.override.yml
+data/eiac/*
+!data/eiac/.gitkeep
+integraciones.env

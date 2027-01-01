@@ -30,6 +30,7 @@ from ..db import (
     RuleVersion,
     Session,
 )
+from ..interop import outbox
 from ..registry import helpers_of
 from ..security.crypto import customer_ref, key_id_for
 from ..security.identity import current_identity
@@ -216,6 +217,7 @@ async def project_case(patch: CasePatch) -> None:
             case.data = {**case.data, **patch.data}
         if patch.closed:
             case.closed_at = datetime.now(UTC)
+        await outbox.projected(s, case, patch)
         await s.commit()
 
 

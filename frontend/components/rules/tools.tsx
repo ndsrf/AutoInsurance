@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ApiError, useSession } from "@/lib/session";
 import { Badge, Button, Panel } from "../ui";
 import { INPUT, Labelled, Problems } from "./inputs";
-import { decimal, linesUsing, type Content, type Tool } from "./model";
+import { decimal, linesUsing, type Content, type Integration, type Tool } from "./model";
 
 const TYPE: Record<Tool["devuelve"][number]["tipo"], string> = {
   numero: "número",
@@ -52,12 +52,18 @@ export function ToolCards({ content, onRemove }: { content: Content; onRemove?: 
   );
 }
 
-/** Se añade con el fichero que ha preparado quien la programa. */
-export function AddTool({ onAdd }: { onAdd: (tool: Tool) => void }) {
+const SERVICE = {
+  tool: { name: "herramienta", folder: "herramientas", after: "Elige en la ficha de cada ramo con qué campo se consulta" },
+  integration: { name: "integración", folder: "integraciones", after: "Empieza a usarse cuando se apruebe esta versión" },
+};
+
+/** Una Herramienta o una Integración se añade con el fichero que ha preparado quien la programa. */
+export function AddService<T extends Tool | Integration>({ kind, onAdd }: { kind: keyof typeof SERVICE; onAdd: (added: T) => void }) {
   const { call, notify } = useSession();
   const [open, setOpen] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
-  if (!open) return <Button onClick={() => setOpen(true)}>Añadir una herramienta</Button>;
+  const { name, folder, after } = SERVICE[kind];
+  if (!open) return <Button onClick={() => setOpen(true)}>Añadir una {name}</Button>;
 
   const read = async (file?: File) => {
     if (!file) return;
@@ -65,19 +71,22 @@ export function AddTool({ onAdd }: { onAdd: (tool: Tool) => void }) {
     try {
       const body = new FormData();
       body.append("file", file);
-      const tool = await call<Tool>("/rules/tool", "POST", body);
-      onAdd(tool);
+      const added = await call<T>(`/rules/${kind}`, "POST", body);
+      onAdd(added);
       setOpen(false);
-      notify(`${tool.nombre}, añadida. Elige en la ficha de cada ramo con qué campo se consulta`);
+      notify(`${added.nombre}, añadida. ${after}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) setProblems(e.details);
       else notify((e as Error).message, "bad");
     }
   };
   return (
-    <div role="group" aria-label="Añadir una herramienta" className="space-y-2">
+    <div role="group" aria-label={`Añadir una ${name}`} className="space-y-2">
       <div className="flex flex-wrap items-end gap-2">
-        <Labelled label="Fichero de la herramienta" hint="El herramienta.yaml que la describe. Cómo se hace: herramientas/README.md.">
+        <Labelled
+          label={`Fichero de la ${name}`}
+          hint={`El ${kind === "tool" ? "herramienta" : "integracion"}.yaml que la describe. Cómo se hace: ${folder}/README.md.`}
+        >
           <input type="file" accept=".yaml,.yml" onChange={(e) => { read(e.target.files?.[0]); e.target.value = ""; }} className={INPUT} />
         </Labelled>
         <Button onClick={() => setOpen(false)}>Cancelar</Button>

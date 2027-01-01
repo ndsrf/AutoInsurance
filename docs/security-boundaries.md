@@ -89,6 +89,17 @@ y no existe con `MOCK_LLM=false`. Solo admite modelos simulados y locales, no ca
   del producto.
 - Los datos enviados quedan fuera del Crypto-shredding. Qué hace con ellos el servicio es responsabilidad de la Compañía.
 
+## Integraciones, CDR y EIAC
+
+- Lo que llega de una Integración se valida entero contra el CDR antes de tocar nada. Después entra como cualquier envío con datos estructurados. A nombre de quién lo dice la sesión.
+- Rigen las mismas normas que en las Herramientas: el servidor tiene que estar en `INTEGRATION_HOSTS`, la contraseña va en `INTEGRATION_KEY_<ID>`, no se siguen redirecciones y la respuesta se corta a los 256 KB. Los errores no
+  llevan ni lo enviado ni la contraseña.
+- Cada Integración recibe solo los eventos que pide y los de los brókeres que declara. **Sin `brokers` recibe los de todos:** el portal lo avisa al revisar las reglas.
+- No salen la cuenta bancaria, los datos de salud, el relato de un siniestro ni el Semáforo de fraude. Un siniestro en SIU se cuenta como abierto. Sí salen nombres, NIF, importes y la dirección asegurada.
+- Los eventos y el XML se guardan cifrados en la base de datos. **En `data/eiac` el XML está sin cifrar,** porque es lo que se entregaría: en producción esa carpeta debería estar protegida o ser el propio envío.
+- El Crypto-shredding vacía los eventos ya enviados de un cliente. No llega a los lotes de EIAC, que son el contrato, ni a lo que guarde un servicio ajeno.
+- Gobierno IA ve los conectores y las referencias de sus envíos, pero no el contenido. Los lotes de Siniestros los ven siniestros y Finanzas.
+
 ## Casos guardados en el Golden Dataset
 
 - `backend/aip/documents/anonymize.py` sustituye nombres, NIF, direcciones, contactos, cuentas y referencias por datos
@@ -122,7 +133,7 @@ y no existe con `MOCK_LLM=false`. Solo admite modelos simulados y locales, no ca
 - Cada persona tiene un límite en cada ramo, en siniestros, en pagos o en primas, según su rol ([ADR 007](adr/007-reparto-y-autorizaciones.md)). La API y el workflow lo leen de la base de datos en cada acción, no de la sesión: quitarlo vale al momento. Lo fija Gobierno IA, con un motivo, y nadie cambia el suyo.
 - Lo que se decide sin intervención consta como Sistema, con las versiones aplicadas y la persona que responde de cada una. En un seguro de personas, como Life, el sistema no rechaza: lo hace una persona.
 - Se exigen 4 ojos en toda revisión de pago y en suscripción por encima de 10.000.000 EUR (Property) o 1.000.000 EUR (Life). Suplementos, siniestros y primas tienen una sola firma.
-- Las reglas las escriben los sénior y Gobierno IA. Las aprueba el sénior del área con Autorización en ella: suscripción (Property, Life y Suplementos), siniestros o Finanzas (pagos y primas). Gobierno IA solo aprueba las Herramientas. Nunca las aprueba quien las escribió o editó ([ADR 014](adr/014-reglas-por-compania.md)). Quien pausa un agente no puede reactivarlo.
+- Las reglas las escriben los sénior y Gobierno IA. Las aprueba el sénior del área con Autorización en ella: suscripción (Property, Life y Suplementos), siniestros o Finanzas (pagos y primas). Gobierno IA solo aprueba las Herramientas y las Integraciones. Nunca las aprueba quien las escribió o editó ([ADR 014](adr/014-reglas-por-compania.md)). Quien pausa un agente no puede reactivarlo.
 - Un Paquete de reglas son datos que se validan enteros: no ejecuta código, y no puede quitar los controles de `backend/aip/rules/company.py`. Un disparador de PostgreSQL impide cambiar una versión aprobada.
 - Un manual que se da a leer a la IA es contenido externo: se le ocultan los datos personales, lo que propone necesita una cita literal y nada se guarda sin una persona.
 - No se impide que quien aprobó el siniestro firme su pago; en la demo lo separan los roles de los usuarios.

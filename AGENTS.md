@@ -66,6 +66,10 @@ plataforma rechaza la operación o el resultado no es el esperado, y con 2 si el
 ./seguros reglas comprobar companias/compania-b   # si unos ficheros están bien escritos, sin guardar nada
 ./seguros herramientas ver                # servicios de la Compañía que consultan sus ramos
 ./seguros herramientas comprobar herramientas/catastro   # si el fichero y el servicio cumplen; con --url, el que tienes en tu máquina
+./seguros eiac ejecutar                   # saca los lotes EIAC pendientes; también lotes y ver
+./seguros cdr POL-2026-1001              # una póliza o un expediente en CDR; con --validar, si un JSON lo cumple
+./seguros integraciones ver               # traductores HTTP y sus últimos envíos; también anadir, enviar y reintentar
+./seguros integraciones comprobar integraciones/ejemplo_broker   # el fichero y el servicio, contra el CDR; con --url, el de tu máquina
 ./seguros reglas leer ciber solicitud.pdf v2   # qué se lee de un PDF con esa versión, y qué se leía antes
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cubierta dudosa" --decision HUMAN_REVIEW  # vista previa anonimizada
 ./seguros guardar-caso SOL-2026-8800 --titulo "Cuestionario en inglés" --tipo MEDICAL --documento 1   # qué era de verdad un documento
@@ -115,6 +119,8 @@ trae evidencia y que nada de lo que promete el README ha dejado de ser cierto.
   por un ramo concreto. Una fuente externa nueva del producto va en `LINE_LOOKUPS` y `LOOKUP_FACTS` ([ADR 015](docs/adr/015-ramos-configurables.md) y [016](docs/adr/016-property-y-life-son-ramos.md)).
 - **Un sistema de un cliente se conecta con una Herramienta,** no con código: un servicio suyo y un fichero. Cómo se hace está en
   [herramientas/AGENTS.md](herramientas/AGENTS.md). Un fallo suyo lo ve siempre una persona ([ADR 029](docs/adr/029-herramientas-de-la-compania.md)).
+- **El núcleo no conoce ningún formato ajeno.** Se traduce al CDR en `backend/aip/interop/adapters/cdr.py`, y de ahí sale lo demás. Un hecho nuevo que interese fuera es un evento en `backend/aip/interop/canonical/events.py`, anotado
+  en `backend/aip/interop/outbox.py` y nunca desde un workflow. El formato de un bróker es una Integración: [integraciones/AGENTS.md](integraciones/AGENTS.md) ([ADR 030](docs/adr/030-interoperabilidad.md)).
 - **Los controles que ningún paquete quita** están en `backend/aip/rules/company.py`. Un dato o una operación nuevos para las reglas van en
   `backend/aip/rulebook.py` y `backend/aip/rules/engine.py`, con su caso en `companias/`. `backend/aip/products.py` y
   `backend/aip/rulebook_v1.py` no se editan: son de los Expedientes y las reglas antiguos.

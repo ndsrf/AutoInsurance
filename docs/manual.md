@@ -583,6 +583,35 @@ En el portal, con Carlos Ruiz, en **Reglas**:
 Para ver qué pasa cuando falla, `docker compose stop catastro` y lanza «Property auto-aprobable»: llega a una persona con el motivo «La herramienta Catastro no ha contestado bien». `docker compose start catastro` la
 recupera. Ver [ADR 029](adr/029-herramientas-de-la-compania.md).
 
+## Hablar con brókeres y otros sistemas
+
+La pantalla **Integraciones** tiene tres partes. Con Marta Vidal:
+
+1. En el simulador, envía `01_property_auto_aprobable.pdf` desde Atlas Correduría, acepta la oferta y firma la póliza.
+2. En **EIAC / CIMA** verás dos movimientos pendientes. Pulsa **Ejecutar batch EIAC ahora**: salen un lote de Pólizas y otro de Recibos. **Ver** enseña la validación, los movimientos y el XML.
+3. Púlsalo otra vez: no se crea nada, porque no hay movimientos nuevos.
+4. En **Pólizas**, abre la tuya y pulsa **Ver CDR / EIAC** para verla en el formato canónico.
+5. En **Conectores HTTP**, el bróker de ejemplo ya ha recibido la oferta, la póliza y el recibo.
+
+Cada noche, a las 2 (`EIAC_HOUR`), se exporta lo del día anterior. Los ficheros quedan en `data/eiac`, con un `manifest.json` que simula el acuse de CIMA. Un movimiento que no pasa la validación va a un lote rechazado con su
+motivo. Cuando se corrige, marca **Revisar también lo rechazado**.
+
+```bash
+./seguros eiac ejecutar                       # lo pendiente, ahora; con --fecha, hasta ese día
+./seguros eiac ejecutar --reintentar          # también lo que se rechazó
+./seguros eiac lotes --rechazados             # también --fecha, --broker y --bloque
+./seguros eiac ver 20270101-BRK-ATLAS-POL-1   # errores, movimientos y XML
+./seguros cdr POL-2026-1001                   # una póliza o un expediente en CDR
+./seguros cdr solicitud.json --validar Submission
+./seguros integraciones ver                   # los conectores y sus últimos envíos
+./seguros integraciones comprobar integraciones/ejemplo_broker
+./seguros integraciones anadir integraciones/atlas      # un borrador de las reglas que la usa
+./seguros integraciones enviar ejemplo_broker solicitud.json --broker BRK-ATLAS   # como si la mandara el bróker
+```
+
+Para ver los reintentos, `docker compose stop ejemplo-broker` y envía otra solicitud de Atlas: el aviso de su oferta queda en cola con su motivo, y sale solo después de `docker compose start ejemplo-broker`. Cómo se hace un conector está en
+[integraciones/README.md](../integraciones/README.md), y por qué es así, en el [ADR 030](adr/030-interoperabilidad.md). El XML sigue la documentación pública de EIAC 07.1, sin validar con los XSD oficiales.
+
 ## Probar desde la terminal, o con una IA
 
 `./seguros` hace lo mismo sin navegador. Responde en JSON y sale con 0 si el resultado es el esperado, así que sirve

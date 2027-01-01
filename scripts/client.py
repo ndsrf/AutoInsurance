@@ -32,7 +32,8 @@ def api(user: str, method: str, path: str, **kw: Any) -> httpx.Response:
         ok(r)
         tokens[user] = r.json()["access_token"]
         http.cookies.clear()
-    return http.request(method, GATEWAY + path, headers={"Authorization": f"Bearer {tokens[user]}"}, **kw)
+    headers = {"Authorization": f"Bearer {tokens[user]}"} | kw.pop("headers", {})
+    return http.request(method, GATEWAY + path, headers=headers, **kw)
 
 
 def ok(r: httpx.Response) -> Any:

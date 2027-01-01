@@ -43,9 +43,13 @@ class Reading(BaseModel):
     warnings: list[str] = []
 
 
+# Dicen a qué servidores se llama.
+CONNECTED = ("herramientas", "integraciones")
+
+
 def _writable(package: Package) -> list[str]:
     """La IA no propone a qué servidores se llama."""
-    return [name for name in package.sections() if name != "herramientas"]
+    return [name for name in package.sections() if name not in CONNECTED]
 
 
 def _catalogue(package: Package) -> str:
@@ -64,7 +68,7 @@ def build_prompt(cfg: AgentConfig, pages: list[str], package: Package) -> tuple[
     now = "\n".join(
         f"# {name}\n{text}"
         for name, text in dump(package).items()
-        if not name.endswith("casos.yaml") and not name.startswith("herramientas/")
+        if not name.endswith("casos.yaml") and not name.startswith(CONNECTED)
     )
     system = f"{cfg.prompt_template}\n\nDatos por sección:\n{_catalogue(package)}\n\nReglas actuales:\n{now}"
     safe = [p.replace("<", "‹").replace(">", "›") for p in pages]

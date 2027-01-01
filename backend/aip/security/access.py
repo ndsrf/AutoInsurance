@@ -56,6 +56,7 @@ SCREENS: dict[str, frozenset[Role]] = {
     "/policies": CASEWORK,
     "/readings": CASEWORK,
     "/governance": frozenset({Role.GOVERNANCE}),
+    "/integrations": STAFF,
     "/team": STAFF,
     "/qa": UW | {Role.GOVERNANCE},
     "/rules": SENIORS | {Role.GOVERNANCE},

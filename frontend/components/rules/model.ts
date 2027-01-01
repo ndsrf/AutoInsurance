@@ -3,7 +3,9 @@ import { KIND, eur, num, pct } from "@/lib/format";
 import type { User } from "@/lib/types";
 
 /** La forma del paquete de reglas, con los nombres de `backend/aip/rulebook.py`. */
-export type FixedKey = "suplementos" | "renovaciones" | "siniestros" | "pagos" | "primas" | "herramientas";
+export type FixedKey = "suplementos" | "renovaciones" | "siniestros" | "pagos" | "primas" | "herramientas" | "integraciones";
+/** Las que no tienen criterios ni casos, solo una lista de servicios. */
+export const SERVICES: SectionKey[] = ["herramientas", "integraciones"];
 /** Las fijas, una por cada Ramo y otra si tiene reglas de siniestros propias: `ciber` y `siniestros_ciber`. */
 export type SectionKey = string;
 export type Then = "rechazar" | "revisar" | "siu" | "cambiar" | "no_renovar";
@@ -185,13 +187,30 @@ export interface Tool {
   si_no_consta: "revisar" | "seguir";
   ejemplos: { envia: Record<string, Scalar>; responde: Record<string, Scalar> }[];
 }
+/** Una Integración: un servicio que traduce entre el CDR y el formato de otro. */
+export interface Integration {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  direccion: "entrada" | "salida" | "ambas";
+  url: string;
+  clave: boolean;
+  segundos: number;
+  eventos: string[];
+  brokers: string[];
+  ejemplos: unknown[];
+}
+type Codes = Record<string, string>;
 export type Content = { formato: number; compania: string; nombre: string; ramos: RuleLine[] } & Record<
-  Exclude<FixedKey, "renovaciones" | "herramientas">,
+  Exclude<FixedKey, "renovaciones" | "herramientas" | "integraciones">,
   Section
 > & {
     /** Las reglas anteriores a las renovaciones no la tienen. */
     renovaciones?: Section | null;
     herramientas?: (Section & { lista: Tool[] }) | null;
+    integraciones?:
+      | (Section & { lista: Integration[]; eiac: { entidad: string; mediadores: Codes; ramos: Codes; cargos: Codes; tipologias: Codes } | null })
+      | null;
   };
 
 export interface Fact {
@@ -322,7 +341,7 @@ export interface Catalogue {
   versions: Version[];
 }
 
-export const SECTION_KEYS: FixedKey[] = ["suplementos", "renovaciones", "siniestros", "pagos", "primas", "herramientas"];
+export const SECTION_KEYS: FixedKey[] = ["suplementos", "renovaciones", "siniestros", "pagos", "primas", "herramientas", "integraciones"];
 const CLAIMS = "siniestros_";
 const isFixed = (key: string): key is FixedKey => (SECTION_KEYS as string[]).includes(key);
 export const isLineClaims = (key: SectionKey) => key.startsWith(CLAIMS);
@@ -366,8 +385,10 @@ export function sectionsOf(content: Content, { sections, new_line: known }: Cata
   const lines = content.ramos;
   const active = new Set(sections.filter((s) => !isFixed(s.key)).map((s) => s.key));
   const lookups = lookupsOf(content, known.lookups);
-  const tools: SectionInfo = { key: "herramientas", label: "Herramientas", approver: "ai_governance", kind: "HERRAMIENTAS", actions: [], base: null, facts: [] };
-  const fixed = [...sections.filter((s) => s.key !== "herramientas"), tools]
+  const services = SERVICES.map(
+    (key): SectionInfo => ({ key, ...describe(key, []), kind: key.toUpperCase(), actions: [], base: null, facts: [] }),
+  );
+  const fixed = [...sections.filter((s) => !SERVICES.includes(s.key)), ...services]
     .filter((s) => isFixed(s.key) && content[s.key])
     .map((s) =>
       s.key !== "suplementos" && s.key !== "renovaciones"
@@ -412,7 +433,7 @@ export function sectionsOf(content: Content, { sections, new_line: known }: Cata
 export function describe(key: SectionKey, sections: SectionInfo[]): Pick<SectionInfo, "label" | "approver"> {
   const found = sections.find((s) => s.key === key);
   if (found) return found;
-  if (key === "herramientas") return { label: "Herramientas", approver: "ai_governance" };
+  if (SERVICES.includes(key)) return { label: key === "herramientas" ? "Herramientas" : "Integraciones", approver: "ai_governance" };
   const claims = isLineClaims(key);
   const id = claims ? key.slice(CLAIMS.length) : key;
   const name = KIND[id.toUpperCase()] ?? id.charAt(0).toUpperCase() + id.slice(1);
@@ -548,6 +569,7 @@ export function termLabel(section: SectionKey, key: string, line?: RuleLine): st
       pagos: "Pago que sale sin firmas (EUR)",
       primas: "Importe automático (EUR)",
       herramientas: "",
+      integraciones: "",
     }[section];
   if (key === "automatico_hasta")
     return isLineClaims(section)

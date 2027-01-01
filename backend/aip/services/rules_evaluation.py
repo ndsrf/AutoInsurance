@@ -265,7 +265,7 @@ def blocker(report: dict[str, Any] | None, digest: str, active: str) -> str | No
     if why := hints_blocker(report.get("reading")):
         return why
     if bad := [t["label"] for t in report.get("tools", []) if not t["ok"]]:
-        return f"Bloqueado: no contesta como debe la herramienta {', '.join(bad)}"
+        return f"Bloqueado: no contesta como debe {', '.join(bad)}"
     if not report["passed"]:
         return "Bloqueado: el borrador no ha superado sus pruebas"
     return None

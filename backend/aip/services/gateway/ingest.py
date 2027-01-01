@@ -587,7 +587,7 @@ async def _unreferenced(
     return await _once(broker_id, key, sent, execute)
 
 
-def _acting_broker(ident: Identity, broker_id: str | None) -> str:
+def acting_broker(ident: Identity, broker_id: str | None) -> str:
     """Un bróker solo puede enviar en su nombre; el personal elige bróker en la demo."""
     if Role.BROKER in ident.roles:
         if broker_id and broker_id != ident.sub:
@@ -626,7 +626,7 @@ async def documents(
     return await submit(
         kind=kind,
         channel=Channel.API_DOC,
-        broker_id=_acting_broker(ident, broker_id),
+        broker_id=acting_broker(ident, broker_id),
         files=await uploads(file, "documento.pdf"),
         force_qa=force_qa,
         key=key,
@@ -812,7 +812,7 @@ async def submissions(
     """JSON validado con esquema estricto: no pasa por el agente de IA."""
     return await submit(
         channel=Channel.API_JSON,
-        broker_id=_acting_broker(ident, body.broker_id),
+        broker_id=acting_broker(ident, body.broker_id),
         kind=body.kind,
         structured=await validate_structured(body.kind, body.data),
         force_qa=body.force_qa,

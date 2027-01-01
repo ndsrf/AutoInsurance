@@ -30,7 +30,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from . import config
 from .security.at_rest import EncryptedJson
 
-SCHEMAS = ["core", "pas", "bank", "fraud", "kms"]
+SCHEMAS = ["core", "pas", "bank", "fraud", "kms", "interop"]
 
 engine = create_async_engine(
     config.DATABASE_URL, pool_size=config.DB_POOL_SIZE, max_overflow=0, pool_pre_ping=True
@@ -613,6 +613,71 @@ class FraudCheck(Base):
     amount: Mapped[Decimal]
     result: Mapped[dict[str, Any]]
     at: Mapped[datetime] = created()
+
+
+# --- interop ----------------------------------------------------------------
+def _serial() -> Mapped[int]:
+    return mapped_column(BigInteger().with_variant(Integer, "sqlite"), Identity(), primary_key=True)
+
+
+class OutboxEvent(Base):
+    """Un hecho del negocio que interesa fuera. Se escribe en la misma transacción que el hecho (ADR 030)."""
+
+    __tablename__ = "outbox"
+    __table_args__ = {"schema": "interop"}
+    id: Mapped[int] = _serial()
+    idempotency_key: Mapped[str] = mapped_column(unique=True)
+    company_id: Mapped[str]
+    broker_id: Mapped[str]
+    event_type: Mapped[str]
+    block: Mapped[str | None]  # el fichero de EIAC al que va; nulo si no es un movimiento de cartera
+    subject: Mapped[str]
+    policy_id: Mapped[str | None] = mapped_column(index=True)
+    case_id: Mapped[str | None] = mapped_column(index=True)
+    occurred_at: Mapped[datetime]
+    payload: Mapped[dict[str, Any]] = mapped_column(EncryptedJson, default=dict)  # el CloudEvent
+    status: Mapped[str] = mapped_column(index=True)  # PENDING | EXPORTED | REJECTED | NOT_APPLICABLE
+    errors: Mapped[list[str]] = mapped_column(default=list)
+    batch_id: Mapped[str | None] = mapped_column(index=True)
+    fanned_out: Mapped[bool] = mapped_column(default=False)  # ya se sabe a qué Integraciones va
+    created_at: Mapped[datetime] = created()
+
+
+class EiacBatch(Base):
+    """Un fichero EIAC y su acuse: de una aseguradora, un bróker, un bloque y un día."""
+
+    __tablename__ = "eiac_batches"
+    __table_args__ = {"schema": "interop"}
+    id: Mapped[str] = mapped_column(primary_key=True)
+    company_id: Mapped[str]
+    broker_id: Mapped[str] = mapped_column(index=True)
+    block: Mapped[str]
+    day: Mapped[date] = mapped_column(index=True)
+    sequence: Mapped[int]
+    status: Mapped[str]  # ACCEPTED | REJECTED
+    movements: Mapped[int]
+    errors: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    content: Mapped[dict[str, Any]] = mapped_column(EncryptedJson, default=dict)  # {"xml": …}
+    sha256: Mapped[str]
+    path: Mapped[str]
+    run_by: Mapped[str]
+    created_at: Mapped[datetime] = created()
+
+
+class Delivery(Base):
+    """Un evento que hay que enviar a una Integración de salida."""
+
+    __tablename__ = "deliveries"
+    __table_args__ = (UniqueConstraint("connector_id", "outbox_id"), {"schema": "interop"})
+    id: Mapped[int] = _serial()
+    connector_id: Mapped[str]
+    outbox_id: Mapped[int] = mapped_column(ForeignKey("interop.outbox.id"), index=True)
+    status: Mapped[str] = mapped_column(index=True)  # PENDING | ACCEPTED | REJECTED
+    attempts: Mapped[int] = mapped_column(default=0)
+    detail: Mapped[str | None]
+    reference: Mapped[str | None]
+    next_at: Mapped[datetime]
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
 
 # --- kms --------------------------------------------------------------------

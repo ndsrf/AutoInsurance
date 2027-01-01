@@ -963,6 +963,7 @@ RULES_APPROVER = {
     "pagos": "pablo.finance",
     "primas": "pablo.finance",
     "herramientas": "nuria.gov",
+    "integraciones": "nuria.gov",
 }
 
 
@@ -1152,6 +1153,130 @@ def cmd_herramientas(args: argparse.Namespace) -> Any:
     if bool(args.ramo) != bool(args.con):
         raise ApiError(422, "--ramo y --con van juntos: qué ramo la usa y con qué campos de la solicitud")
     return tool_add(args.como or RULES_WRITER, path, args.ramo, args.con or [], args.motivo)
+
+
+# --- Interoperabilidad (ADR 030) -----------------------------------------------------------------------------------
+LINK_FILE = "integracion.yaml"
+EXPORTER = "marta.senior"
+BLOCKS = {"polizas": "POLICIES", "recibos": "RECEIPTS", "siniestros": "CLAIMS"}
+
+
+def link_check(path: Path, url: str | None) -> dict[str, Any]:
+    """El fichero y, si está bien, el servicio de verdad contra el CDR. No necesita la plataforma arrancada."""
+    from aip.interop.adapters.remote_http import probe
+    from aip.rulebook_files import InvalidPackage, read_integration
+
+    try:
+        link = read_integration(path.name, path.read_text(encoding="utf-8"))
+    except InvalidPackage as e:
+        raise Mismatch({"fichero": str(path), "correcto": False, "corregir": e.problems}) from e
+    # Desde el contenedor, tu máquina no es localhost.
+    where = re.sub(r"//(localhost|127\.0\.0\.1)(?=[:/])", "//host.docker.internal", url or link.url)
+    found = asyncio.run(probe(link, where))
+    out = {
+        "integracion": link.id,
+        "url": url or link.url,
+        "correcto": found["ok"],
+        "pruebas": {c["check"]: c["problem"] or "bien" for c in found["checks"]},
+    }
+    if not found["ok"]:
+        raise Mismatch(out)
+    return out
+
+
+def link_add(who: str, path: Path, notes: str) -> dict[str, Any]:
+    """Un borrador de las reglas con la Integración. No la activa: la aprueba Gobierno IA."""
+    active = ok(api(READER, "GET", "/rules"))["active"]
+    content = ok(api(READER, "GET", f"/rules/versions/{active}"))["content"]
+    link = ok(
+        api(
+            who,
+            "POST",
+            "/rules/integration",
+            files={"file": (path.name, path.read_bytes())},
+        )
+    )
+    box = content.get("integraciones") or {"lista": []}
+    box["lista"] = [*(x for x in box["lista"] if x["id"] != link["id"]), link]
+    content["integraciones"] = box
+    body = {"content": content, "notes": notes or f"Integración {link['nombre']}"}
+    return rules_view(ok(api(who, "POST", "/rules/drafts", json=body)))
+
+
+def cmd_integraciones(args: argparse.Namespace) -> Any:
+    """Traductores de la Compañía o de un bróker, en un servicio suyo."""
+    if args.operacion == "ver":
+        return ok(api(READER, "GET", "/interop/connectors"))
+    if args.operacion == "enviar":
+        payload = json.loads(Path(args.json).read_text(encoding="utf-8"))
+        headers = {"Idempotency-Key": args.clave} if args.clave else {}
+        url = f"/interop/inbound/{args.integracion}"
+        return ok(
+            api(
+                "ana.underwriter",
+                "POST",
+                url,
+                params={"broker_id": args.broker},
+                json=payload,
+                headers=headers,
+            )
+        )
+    if args.operacion == "reintentar":
+        return ok(api(EXPORTER, "POST", f"/interop/deliveries/{args.envio}/retry"))
+    path = Path(args.ruta)
+    path = path / LINK_FILE if path.is_dir() else path
+    if args.operacion == "comprobar":
+        return link_check(path, args.url)
+    return link_add(args.como or RULES_WRITER, path, args.motivo)
+
+
+def cmd_eiac(args: argparse.Namespace) -> Any:
+    """Lotes de EIAC. El transporte es local: deja los ficheros en data/eiac."""
+    if args.operacion == "ver":
+        return ok(api(READER, "GET", f"/interop/eiac/batches/{args.lote}"))
+    if args.operacion == "ejecutar":
+        body = {"retry_rejected": args.reintentar} | ({"date": args.fecha} if args.fecha else {})
+        made = ok(api(args.como or EXPORTER, "POST", "/interop/eiac/batches/run", json=body))
+        ids = [b["id"] for b in made["batches"]]
+        return made | {
+            "errors": {
+                i: ok(api(READER, "GET", f"/interop/eiac/batches/{i}"))["errors"]
+                for i, b in zip(ids, made["batches"], strict=True)
+                if b["status"] == "REJECTED"
+            }
+        }
+    given = {
+        "date": args.fecha,
+        "broker": args.broker,
+        "block": BLOCKS[args.bloque] if args.bloque else None,
+        "status": "REJECTED" if args.rechazados else None,
+    }
+    return ok(
+        api(
+            READER,
+            "GET",
+            "/interop/eiac/batches",
+            params={k: v for k, v in given.items() if v is not None},
+        )
+    )
+
+
+def cmd_cdr(args: argparse.Namespace) -> Any:
+    """Un Expediente o una póliza en CDR, o si un JSON lo cumple."""
+    if args.validar:
+        data = json.loads(Path(args.referencia).read_text(encoding="utf-8"))
+        found = ok(
+            api(
+                EXPORTER,
+                "POST",
+                "/interop/cdr/validate",
+                json={"entity": args.validar, "data": data},
+            )
+        )
+        if not found["valid"]:
+            raise Mismatch(found)
+        return found
+    return ok(api(READER, "GET", f"/interop/cdr/cases/{args.referencia}"))
 
 
 def cmd_reglas(args: argparse.Namespace) -> Any:
@@ -1664,6 +1789,53 @@ def parser() -> argparse.ArgumentParser:
     )
     t.add_argument("--motivo", default="")
     t.add_argument("--como", metavar="USUARIO")
+    s = add(
+        "integraciones",
+        cmd_integraciones,
+        "Traductores HTTP de la Compañía o de un bróker",
+    )
+    more = s.add_subparsers(dest="operacion", required=True, metavar="OPERACIÓN")
+    more.add_parser("ver", help="las que hay, los códigos de EIAC y los últimos envíos")
+    t = more.add_parser(
+        "comprobar",
+        help="prueba el fichero y el servicio contra el CDR, y dice qué corregir",
+    )
+    t.add_argument("ruta", help="la carpeta de la integración o su integracion.yaml")
+    t.add_argument(
+        "--url",
+        help="dónde está el servicio mientras lo haces, por ejemplo http://localhost:8021/traducir",
+    )
+    t = more.add_parser("anadir", help="crea un borrador de las reglas con ella")
+    t.add_argument("ruta", help="la carpeta de la integración o su integracion.yaml")
+    t.add_argument("--motivo", default="")
+    t.add_argument("--como", metavar="USUARIO")
+    t = more.add_parser("enviar", help="envía una solicitud en el formato del bróker")
+    t.add_argument("integracion")
+    t.add_argument("json", help="fichero con lo que mandaría el bróker")
+    t.add_argument("--broker", default="BRK-ATLAS")
+    t.add_argument("--clave", help="Clave de idempotencia")
+    t = more.add_parser("reintentar", help="vuelve a enviar un evento rechazado")
+    t.add_argument("envio", type=int, help="su número, en «integraciones ver»")
+    s = add("eiac", cmd_eiac, "Lotes de EIAC: sacarlos ahora, listarlos y ver su XML")
+    more = s.add_subparsers(dest="operacion", required=True, metavar="OPERACIÓN")
+    t = more.add_parser("ejecutar", help="exporta lo pendiente, sin esperar a la noche")
+    t.add_argument("--fecha", metavar="AAAA-MM-DD", help="hasta ese día; sin ella, hoy")
+    t.add_argument("--reintentar", action="store_true", help="vuelve a mirar lo rechazado")
+    t.add_argument("--como", metavar="USUARIO")
+    t = more.add_parser("lotes", help="los lotes y lo que queda pendiente")
+    t.add_argument("--fecha", metavar="AAAA-MM-DD")
+    t.add_argument("--broker")
+    t.add_argument("--bloque", choices=sorted(BLOCKS))
+    t.add_argument("--rechazados", action="store_true")
+    t = more.add_parser("ver", help="un lote, con sus errores y su XML")
+    t.add_argument("lote")
+    s = add("cdr", cmd_cdr, "Un expediente o una póliza en CDR, en JSON")
+    s.add_argument("referencia", help="SOL-…, CLM-…, POL-…, o con --validar, un fichero JSON")
+    s.add_argument(
+        "--validar",
+        metavar="ENTIDAD",
+        help="Submission, Policy, Receipt…, o CloudEvent",
+    )
     s = add("verificar", cmd_verificar, "Lanza escenarios y comprueba en qué estado acaban")
     s.add_argument("escenario", nargs="*")
     s.add_argument("--espera", type=float, default=30, metavar="SEGUNDOS")

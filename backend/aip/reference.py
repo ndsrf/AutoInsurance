@@ -69,6 +69,7 @@ RULES_RESPONSIBLE = {
     "pagos": "pablo.finance",
     "primas": "pablo.finance",
     "herramientas": "nuria.gov",
+    "integraciones": "nuria.gov",
     "ciber": "marta.senior",
     "siniestros_ciber": "rosa.claims",
 }

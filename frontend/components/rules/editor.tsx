@@ -22,6 +22,7 @@ import {
   type Catalogue,
   type Content,
   type FullVersion,
+  type Integration,
   type RuleLine,
   type Section,
   type SectionKey,
@@ -33,7 +34,8 @@ import { FieldsEditor } from "./own-fields";
 import { PriceEditor } from "./price";
 import { ReadingTrial } from "./reading";
 import { TermsEditor } from "./terms";
-import { AddTool, ToolCards } from "./tools";
+import { LinkCards } from "./links";
+import { AddService, ToolCards } from "./tools";
 
 /** Desde dónde se edita. Con `draft`, se guarda sobre ese borrador; sin él, se crea otro. */
 export interface Source {
@@ -118,6 +120,24 @@ export function Editor({
       if (!catalogue.new_line.lookups.some((l) => l.id === id))
         for (const x of linesUsing(c, id)) x.consultas = x.consultas.filter((u) => u.consulta !== id);
     });
+  };
+
+  const addLink = (link: Integration) => {
+    edit((c) => {
+      const lista = [...(c.integraciones?.lista ?? []).filter((x) => x.id !== link.id), link];
+      c.integraciones = {
+        ...(c.integraciones ?? { criterios: [], pruebas: { casos: [], documentos: {} }, condiciones: {}, eiac: null }),
+        lista,
+      };
+    });
+    setKey("integraciones");
+  };
+  const removeLink = (id: string) => {
+    const box = content.integraciones!;
+    const lista = box.lista.filter((x) => x.id !== id);
+    const last = !lista.length && !box.eiac;
+    if (last) setKey(sections[0].key);
+    edit((c) => void (c.integraciones = last ? null : { ...c.integraciones!, lista }));
   };
 
   /** El navegador enfoca el primer campo mal relleno; lo demás lo dice la API. */
@@ -205,10 +225,13 @@ export function Editor({
       />
       <div className="flex flex-wrap items-end gap-2">
         <AddLine key={content.ramos.length} taken={content.ramos.map((x) => x.id)} onAdd={addLine} />
-        <AddTool onAdd={addTool} />
+        <AddService<Tool> kind="tool" onAdd={addTool} />
+        <AddService<Integration> kind="integration" onAdd={addLink} />
       </div>
       {key === "herramientas" ? (
         <ToolCards content={content} onRemove={removeTool} />
+      ) : key === "integraciones" ? (
+        <LinkCards content={content} onRemove={removeLink} />
       ) : (
         <div key={key} className="space-y-4">
           {line && !isLineClaims(key) && (

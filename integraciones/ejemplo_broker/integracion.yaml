@@ -1,0 +1,31 @@
+# Plantilla. Cómo se hace otra, en `integraciones/AGENTS.md`.
+id: ejemplo_broker
+nombre: Bróker de ejemplo
+descripcion: Traduce el formato propio de una correduría ficticia
+direccion: ambas
+url: http://ejemplo-broker:8020/traducir
+# Pide contraseña. La de verdad va en el servidor, en INTEGRATION_KEY_EJEMPLO_BROKER, nunca aquí.
+clave: sí
+segundos: 5
+# Lo que se le envía cuando ocurre.
+eventos: [quote.offered, policy.bound, receipt.issued, claim.paid]
+# Solo lo de este bróker. Sin esta línea recibiría lo de todos.
+brokers: [BRK-ATLAS]
+# Datos ficticios.
+ejemplos:
+  - envia:
+      ref: AT-0001
+      producto: HOGAR-EMPRESA
+      cliente: {nombre: Almacenes Ficticios SL, cif: B12345674}
+      local: {calle: "Paseo de la Castellana 210, Madrid", uso: Oficinas, construido: 2012, techo: Hormigón, incendios: Rociadores}
+      capital: 900000
+      desde: 01/03/2027
+    responde:
+      line: {id: property}
+      holder: {name: Almacenes Ficticios SL}
+      sum_insured: 900000
+      effective_from: "2027-03-01"
+  # Sin producto conocido no hay a qué ramo mandarla: contesta 422.
+  - envia: {ref: AT-0002, producto: DESCONOCIDO}
+  - evento: policy.bound
+    responde: {status: ACCEPTED}

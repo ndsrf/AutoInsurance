@@ -20,7 +20,7 @@ from aip.llm.client import extract, from_structured
 from aip.llm.schemas import SPECS
 from aip.reference import EXCLUDED_ACTIVITIES, EXCLUDED_PROFESSIONS, SITES
 from aip.rulebook import SECTIONS, Condition, changed_sections, differences, problems
-from aip.rulebook_files import FILES, PARTS, InvalidPackage, check, dump, parse, read_folder
+from aip.rulebook_files import FILES, LINKS_FILE, PARTS, InvalidPackage, check, dump, parse, read_folder
 from aip.rules import claims, company, requests, underwriting
 from aip.rules.engine import try_example
 from aip.rules.form import fields
@@ -51,7 +51,7 @@ def test_a_package_survives_the_round_trip(package):
     files = dump(package)
     renewals = [f"renovaciones/{part}" for part in PARTS]
     apart = ("ramos/", "herramientas/")
-    assert sorted(f for f in files if not f.startswith(apart)) == sorted([*FILES, *renewals])
+    assert sorted(f for f in files if not f.startswith(apart)) == sorted([*FILES, LINKS_FILE, *renewals])
     assert parse(files) == package
     assert check(package.model_dump(mode="json")).digest() == package.digest()
     assert problems(package) == []

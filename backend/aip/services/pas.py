@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import config, lines
 from ..contracts import Billing, BillingTerms
 from ..db import Endorsement, PasIdempotency, Policy, PolicySequence, Renewal, dump, idempotent
+from ..interop import outbox
 from ..rules import billing
 from ..rules.finance import mask_iban
 from ..rules.underwriting import sum_key
@@ -396,6 +397,9 @@ async def register_payment(
         _settle(row)
         await _paid_twin(s, row)
         await s.flush()
+        policy = row if isinstance(row, Policy) else await _find(s, row.policy_id)
+        number = receipt["number"] if receipt else None
+        await outbox.paid(s, row, policy, number, now, body.source_case)
         return {"reference": reference, "status": row.status, "premium_paid": row.premium_paid_at is not None}
 
     payload = {"reference": reference, **body.model_dump(mode="json")}
@@ -425,8 +429,8 @@ async def simulate_signature(reference: str, body: Signature, s: Db) -> dict[str
     else:
         row.signed_at = datetime.now(UTC)
         _settle(row)
+        policy = row if isinstance(row, Policy) else await _find(s, row.policy_id)
         if isinstance(row, Endorsement):
-            policy = await _find(s, row.policy_id)
             policy.terms = {**policy.terms, **row.changes}
             policy.premium += row.premium_delta
             # La renovación que aún no ha empezado se calculó sin este cambio.
@@ -438,6 +442,9 @@ async def simulate_signature(reference: str, body: Signature, s: Db) -> dict[str
                 r.premium += row.premium_delta
                 if r.billing:
                     r.billing = _rebilled(r)
+                if r.signed_at:
+                    await outbox.signed(s, r, policy)
+        await outbox.signed(s, row, policy)
     if isinstance(row, Renewal):
         await s.flush()
         await _roll(s, row.policy_id)

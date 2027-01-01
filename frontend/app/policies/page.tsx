@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Row } from "@/components/case";
 import { Timeline } from "@/components/history";
 import { Receipts, billingRows } from "@/components/billing";
+import { linkTo } from "@/components/integrations/model";
 import { Cell, Empty, ErrorNote, PageTitle, Panel, StatusBadge, Table } from "@/components/ui";
 import { KIND, eur, show, when } from "@/lib/format";
 import { useApi } from "@/lib/session";
@@ -84,6 +86,9 @@ function Detail({ id }: { id: string }) {
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">{p.holder_name}</h2>
             <StatusBadge status={p.status} />
+            <Link href={linkTo(p.id)} className="ml-auto text-sm font-semibold text-brand hover:underline">
+              Ver CDR / EIAC
+            </Link>
           </div>
           <p className="mt-1 text-sm text-muted">
             {p.id} · {KIND[p.lob]} · {p.broker_id}

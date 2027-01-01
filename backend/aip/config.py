@@ -63,6 +63,14 @@ UNFILED_TRACE_DAYS = int(env("UNFILED_TRACE_DAYS", "30"))
 # Servidores, con su puerto si no es el de siempre, a los que puede llamar una Herramienta de la Compañía (ADR 029).
 # Vacío: a ninguno. Sus claves van en `TOOL_KEY_<ID>`.
 TOOL_HOSTS = frozenset(filter(None, (h.strip().lower() for h in env("TOOL_HOSTS").split(","))))
+# Lo mismo para las Integraciones (ADR 030). Sus claves van en `INTEGRATION_KEY_<ID>`.
+INTEGRATION_HOSTS = frozenset(filter(None, (h.strip().lower() for h in env("INTEGRATION_HOSTS").split(","))))
+# Dónde deja los ficheros EIAC el transporte local, que hace de CIMA.
+EIAC_DIR = env("EIAC_DIR", "data/eiac")
+# Hora a la que sale el lote diario de EIAC, con los movimientos del día anterior.
+EIAC_HOUR = int(env("EIAC_HOUR", "2"))
+# Cada cuánto se envía lo pendiente a las Integraciones de salida.
+INTEROP_SECONDS = float(env("INTEROP_SECONDS", "5"))
 # Webhook al que avisar de cada alerta. Vacío: solo se anota en el registro.
 ALERT_WEBHOOK_URL = env("ALERT_WEBHOOK_URL")
 # Colector OTLP/HTTP. Vacío: sin trazas.

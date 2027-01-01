@@ -167,6 +167,11 @@ Property, Life y Ciber están hechos así.
 
 ![Sección Herramientas de las reglas: a qué servicio se llama en Catastro, qué se le envía y qué contesta](docs/capturas/reglas-herramientas.webp)
 
+**Habla con brókeres y otros sistemas.** Lo que se firma, se cobra o se paga sale cada noche en ficheros EIAC, comprobados antes, y al momento hacia los sistemas que se conecten. Un bróker puede mandar
+solicitudes en su propio formato con un traductor que se programa aparte ([cómo](integraciones/README.md)). El envío a CIMA está simulado, y el XML no se ha validado con los esquemas oficiales.
+
+![Pantalla Integraciones: movimientos pendientes y lotes EIAC por bróker, con su estado](docs/capturas/integraciones.webp)
+
 **Cada campo dice cómo se lee.** Con qué otros nombres aparece, qué cuenta y qué no. Se prueba con un PDF antes de guardar, y no se aprueba si
 el Golden Dataset se lee peor o si no ha podido probarlo.
 

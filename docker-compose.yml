@@ -47,11 +47,13 @@ x-langfuse: &langfuse
   LANGFUSE_PUBLIC_KEY: pk-lf-dev-only
   LANGFUSE_SECRET_KEY: sk-lf-dev-only
   LANGFUSE_RETENTION_DAYS: "${LANGFUSE_RETENTION_DAYS:-30}"
-# A qué servidores pueden llamar las Herramientas de la Compañía, y sus claves (ADR 029).
+# A qué servidores pueden llamar las Herramientas y las Integraciones de la Compañía, y sus claves (ADR 029 y 030).
 x-tools: &tools
   env_file:
     - ./herramientas/demo.env
     - { path: ./herramientas.env, required: false }
+    - ./integraciones/demo.env
+    - { path: ./integraciones.env, required: false }
 x-hosts: &hosts { extra_hosts: ["host.docker.internal:host-gateway"] }
 
 x-health: &health
@@ -195,6 +197,17 @@ services:
     init: true
     restart: unless-stopped
 
+  # Integración de ejemplo: el traductor de una correduría ficticia (ADR 030).
+  ejemplo-broker:
+    image: aip-integracion-ejemplo-broker
+    build: ./integraciones/ejemplo_broker
+    environment: { CLAVE: dev-ejemplo-broker-key }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8020/health')"]
+    init: true
+    restart: unless-stopped
+
   fraud:
     <<: *backend
     command: uvicorn aip.services.fraud:app --host 0.0.0.0 --port 8005 --no-access-log
@@ -262,6 +275,14 @@ services:
       <<: *after-bootstrap
       pas: { condition: service_healthy }
 
+  # Envía los eventos a las Integraciones y, cada noche, deja en data/eiac los lotes de EIAC (ADR 030).
+  interop:
+    <<: [*backend, *hosts, *tools]
+    command: python -m aip.interop.service
+    environment: { <<: [*env, *pool], EIAC_DIR: /data/eiac, EIAC_HOUR: "${EIAC_HOUR:-2}" }
+    volumes: ["./data/eiac:/data/eiac"]
+    depends_on: { bootstrap: { condition: service_completed_successfully } }
+
   # Copia los historiales cerrados, ya cifrados, al bucket WORM. No necesita claves.
   archiver:
     <<: *backend
@@ -280,7 +301,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       INGEST_TOKEN: dev-ingest-token
       SFTP_DIR: /data/sftp
-    volumes: ["./data/sftp:/data/sftp"]
+      EIAC_DIR: /data/eiac
+    volumes: ["./data/sftp:/data/sftp", "./data/eiac:/data/eiac"]
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       <<: *after-bootstrap

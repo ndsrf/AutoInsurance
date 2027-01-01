@@ -9,6 +9,7 @@ from . import (
     governance,
     history,
     ingest,
+    interop,
     learning,
     mails,
     quality,
@@ -38,9 +39,11 @@ for module in (
     readings,
     treasury,
     rules,
+    interop,
     team,
     users,
     governance,
     simulator,
 ):
     app.include_router(module.router)
+app.webhooks.include_router(interop.webhooks)

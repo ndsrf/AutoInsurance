@@ -26,8 +26,8 @@ export function EvaluationPanel({ version, evaluation: e, sections }: { version:
         {e.tools?.map((t) => (
           <p key={t.tool} className={t.ok ? "" : "rounded-md bg-bad-soft px-3 py-1.5 text-bad"}>
             {t.ok
-              ? `La herramienta ${t.label} contesta bien a sus ${num(t.checks.length)} comprobaciones.`
-              : `La herramienta ${t.label} no contesta bien. ${t.checks.flatMap((c) => (c.problem ? [`${c.check}: ${c.problem}`] : [])).join(". ")}.`}
+              ? `El servicio de ${t.label} contesta bien a sus ${num(t.checks.length)} comprobaciones.`
+              : `El servicio de ${t.label} no contesta bien. ${t.checks.flatMap((c) => (c.problem ? [`${c.check}: ${c.problem}`] : [])).join(". ")}.`}
           </p>
         ))}
         {failed.map((c) => (

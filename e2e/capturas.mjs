@@ -728,6 +728,22 @@ await step("resumen", async () => {
   }
 });
 
+await step("integraciones", async () => {
+  await as("marta.senior");
+  await module("Underwriter Workbench");
+  const id = await launch("Property auto-aprobable");
+  await answerOffer(id);
+  await simulator.locator("li", { hasText: "POL-" }).filter({ hasNotText: "POL-2026-1003" }).getByRole("button", { name: "Firmar", exact: true }).first().click();
+  await toast("firmada en el PAS").waitFor();
+  await module("Integraciones");
+  await main.getByText("Lotes", { exact: true }).waitFor();
+  await button("Ejecutar batch EIAC ahora").click();
+  await toast("Lotes creados").waitFor();
+  await clearToasts();
+  await main.locator("tbody tr").nth(1).waitFor();
+  await shot("integraciones", { w: 1400, h: 900 });
+});
+
 // Al final: borra datos y deja en la auditoría todo lo anterior.
 await step("privacidad", async () => {
   await as("admin.arch");
